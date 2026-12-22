@@ -35,10 +35,8 @@ internal class StudioBackgroundShares {
         val attempt = attempts[key]?.takeIf { it.canCancel } ?: return null
         return {
             val job = jobs[key]
-            if (attempts[key] === attempt && job?.isActive == true && attempt.requestCancel() &&
-                !attempt.remoteWriteStarted
-            ) {
-                job.cancel()
+            if (attempts[key] === attempt && job?.isActive == true) {
+                if (attempt.requestCancel() && !attempt.remoteWriteStarted) job.cancel()
             }
         }
     }
@@ -128,12 +126,15 @@ private class StudioShareAttempt(private val onRemoteCancel: (() -> Boolean)?) {
     @Synchronized
     fun requestCancel(): Boolean {
         if (!canCancel) return false
-        if (boundary.value == StudioShareBoundary.Remote) {
-            if (onRemoteCancel?.invoke() != true) return false
-            boundary.value = StudioShareBoundary.RemoteCancelled
-        } else {
-            boundary.value = StudioShareBoundary.Cancelled
+        val remote = boundary.value == StudioShareBoundary.Remote
+        val accepted = !remote || onRemoteCancel?.invoke() == true
+        if (accepted) {
+            boundary.value = if (remote) {
+                StudioShareBoundary.RemoteCancelled
+            } else {
+                StudioShareBoundary.Cancelled
+            }
         }
-        return true
+        return accepted
     }
 }

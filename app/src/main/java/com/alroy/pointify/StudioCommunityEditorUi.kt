@@ -1,8 +1,11 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +48,7 @@ internal fun StudioEditorHistory(
                 ownedStatus(profile, hasExpertReceipt)
             }
         } else if (hasNewShareAction) {
-            CommunityPublicationIcon(R.string.studio_community_not_published)
+            CommunityPublicationIcon(R.string.studio_community_status)
         }
         EditorHistoryActions(
             enabled = idle,
@@ -57,46 +60,92 @@ internal fun StudioEditorHistory(
     }
 }
 
+private enum class CommunityIconState { Checking, NotOnServer, OnServer, Uploading, Unverified }
+
+private fun communityIconState(label: Int): CommunityIconState = when (label) {
+    R.string.studio_community_checking -> CommunityIconState.Checking
+    R.string.studio_community_on_server,
+    R.string.library_community_published,
+    R.string.library_community_hidden,
+    R.string.studio_community_published_local_edits,
+    R.string.studio_community_hidden_local_edits,
+    R.string.studio_community_update_pending -> CommunityIconState.OnServer
+    R.string.library_community_publishing -> CommunityIconState.Uploading
+    R.string.studio_community_not_on_server -> CommunityIconState.NotOnServer
+    else -> CommunityIconState.Unverified
+}
+
 @Composable
 internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null) {
-    val busy = label == R.string.studio_community_checking ||
-        label == R.string.library_community_publishing
+    val state = communityIconState(label)
+    val accessibleLabel = when (state) {
+        CommunityIconState.Checking -> R.string.studio_community_status_checking
+        CommunityIconState.NotOnServer -> R.string.studio_community_not_on_server
+        CommunityIconState.OnServer -> R.string.studio_community_on_server
+        CommunityIconState.Uploading -> R.string.studio_community_status_uploading
+        CommunityIconState.Unverified -> if (onCheck != null) {
+            R.string.studio_community_check_status
+        } else {
+            R.string.studio_community_status
+        }
+    }
     if (onCheck != null) {
         IconButton(
             onClick = onCheck,
-            enabled = !busy,
+            enabled = state != CommunityIconState.Checking && state != CommunityIconState.Uploading,
             modifier = Modifier.testTag("studio-community-status")
-        ) { CommunityPublicationGlyph(label, busy) }
+        ) { CommunityPublicationGlyph(state, accessibleLabel) }
     } else {
         Box(
             Modifier.size(40.dp).testTag("studio-community-status"),
             contentAlignment = Alignment.Center
-        ) { CommunityPublicationGlyph(label, busy) }
+        ) { CommunityPublicationGlyph(state, accessibleLabel) }
     }
 }
 
 @Composable
-private fun CommunityPublicationGlyph(label: Int, busy: Boolean) {
+private fun CommunityPublicationGlyph(state: CommunityIconState, label: Int) {
     val colors = MaterialTheme.colorScheme
-    val tint = when (label) {
-        R.string.library_community_published -> colors.primary
-        R.string.library_community_share_retry,
-        R.string.library_community_share_failed,
-        R.string.studio_community_status_unavailable -> colors.error
-        R.string.library_community_share_verify,
-        R.string.studio_community_not_verified -> colors.tertiary
-        else -> colors.onSurfaceVariant
-    }
-    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-        if (busy) {
-            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 1.dp)
-        }
+    val tint = if (state == CommunityIconState.OnServer) colors.primary else colors.onSurfaceVariant
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
         Icon(
             painterResource(StudioGlyph.Community.drawable),
             contentDescription = stringResource(label),
             modifier = Modifier.size(StudioDimensions.ActionIcon),
             tint = tint
         )
+        when (state) {
+            CommunityIconState.Checking -> CircularProgressIndicator(
+                Modifier.align(Alignment.BottomEnd).size(12.dp)
+                    .testTag("studio-community-checking"),
+                color = colors.tertiary,
+                strokeWidth = 1.dp
+            )
+            CommunityIconState.OnServer -> Box(
+                modifier = Modifier.align(Alignment.BottomEnd).size(13.dp)
+                    .background(colors.primary, CircleShape)
+                    .testTag("studio-community-on-server"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(StudioGlyph.Apply.drawable),
+                    contentDescription = null,
+                    modifier = Modifier.size(9.dp),
+                    tint = colors.onPrimary
+                )
+            }
+            CommunityIconState.Uploading -> CircularProgressIndicator(
+                Modifier.size(30.dp).testTag("studio-community-uploading"),
+                strokeWidth = 1.dp
+            )
+            CommunityIconState.NotOnServer -> Box(
+                Modifier.align(Alignment.BottomEnd).size(11.dp)
+                    .background(colors.surface, CircleShape)
+                    .border(1.dp, colors.onSurfaceVariant, CircleShape)
+                    .testTag("studio-community-not-on-server")
+            )
+            CommunityIconState.Unverified -> Unit
+        }
     }
 }
 

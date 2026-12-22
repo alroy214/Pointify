@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.firebase.ExpertRecipeJob
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -154,18 +155,9 @@ internal suspend fun confirmOrReadExactExpertReceipt(
     read: suspend () -> ExpertRecipeJob
 ): String = try {
     confirm()
-} catch (cancelled: CancellationException) {
-    throw cancelled
-} catch (responseError: Exception) {
+} catch (responseError: IOException) {
     // The write may have committed even if its response did not arrive. Never replay it here.
-    val job = try {
-        read()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (readError: Exception) {
-        if (readError !== responseError) responseError.addSuppressed(readError)
-        throw responseError
-    }
+    val job = read()
     job.publicId?.takeIf { job.id == jobId && job.status in setOf("published", "hidden") }
         ?: throw responseError
 }

@@ -63,6 +63,7 @@ class CommunityViewModelTest {
     fun myPublishedShapesUsesExactOwnerForEveryPageAndClearsCleanly() = runTest(dispatcher) {
         val next = object : CatalogCursor {}
         val foreign = design.copy(id = "other", creatorId = "different-account")
+        val legacyImage = design.copy(id = "legacy-image", hasImage = true)
         val scopes = mutableListOf<CatalogQuery>()
         val repo = object : CommunityCatalogRepository {
             override suspend fun loadIgnoredCreators() = emptySet<String>()
@@ -71,7 +72,7 @@ class CommunityViewModelTest {
                 scopes += query
                 return when {
                     query.creatorId == null -> CatalogPage(listOf(design, foreign), null)
-                    cursor == null -> CatalogPage(listOf(design), next)
+                    cursor == null -> CatalogPage(listOf(design, legacyImage), next)
                     else -> CatalogPage(listOf(foreign), null)
                 }
             }

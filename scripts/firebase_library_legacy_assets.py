@@ -93,7 +93,27 @@ def _read_failure(reason):
     raise Unavailable()
 
 
-def read_legacy_asset_batch(db, tx, witnesses):
+_NO_SCOPE_DIAGNOSTIC = object()
+
+
+def _log_missing_scope(approved, observed, missing, batch_rows):
+    # Internal comparison only. Identifiers and old sidecars are never logged or read.
+    if (type(approved) is not tuple or len(approved) != BATCH_SIZE
+            or any(type(item) is not str or DESIGN.fullmatch(item) is None for item in approved)
+            or len(set(approved)) != BATCH_SIZE):
+        stage = "admission-unavailable"
+    elif missing.source_id not in approved:
+        stage = "outside-approved-batch"
+    elif len(observed) != BATCH_SIZE or {item.source_id for item in observed} != set(approved):
+        stage = "approved-current-set-different"
+    elif len(batch_rows) == BATCH_SIZE and all(row is None for row in batch_rows):
+        stage = "approved-complete-batch-missing"
+    else:
+        stage = "approved-mixed-current"
+    logging.getLogger("gunicorn.error").warning("regular-legacy-migration-scope phase=%s", stage)
+
+
+def read_legacy_asset_batch(db, tx, witnesses, *, approved_scope=_NO_SCOPE_DIAGNOSTIC):
     """At most six exact sidecars, in homogeneous batches of up to three, one transaction."""
     if (getattr(db, "prefix", None) != PREFIX or type(witnesses) is not tuple
             or not 1 <= len(witnesses) <= MAX_LEGACY_CURRENT):
@@ -124,6 +144,8 @@ def read_legacy_asset_batch(db, tx, witnesses):
             _read_failure("incomplete-batch")
         for item, row in zip(observed[offset:offset + BATCH_SIZE], rows):
             if row is None:
+                if approved_scope is not _NO_SCOPE_DIAGNOSTIC:
+                    _log_missing_scope(approved_scope, observed, item, rows)
                 _read_failure("sidecar-missing")
             try:
                 assets.append(_asset_from_record(item, row))

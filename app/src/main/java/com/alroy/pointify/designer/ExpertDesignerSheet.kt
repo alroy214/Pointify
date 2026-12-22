@@ -109,7 +109,8 @@ internal fun ExpertDesignerContent(
             }
         },
         use = { draft ->
-            if (enabled && !adoption.accept(draft, state.motionMode, publicationState?.invoke(draft))) {
+            val latest = publicationState?.invoke(draft)
+            if (enabled && !adoption.accept(draft, state.motionMode, latest)) {
                 state = state.copy(failed = true)
             }
         },
@@ -137,7 +138,15 @@ private class ExpertDraftUse(
         return when {
             saved != null -> adoptExisting(saved, mode)
             publication?.working == true -> true
-            else -> acceptExpertDraft(draft, images, motion, mode, edit, dismiss, rememberPublication)
+            else -> acceptExpertDraft(
+                draft,
+                images,
+                motion,
+                mode,
+                edit,
+                dismiss,
+                rememberPublication
+            )
         }
     }
 

@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_CORRECTED_REVIEW_SHA }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_EDITOR_REVIEW_SHA }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
@@ -136,30 +136,100 @@ jobs:
                       pass
               raise ValueError('verified account unavailable')
 
+          def library_screen(tree):
+              return bool(p.find(tree,'Edit new cursor') and p.find(tree,'My designs'))
+
+          def open_next_library():
+              # Only after confirmed native ACK and independent gallery evidence.
+              # The editor is clean after save; ordinary Back preserves the session.
+              p.mark('native_library_open')
+              p.adb('shell','input','keyevent','KEYCODE_BACK',phase='leave confirmed saved editor')
+              tree = p.same_screen(lambda t: library_screen(t) or bool(p.find(t,'Pointers')),attempts=16)
+              if not library_screen(tree):
+                  p.open_full_library()
+                  p.same_screen(library_screen,attempts=16)
+
+          def create_in_native_editor(recipe, first):
+              # Geometry/save sequence identical to the reviewed helper that succeeded in run #2.
+              name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
+              if recipe not in p.RECIPES:
+                  raise p.Incomplete('Unapproved recipe.')
+              if first:
+                  p.open_verified_native_library()
+              else:
+                  open_next_library()
+              p.mark('native_duplicate_check')
+              if p.editor_find((name,)):
+                  raise p.StageStop('existing_design_control_unconfirmed')
+              p.mark('native_editor_open')
+              p.editor_tap(('Edit new cursor',),directions=('down',)*4)
+              p.mark('native_editor_shape')
+              p.editor_tap((shape,),directions=('down',)*6)
+              p.mark('native_editor_fill')
+              p.color('Fill',fill)
+              p.mark('native_editor_outline')
+              p.color('Outline',outline)
+              p.mark('native_editor_geometry')
+              for caption,value,pattern in (
+                  ('Outline width',stroke,r'[0-4]\.[0-9]'),
+                  ('Size',size,r'[0-9]{1,2}'),
+                  ('Horizontal',hot_x,r'[0-9]{1,2}%'),
+                  ('Vertical',hot_y,r'[0-9]{1,2}%'),
+              ):
+                  p.locate_visible_slider_region(caption)
+                  p.set_visible_snapped_control(caption,value,pattern)
+              p.mark('native_save_prepare')
+              for _ in range(7):
+                  if p.editor_find(('Save','More design actions')): break
+                  p.swipe('up')
+              if p.editor_find(('Save',)):
+                  p.editor_tap(('Save',))
+              else:
+                  p.editor_tap(('More design actions',))
+                  p.editor_tap(('Save as New Design',))
+              p.editor_locate(('Save your design',))
+              p.editor_tap((),node_type='EditText')
+              p.adb('shell','input','text',name.replace(' ','%s'))
+              p.restore_empty_form_geometry()
+              p.editor_locate(('Save your design',))
+              p.editor_locate((name,),node_type='EditText')
+              p.mark('native_save_confirm')
+              p.editor_tap(('Save',))
+              # Studio.persist marks the committed UUID and closes this dialog
+              # only after a durable save; normal saveNew does not exit the editor.
+              p.same_screen(lambda t: not p.find(t,'Save your design'))
+
           def publish_saved_design(name):
-              # Only navigate before starting a write. The fresh local save is
-              # selected by exact visible name; never edit or overwrite an existing design.
-              p.open_verified_native_library()
-              p.tap_action(p.nearest_action(p.same_screen(lambda t: bool(p.find(t,'My designs'))),'My designs','local designs'),'open local designs')
-              card = None
-              for direction in (None,'down','down','down','down'):
-                  if direction: p.swipe(direction)
-                  tree = p.body()
-                  if p.find(tree,name):
-                      card = p.nearest_action(tree,name,'unique newly created design')
-                      break
-              if card is None: raise ValueError('new design unavailable')
-              p.tap_action(card,'open exact newly created design')
-              # 1559 EditorCommunityStatusAction invokes its publish callback
-              # directly for the Not on the server state. Confirmation applies
-              # to Hide/Restore, not this Publish action. Never select Share.
-              tree = p.same_screen(lambda t: bool(p.find(t,'Publish')))
-              if len(p.find(tree,'Publish')) != 1 or p.find(tree,'Hide'):
-                  raise ValueError('unique Publish action unavailable')
+              # Stay on the exact editor that just created and saved this design.
+              # No launcher reset, account panel, or library reopening here.
+              p.mark('native_local_proof')
+              tree = p.same_screen(lambda t: bool(p.find(t,'Publish')) or library_screen(t),attempts=16)
+              if library_screen(tree):
+                  # Only supported visible library fallback; the fresh save's
+                  # title was absent before creation. Never pick an ambiguous title.
+                  p.mark('native_library_open')
+                  if not p.find(tree,name):
+                      p.tap_action(p.nearest_action(tree,'My designs','local designs'),'open local designs')
+                  card = None
+                  for direction in (None,'down','down','down','down'):
+                      if direction: p.swipe(direction)
+                      tree = p.body()
+                      matches = p.find(tree,name)
+                      if len(matches)>1: raise p.StageStop('existing_design_control_unconfirmed')
+                      if len(matches)==1:
+                          card = p.nearest_action(tree,name,'unique newly saved design')
+                          break
+                  if card is None: raise p.StageStop('existing_design_control_unconfirmed')
+                  p.tap_action(card,'open exact newly saved design')
+                  tree = p.same_screen(lambda t: bool(p.find(t,'Publish')),attempts=16)
+              # StudioCommunityStatus's direct Publish only applies to the saved
+              # editor's Not on server state. Hide/Restore are separate actions.
+              if len(p.find(tree,'Publish')) != 1 or p.find(tree,'Hide') or library_screen(tree):
+                  raise p.StageStop('existing_design_control_unconfirmed')
               action = p.nearest_action(tree,'Publish','native community icon')
-              if action.get('enabled') != 'true': raise ValueError('Publish disabled')
+              if action.get('enabled') != 'true': raise p.StageStop('existing_design_control_unconfirmed')
               p.mark('native_publish_tap')
-              p.tap_action(action,'submit exact new design once')
+              p.tap_action(action,'submit exact newly saved design once')
 
           def app_acknowledged():
               for _ in range(45):
@@ -186,7 +256,7 @@ jobs:
               del email,password
               for code,recipe in zip(('MINT','AMBER','IVORY'),p.RECIPES):
                   p.mark('native_editor_open',code)
-                  p.create_in_native_editor(recipe)
+                  create_in_native_editor(recipe,first=code=='MINT')
                   publish_saved_design(recipe[0])
                   p.mark('native_owner_receipt',code)
                   if not app_acknowledged():

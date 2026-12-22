@@ -24,7 +24,7 @@ MAX_FILE_BYTES = 2_000_000
 MAX_LIBRARY_BYTES = 64_000_000
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
 HEX = re.compile(r"[a-f0-9]{64}")
-LEGACY_EXPERT_MAX = 3
+LEGACY_EXPERT_MAX = 6  # Align eligible rows with the existing six-candidate discovery ceiling.
 LEGACY_REGULAR_GUEST_MAX = 6  # Preserve the already deployed discovery / network ceiling.
 GUEST_PROOF_WORKERS = 6
 REGULAR_NUMBERED_CAPTION = re.compile(r"Pointer (?:[1-9]|10)")
@@ -281,7 +281,7 @@ def _discover_guest_scope(db, check, *, include_regular):
         }
         # Discovery is a bounded candidate set, not authority. Explicitly
         # excluded candidates can be denied by guest without leaking output.
-        if len(regular) > LEGACY_REGULAR_GUEST_MAX or len(expert) > 2 * LEGACY_EXPERT_MAX:
+        if len(regular) > LEGACY_REGULAR_GUEST_MAX or len(expert) > LEGACY_EXPERT_MAX:
             raise LibraryCoverageUnavailable("library-byte-limit")
         return (regular, expert), []
 

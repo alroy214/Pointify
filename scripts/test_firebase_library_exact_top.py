@@ -583,6 +583,44 @@ class ExactTopTest(unittest.TestCase):
         )
         self.assertEqual(1, len(expert["rows"]))
 
+    def test_undated_expert_admission_matches_existing_six_row_discovery_bound(self):
+        for total in (4, 5, 6, 7):
+            with self.subTest(total=total):
+                db, _, _, _ = populated()
+                expected = {}
+                for index in range(total):
+                    raw = image(42, 20 + index)
+                    key = db.insert_expert(index + 3, date(31 + index), raw)
+                    row = db.rows[key]
+                    db.rows[key] = Document(row.version, {
+                        k: v for k, v in row.fields.items() if k != "publishedAt"
+                    })
+                    expected[key[1]] = raw
+                calls = []
+
+                def guest(ident):
+                    calls.append(ident)
+                    return expected[ident]
+
+                def review():
+                    return review_exact_public_library(
+                        db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                        expert_guest_read=guest, discovery_factory=lambda: db,
+                    )
+
+                if total == 7:
+                    with self.assertRaisesRegex(LibraryCoverageUnavailable, "^library-byte-limit$"):
+                        review()
+                    self.assertEqual([], calls)
+                    continue
+                regular, expert, payloads = review()
+                undated = [r["row"] for r in expert["rows"] if r["row"]["publishedAt"] is None]
+                self.assertEqual(total, len(undated))
+                self.assertEqual(total + 2, len(expert["rows"]))
+                self.assertEqual(2, len(regular["rows"]))
+                self.assertEqual(set(expected.values()), {payloads[r["stem"] + ".png"] for r in undated})
+                self.assertCountEqual(calls, list(expected) * 2)
+
     def test_legacy_regular_anchor_required_to_accept_genuinely_absent_expert_generation(self):
         db, first, _, _ = populated()
         row = db.rows[first]

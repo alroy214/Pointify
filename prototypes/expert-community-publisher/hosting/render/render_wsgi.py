@@ -366,20 +366,19 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
 
         from firebase_library_legacy_assets import read_legacy_asset_batch
 
-        # Compare scope only inside the already-admitted trusted library read.
-        # Dormant migration mode must never access the existing selector config.
-        approved_scope = None
-        if migrate_enabled:
-            try:
-                from regular_gallery_legacy_migration import approved_selectors
-                from regular_publication_mount import staged_renderer
-                if staged_renderer(os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256")) is not None:
-                    approved_scope = approved_selectors(os.getenv(_LEGACY_APPROVED_DESIGNS))
-            except Exception:
-                # A diagnostic cannot change library availability or grant migration.
-                approved_scope = None
-
         def read_legacy_scope(db, tx, witnesses):
+            # Called only after existing library authorization and current public proof.
+            # Dormant migration mode must never access the existing selector config.
+            approved_scope = None
+            if migrate_enabled:
+                try:
+                    from regular_gallery_legacy_migration import approved_selectors
+                    from regular_publication_mount import staged_renderer
+                    if staged_renderer(os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256")) is not None:
+                        approved_scope = approved_selectors(os.getenv(_LEGACY_APPROVED_DESIGNS))
+                except Exception:
+                    # A diagnostic cannot change library availability or grant migration.
+                    approved_scope = None
             return read_legacy_asset_batch(db, tx, witnesses, approved_scope=approved_scope)
 
         return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,

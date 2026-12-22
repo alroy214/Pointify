@@ -43,18 +43,23 @@ internal fun StudioEditorHistory(
     hasExpertReceipt: Boolean,
     editor: StudioEditorState,
     idle: Boolean,
-    community: EditorCommunityIconContext
+    community: EditorCommunityIconContext,
+    savedImported: Boolean = false
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val ownedStatus = LocalStudioCommunityStatus.current
         val eligible = profile?.canPublishFromStudio == true ||
             hasExpertReceipt || community.label != null
-        if (profile != null && eligible && ownedStatus != null) {
-            CompositionLocalProvider(LocalEditorCommunityIconContext provides community) {
-                ownedStatus(profile, hasExpertReceipt)
+        if (profile != null) {
+            when {
+                savedImported -> DisabledImportedCommunityIcon()
+                eligible && ownedStatus != null -> {
+                    CompositionLocalProvider(LocalEditorCommunityIconContext provides community) {
+                        ownedStatus(profile, hasExpertReceipt)
+                    }
+                }
+                eligible -> CommunityPublicationIcon(R.string.studio_community_status)
             }
-        } else if (community.publish != null) {
-            CommunityPublicationIcon(R.string.studio_community_status)
         }
         EditorHistoryActions(
             enabled = idle,
@@ -62,6 +67,21 @@ internal fun StudioEditorHistory(
             canRedo = editor.history.canRedo,
             undo = editor::undo,
             redo = editor::redo
+        )
+    }
+}
+
+@Composable
+private fun DisabledImportedCommunityIcon() {
+    IconButton(
+        onClick = {},
+        enabled = false,
+        modifier = Modifier.size(48.dp).testTag("studio-community-status")
+    ) {
+        Icon(
+            painterResource(StudioGlyph.Community.drawable),
+            contentDescription = stringResource(R.string.editor_community_imported_unavailable),
+            modifier = Modifier.size(StudioDimensions.ActionIcon)
         )
     }
 }
@@ -99,10 +119,18 @@ internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (
         CommunityIconState.Uploading -> R.string.editor_community_hint_uploading
         CommunityIconState.Unverified -> R.string.editor_community_status_unknown
     }
-    val canCancelUpload = actionLabel == R.string.ui_cancel
-    val ready = state != CommunityIconState.Checking &&
-        (state != CommunityIconState.Uploading || canCancelUpload)
-    val action = onAction.takeIf { ready }
+    val action = when (state) {
+        CommunityIconState.Checking -> null
+        CommunityIconState.Uploading -> onAction.takeIf { actionLabel == R.string.ui_cancel }
+        CommunityIconState.Unverified -> onAction.takeIf {
+            actionLabel == null || actionLabel == R.string.studio_community_check_status
+        }
+        else -> onAction
+    }
+    val hintActionLabel = when (state) {
+        CommunityIconState.Uploading -> R.string.editor_community_hint_cancel_upload
+        else -> actionLabel ?: R.string.studio_community_check_status
+    }
     val stateLabel = stringResource(status)
     var expanded by remember(label, actionLabel, action != null) { mutableStateOf(false) }
     Box {
@@ -122,13 +150,20 @@ internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (
             if (action != null) {
                 DropdownMenuItem(
                     text = {
-                        Text(stringResource(actionLabel ?: R.string.studio_community_check_status))
+                        Text(stringResource(hintActionLabel))
                     },
                     onClick = {
                         expanded = false
                         action()
                     },
                     modifier = Modifier.testTag("studio-community-hint-action")
+                )
+            }
+            if (state == CommunityIconState.Uploading) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.editor_community_hint_continue_upload)) },
+                    onClick = { expanded = false },
+                    modifier = Modifier.testTag("studio-community-hint-continue")
                 )
             }
         }

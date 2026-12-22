@@ -55,6 +55,33 @@ class ExpertStudioPublicationLinkTest {
     }
 
     @Test
+    fun ambiguousExpertDispatchBlocksRepeatUntilExactReceiptIsRecovered() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = UUID.randomUUID().toString()
+        val uid = "synthetic-expert-reservation"
+        val other = UUID.randomUUID().toString()
+        try {
+            reserveExpertStudioPublication(context, uid, id, "revision-1", 100L)
+            assertNull(readExpertStudioLink(context, uid, id, "revision-1"))
+            assertTrue(runCatching {
+                reserveExpertStudioPublication(context, uid, id, "revision-1", 100L)
+            }.isFailure)
+            assertTrue(runCatching {
+                reserveExpertStudioPublication(context, uid, id, "edited", 100L)
+            }.isFailure)
+            reserveExpertStudioPublication(context, uid, other, "revision-1", 100L)
+            saveExpertStudioLink(context, uid, id, "revision-1", receipt)
+            assertEquals(receipt, readExpertStudioLink(context, uid, id, "revision-1"))
+            assertTrue(runCatching {
+                reserveExpertStudioPublication(context, uid, id, "revision-1", 100L)
+            }.isFailure)
+        } finally {
+            context.getSharedPreferences("owned_publication_links", 0).edit()
+                .remove("$uid:$id:expert-receipt-v1").remove("$uid:$other:expert-receipt-v1").commit()
+        }
+    }
+
+    @Test
     fun hideAndRestoreRefreshGuestOnlyAfterConfirmedCurrentOwnerResult() = runBlocking {
         var refreshes = 0
         suspend fun transition(

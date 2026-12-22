@@ -42,6 +42,7 @@ import com.alroy.pointify.core.PresetStyle
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.isGeneratedImageLabel
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
@@ -473,6 +474,7 @@ private class StudioContent(
         }
         val status = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
         val expertReceipt = hasEditorExpertReceipt(matchedProfile)
+        val generatedLabel = isGeneratedImageLabel(images.source(draft.imageId), expertReceipt)
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val share = expertEditorShare(expertPublication, draft) ?: publishDraft
@@ -508,7 +510,7 @@ private class StudioContent(
                 communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
                 communityStatus = status,
                 vectorCommunityState = vectorStatus,
-                verifiedGenerated = expertReceipt,
+                verifiedGenerated = generatedLabel,
                 historyActions = studioStatusHistory(
                     matchedProfile,
                     expertReceipt,

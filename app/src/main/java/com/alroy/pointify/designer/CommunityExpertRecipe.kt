@@ -39,3 +39,7 @@ internal val LocalExpertDraftPublication =
 
 internal val LocalAdoptSavedExpertDesign =
     staticCompositionLocalOf<((SavedPointer) -> Boolean)?> { null }
+
+internal fun adopt(save: (SavedPointer) -> Boolean, clear: () -> Unit) = { saved: SavedPointer ->
+    save(saved).also { adopted -> if (adopted) clear() }
+}

@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -19,7 +20,7 @@ class StudioCommunityStatusIconTest {
     @Test
     fun unconfirmedStatusIsAccessibleWithoutVisibleTextAndCanBeChecked() {
         val label = InstrumentationRegistry.getInstrumentation().targetContext
-            .getString(R.string.library_community_share_verify)
+            .getString(R.string.studio_community_check_status)
         var checks = 0
         compose.setContent {
             MaterialTheme {
@@ -28,7 +29,34 @@ class StudioCommunityStatusIconTest {
         }
         compose.onNodeWithContentDescription(label).assertIsDisplayed().performClick()
         compose.onNodeWithText(label).assertDoesNotExist()
+        compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)
+            .assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, checks) }
+    }
+
+    @Test
+    fun iconDistinguishesServerMarkerUploadVerifiedAbsenceAndLookup() {
+        val label = mutableIntStateOf(R.string.library_community_hidden)
+        compose.setContent {
+            MaterialTheme { CommunityPublicationIcon(label.intValue) }
+        }
+        compose.onNodeWithTag("studio-community-on-server", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.runOnIdle { label.intValue = R.string.library_community_publishing }
+        compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.runOnIdle { label.intValue = R.string.studio_community_not_on_server }
+        compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.runOnIdle { label.intValue = R.string.studio_community_checking }
+        compose.onNodeWithTag("studio-community-checking", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true)
+            .assertDoesNotExist()
+        // Local "not published" alone is not proof of absence from the server.
+        compose.runOnIdle { label.intValue = R.string.studio_community_not_published }
+        compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test

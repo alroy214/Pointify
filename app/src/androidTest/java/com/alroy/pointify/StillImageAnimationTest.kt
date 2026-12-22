@@ -127,16 +127,16 @@ class StillImageAnimationTest {
                 }
             }
         }
-        val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
-        slider.assertIsDisplayed().assertWidthIsEqualTo(80.dp).assertHeightIsEqualTo(48.dp)
+        val control = compose.onNodeWithTag("studio-cursor-motion-control")
+        control.assertIsDisplayed().assertWidthIsEqualTo(80.dp).assertHeightIsEqualTo(48.dp)
         compose.onNodeWithText(help).assertIsDisplayed()
         val label = compose.onNodeWithText(title)
-        val leftToRight = slider.getUnclippedBoundsInRoot()
+        val leftToRight = control.getUnclippedBoundsInRoot()
         val labelLeftToRight = label.getUnclippedBoundsInRoot()
         assertTrue(leftToRight.left >= labelLeftToRight.right)
         assertTrue(leftToRight.top < labelLeftToRight.bottom)
         compose.runOnIdle { direction.value = LayoutDirection.Rtl }
-        val rightToLeft = slider.getUnclippedBoundsInRoot()
+        val rightToLeft = control.getUnclippedBoundsInRoot()
         val labelRightToLeft = label.getUnclippedBoundsInRoot()
         assertTrue(rightToLeft.right <= labelRightToLeft.left)
         assertTrue(rightToLeft.top < labelRightToLeft.bottom)

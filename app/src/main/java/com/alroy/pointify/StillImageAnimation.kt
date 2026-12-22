@@ -45,8 +45,8 @@ import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.engine.STILL_IMAGE_FRAME_MS
 import com.alroy.pointify.engine.StudioMouseMotion
 import com.alroy.pointify.engine.stillImageScales
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** The preview reacts immediately. An editor can also retain this choice for Apply. */
 @Composable
@@ -188,10 +188,7 @@ internal fun StudioCursorMotionPreviews(
 }
 
 @Composable
-private fun CursorMotionModeSlider(
-    mode: CursorMotionMode,
-    change: (CursorMotionMode) -> Unit
-) {
+private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotionMode) -> Unit) {
     val options = CursorMotionMode.entries
     val currentLabel = stringResource(cursorMotionModeLabel(mode))
     Slider(

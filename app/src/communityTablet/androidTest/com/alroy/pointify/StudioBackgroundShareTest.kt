@@ -18,6 +18,9 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.saveProfile
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -264,6 +267,59 @@ class StudioBackgroundShareTest {
         } finally {
             context.getSharedPreferences("owned_publication_links", 0).edit()
                 .remove(intent.key).commit()
+        }
+    }
+
+    @Test
+    fun renamedOrEditedSavedDesignCannotStartAnotherInFlightPublication() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val original = SavedPointer("same", "Original", PointerDesign())
+        val renamed = original.copy(name = "Renamed")
+        val different = original.copy(id = "distinct")
+        val response = CompletableDeferred<Unit>()
+        var writes = 0
+        tasks.start(this, "fixture", original) { beforeWrite ->
+            beforeWrite()
+            writes++
+            response.await()
+        }
+        tasks.start(this, "fixture", renamed) { error("Duplicate submission") }
+        assertEquals(StudioSharePhase.Publishing, tasks.phase("fixture", renamed))
+        assertNull(tasks.cancelBeforeWrite("fixture", renamed))
+        tasks.start(this, "fixture", different) { beforeWrite ->
+            beforeWrite()
+            writes++
+        }
+        assertEquals(2, writes)
+        response.completeExceptionally(IllegalStateException("Unknown result"))
+        yield()
+        assertEquals(StudioSharePhase.Verify, tasks.phase("fixture", original))
+    }
+
+    @Test
+    fun regularReservationIsCreateOnlyAndSurvivesAnUnknownAck() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val uid = "synthetic-regular-reservation"
+        val id = UUID.randomUUID().toString()
+        val other = UUID.randomUUID().toString()
+        try {
+            val results = List(12) {
+                async(Dispatchers.Default) {
+                    runCatching { markStudioPublicationPending(context, uid, id) }.isSuccess
+                }
+            }.awaitAll()
+            assertEquals(1, results.count { it })
+            assertEquals(StoredPublicationLink.Pending, readStoredPublicationLink(context, uid, id))
+            assertTrue(runCatching { markStudioPublicationPending(context, uid, id) }.isFailure)
+            markStudioPublicationPending(context, uid, other)
+            savePublishedLibraryLink(
+                context, uid, id, "revision", PublicationOutcome.Published("fixture_1", "1:1")
+            )
+            assertTrue(runCatching { markStudioPublicationPending(context, uid, id) }.isFailure)
+            assertTrue(readStoredPublicationLink(context, uid, id) is StoredPublicationLink.Known)
+        } finally {
+            context.getSharedPreferences("owned_publication_links", 0).edit()
+                .remove("$uid:$id").remove("$uid:$other").commit()
         }
     }
 

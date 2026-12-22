@@ -92,7 +92,13 @@ class DesignerSharedPromptTest {
                 compose.onAllNodesWithTag("designer-refresh-suggestions")
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("designer-refresh-suggestions").performScrollTo().performClick()
+            // Invoke the visible refresh action without racing scroll placement against the IME.
+            compose.onNodeWithTag("designer-refresh-suggestions")
+                .performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            val labels = context.resources.getStringArray(R.array.expert_inspiration_labels)
+            val nextSuggestion = labels[3]
+            compose.onNodeWithText(nextSuggestion).assertIsDisplayed()
             expertPrompt.assertTextContains("Blue dragon")
             compose.onNodeWithTag("designer-expert-toggle").assertIsOn()
             expertPrompt.performTextReplacement("Green dragon")

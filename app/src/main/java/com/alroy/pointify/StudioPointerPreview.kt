@@ -61,14 +61,16 @@ internal fun Hero(
     labelTag: String? = null,
     headerActions: @Composable () -> Unit = {},
     tryAction: (@Composable () -> Unit)? = null,
-    verifiedGenerated: Boolean = false
+    verifiedGenerated: Boolean = false,
+    cardModifier: Modifier = Modifier,
+    footer: @Composable () -> Unit = {}
 ) {
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = cardModifier.fillMaxWidth()
     ) {
         Column(
             Modifier.padding(14.dp),
@@ -102,6 +104,7 @@ internal fun Hero(
                 ),
                 style = MaterialTheme.typography.labelLarge
             )
+            footer()
         }
     }
 }

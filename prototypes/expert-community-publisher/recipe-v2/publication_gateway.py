@@ -544,6 +544,35 @@ def _guest(db, identifier):
     return _read_snapshot(db, inspect)
 
 
+def _eligible_profile_avatar(db, txn, uid, publication_id, reviewed_digest):
+    """Validate a trusted profile UID's exact selected Expert PNG in the caller's transaction.
+
+    The future selection writer must derive uid from verified authentication.
+    The future public reader must use its authoritative profile owner, never an
+    owner hint supplied by a viewer. This helper neither grants nor persists opt-in.
+    """
+    if (txn is None or type(uid) is not str or UID.fullmatch(uid) is None
+            or type(publication_id) is not str or re.fullmatch(ID, publication_id) is None
+            or type(reviewed_digest) is not str or re.fullmatch(ID, reviewed_digest) is None):
+        raise Unavailable()
+    owner = sha256(uid.encode()).hexdigest()
+    try:
+        c, e, public = _read(
+            db, ("config/community", "config/expertRecipeQueue", f"expertV2PublicMedia/{publication_id}"),
+            txn, native_writer_uid=uid,
+        )
+    except Denied:
+        raise Unavailable() from None
+    _policy(c, e, public=True)
+    if not public or _owner_key(public) != owner or public.get("mime") != "image/png":
+        raise Unavailable()
+    if not _guest_visible(e, public, _marker_visible(db, [owner], txn)):
+        raise Unavailable()
+    if not compare_digest(_public_image_metadata(public)["sha256"], reviewed_digest):
+        raise Unavailable()
+    return _wire_image(public, binary=True)
+
+
 def _feed(db):
     def inspect(txn):
         c, e, index = _read(db, ("config/community", "config/expertRecipeQueue",

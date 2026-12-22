@@ -146,25 +146,32 @@ private fun StudioSessionContent(
                 settings = { anchor ->
                     content.Settings(anchor) { if (!account.showing) backup() }
                 },
-                community = {
-                    CommunityTabletPage(
-                        navigation::back,
-                        publication.design,
-                        publication::clear,
-                        openMyShapes = navigation.page == Screen.Community &&
-                            navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes,
-                        onMyShapesHandled = {
-                            if (navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes) {
-                                navigation.scroll.completeDetailAnchor()
-                            }
-                        }
-                    )
-                }
+                community = { StudioFilteredCommunityPage(navigation, publication) }
             )
         }
     }
     content.Dialogs()
     account.LoginPopup()
+}
+
+@Composable
+private fun StudioFilteredCommunityPage(
+    navigation: StudioNavigationState,
+    publication: StudioPublication
+) {
+    val openMyShapes = navigation.page == Screen.Community &&
+        navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes
+    CommunityTabletPage(
+        navigation::back,
+        publication.design,
+        publication::clear,
+        openMyShapes = openMyShapes,
+        onMyShapesHandled = {
+            if (navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes) {
+                navigation.scroll.completeDetailAnchor()
+            }
+        }
+    )
 }
 
 private class StudioBindings(

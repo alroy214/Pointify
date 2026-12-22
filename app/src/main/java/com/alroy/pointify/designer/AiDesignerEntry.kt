@@ -35,6 +35,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -135,7 +136,7 @@ internal fun BasicDesignerContent(
         description = description,
         changeDescription = {
             if (description != it) {
-                if (session.guided) session.clearCandidate() else session.clearPromptFeedback()
+                session.clearCandidate()
             }
             description = it
         },
@@ -180,12 +181,12 @@ private fun DesignerSheet(
     val fields = rememberSaveableStateHolder()
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
-        contentAlignment = Alignment.TopCenter
+        contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.widthIn(
                 max = 640.dp
-            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)),
+            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)).testTag("designer-basic-sheet"),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {

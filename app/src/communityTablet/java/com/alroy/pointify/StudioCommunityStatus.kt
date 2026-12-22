@@ -218,12 +218,14 @@ private suspend fun readLinkedStudioStatus(
     val owner = state.owner
     val publications = state.controllers?.ownPublications ?: return null
     val row = publications.readForLocalLink(link.id)
-    if (state.owner !== owner || owner?.ownsExpertSlot(uid) != true) return null
-    if (row == null) return R.string.studio_community_not_on_server
-    return when (link.statusOf(row, state.bridge.reviewStudioVector(profile)?.id.orEmpty())) {
-        PublicationStatus.DRAFT -> R.string.studio_community_on_server
-        PublicationStatus.PUBLISHED -> R.string.library_community_published
-        PublicationStatus.HIDDEN -> R.string.library_community_hidden
-        null -> null
+    return when {
+        state.owner !== owner || owner?.ownsExpertSlot(uid) != true -> null
+        row == null -> R.string.studio_community_not_on_server
+        else -> when (link.statusOf(row, state.bridge.reviewStudioVector(profile)?.id.orEmpty())) {
+            PublicationStatus.DRAFT -> R.string.studio_community_on_server
+            PublicationStatus.PUBLISHED -> R.string.library_community_published
+            PublicationStatus.HIDDEN -> R.string.library_community_hidden
+            null -> null
+        }
     }
 }

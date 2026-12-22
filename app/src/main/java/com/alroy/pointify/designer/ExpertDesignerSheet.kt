@@ -258,16 +258,12 @@ private fun ExpertDesignerSheet(
                             publication = publication
                         )
                     }
-                    if (inspiration.pending || inspiration.suggestions.isNotEmpty()) {
-                        Box(Modifier.fillMaxWidth().heightIn(min = 104.dp)) {
-                            DesignerSuggestionChips(
-                                description,
-                                changeDescription,
-                                interactive,
-                                inspiration.suggestions
-                            )
-                        }
-                    }
+                    ExpertInspirationSection(
+                        description,
+                        changeDescription,
+                        interactive,
+                        inspiration
+                    )
                     setup?.content?.invoke()
                     ExpertFailureText(state)
                 }
@@ -280,6 +276,24 @@ private fun ExpertDesignerSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ExpertInspirationSection(
+    description: String,
+    changeDescription: (String) -> Unit,
+    interactive: Boolean,
+    inspiration: ExpertInspiration
+) {
+    if (!inspiration.pending && inspiration.suggestions.isEmpty()) return
+    Box(Modifier.fillMaxWidth().heightIn(min = 104.dp)) {
+        DesignerSuggestionChips(
+            description,
+            changeDescription,
+            interactive,
+            inspiration.suggestions
+        )
     }
 }
 

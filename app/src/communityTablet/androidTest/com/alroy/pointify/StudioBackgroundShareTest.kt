@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -130,5 +131,84 @@ class StudioBackgroundShareTest {
         remoteResult.complete(Unit)
         yield()
         assertEquals(StudioSharePhase.Published, tasks.phase("fixture", profile))
+    }
+
+    @Test
+    fun lateCancelWaitsForTheSameReceiptAndDoesNotHideTwice() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("late", "Test design", PointerDesign())
+        val receipt = CompletableDeferred<Unit>()
+        var requests = 0
+        var hidden = 0
+        tasks.start(
+            this, "fixture", profile,
+            onRemoteCancel = {
+                requests++
+                true
+            },
+            finishRemoteCancel = {
+                hidden++
+                true
+            }
+        ) { beforeWrite ->
+            beforeWrite()
+            receipt.await()
+        }
+        assertNull(tasks.cancelBeforeWrite("other", profile))
+        assertNull(tasks.cancelBeforeWrite("fixture", profile.copy(id = "prior")))
+        val cancel = requireNotNull(tasks.cancelBeforeWrite("fixture", profile))
+        cancel()
+        cancel()
+        assertEquals(1, requests)
+        assertEquals(0, hidden)
+        assertNull(tasks.cancelBeforeWrite("fixture", profile))
+        assertEquals(StudioSharePhase.Publishing, tasks.phase("fixture", profile))
+        receipt.complete(Unit)
+        yield()
+        assertEquals(StudioSharePhase.Hidden, tasks.phase("fixture", profile))
+        assertEquals(1, hidden)
+        cancel()
+        assertEquals(1, hidden)
+        assertNull(tasks.retry("fixture", profile))
+    }
+
+    @Test
+    fun unknownRemoteAckRetainsVerificationWithoutAnotherWrite() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("unknown", "Test design", PointerDesign())
+        val response = CompletableDeferred<Unit>()
+        var hidden = 0
+        tasks.start(
+            this, "fixture", profile, onRemoteCancel = { true },
+            finishRemoteCancel = {
+                hidden++
+                true
+            }
+        ) { beforeWrite ->
+            beforeWrite()
+            response.await()
+        }
+        requireNotNull(tasks.cancelBeforeWrite("fixture", profile))()
+        response.completeExceptionally(IllegalStateException("Unknown result"))
+        yield()
+        assertEquals(StudioSharePhase.Verify, tasks.phase("fixture", profile))
+        assertEquals(0, hidden)
+        assertNull(tasks.retry("fixture", profile))
+    }
+
+    @Test
+    fun unsupportedExactRemovalDoesNotClaimCancellationSucceeded() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("unsupported", "Test design", PointerDesign())
+        val receipt = CompletableDeferred<Unit>()
+        tasks.start(this, "fixture", profile, onRemoteCancel = { true }) { beforeWrite ->
+            beforeWrite()
+            receipt.await()
+        }
+        requireNotNull(tasks.cancelBeforeWrite("fixture", profile))()
+        receipt.complete(Unit)
+        yield()
+        assertTrue(tasks.phase("fixture", profile) == StudioSharePhase.Verify)
+        assertNull(tasks.retry("fixture", profile))
     }
 }

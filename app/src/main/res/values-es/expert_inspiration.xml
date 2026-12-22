@@ -8,4 +8,12 @@
         <item>Gato negro</item>
         <item>Flor rosa</item>
     </string-array>
+    <string-array name="regular_inspiration_labels">
+        <item>Flecha roja</item>
+        <item>Rombo azul</item>
+        <item>Anillo verde</item>
+        <item>Cruz blanca</item>
+        <item>Triángulo morado</item>
+        <item>Punto rojo</item>
+    </string-array>
 </resources>

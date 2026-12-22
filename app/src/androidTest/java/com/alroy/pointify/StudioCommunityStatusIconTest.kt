@@ -180,6 +180,25 @@ class StudioCommunityStatusIconTest {
         compose.runOnIdle { assertEquals(0, submissions) }
     }
 
+    @Test
+    fun editorShareShowsShortUnknownStatusWithoutEnablingUpload() {
+        compose.setContent {
+            MaterialTheme {
+                EditorShareMenu(
+                    profile = null,
+                    actions = DesignActions(emptySet(), true, {}, {}, {}),
+                    shareImage = {},
+                    communityStatus = R.string.library_community_share_verify
+                )
+            }
+        }
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithText(text(R.string.editor_community_hint_unknown)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.library_community_share_verify)).assertDoesNotExist()
+        compose.onNodeWithTag("publish-saved-design").assertIsNotEnabled()
+        compose.onNodeWithTag("editor-share-image").assertIsDisplayed()
+    }
+
     private fun openHint() {
         compose.onNodeWithTag("studio-community-status").assertIsDisplayed().performClick()
     }

@@ -100,7 +100,9 @@ internal fun CommunityPublicationIcon(
         CommunityIconState.Uploading -> R.string.studio_community_status_uploading
         CommunityIconState.Unverified -> R.string.studio_community_status
     }
-    val ready = state != CommunityIconState.Checking && state != CommunityIconState.Uploading
+    val canCancelUpload = actionLabel == R.string.ui_cancel
+    val ready = state != CommunityIconState.Checking &&
+        (state != CommunityIconState.Uploading || canCancelUpload)
     if (onAction != null) {
         val spokenLabel = if (ready) {
             actionLabel ?: R.string.studio_community_check_status

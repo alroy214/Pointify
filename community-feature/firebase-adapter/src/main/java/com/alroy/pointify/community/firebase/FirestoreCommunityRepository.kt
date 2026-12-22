@@ -26,6 +26,8 @@ class FirestoreCommunityRepository internal constructor(
     private val regularFinalizer: ExpertRecipePublicationClient? = null,
     private val regularHandoff: RegularPublicationHandoff? = null,
     private val ownerExpertCatalog: CanonicalExpertPublication? = null,
+    private val nativeOwnerExpertCatalog: ExpertRecipePublicationClient? = null,
+    private val publicExpertAvatarEnabled: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
@@ -81,23 +83,44 @@ class FirestoreCommunityRepository internal constructor(
         val token: String,
     ) : CatalogCursor
 
-    override val supportsOwnerExpertCatalog: Boolean get() = sessionVerified && ownerExpertCatalog != null
+    private class OwnerExpertSourcesCursor(
+        val source: FirestoreCommunityRepository,
+        val uid: String,
+        val durable: String?,
+        val nativeRecipe: String?,
+    ) : CatalogCursor
+
+    override val supportsOwnerExpertCatalog: Boolean
+        get() = sessionVerified && ownerExpertCatalog != null && nativeOwnerExpertCatalog != null
 
     override suspend fun loadOwnerExpertPage(owner: String, cursor: CatalogCursor?): CatalogPage = catalogCall {
         val account = uid()
         require(supportsOwnerExpertCatalog && owner == account && auth.currentUser?.isEmailVerified == true)
-        val query = CatalogQuery(collection = CatalogCollection.EXPERT, creatorId = owner)
-        val token = cursor?.let {
-            require(it is ExpertCursor && it.owner === this && it.uid == account && it.query == query)
-            it.token
+        val previous = cursor?.let {
+            require(it is OwnerExpertSourcesCursor && it.source === this && it.uid == account)
+            it
         }
-        val page = checkNotNull(ownerExpertCatalog).myCatalog(account, token)
+        val durable = if (previous == null || previous.durable != null) {
+            checkNotNull(ownerExpertCatalog).myCatalog(account, previous?.durable)
+        } else null
+        sameSession(account)
+        val native = if (previous == null || previous.nativeRecipe != null) {
+            checkNotNull(nativeOwnerExpertCatalog).myCatalog(account, previous?.nativeRecipe, includeCredit = publicExpertAvatarEnabled)
+        } else null
         sameSession(account)
         val name = displayName(account, account)
         sameSession(account)
         require(auth.currentUser?.isEmailVerified == true)
-        CatalogPage(page.designs.map { it.copy(creatorName = name) },
-            page.next?.let { ExpertCursor(this, account, query, it) })
+        val nativeItems = native?.items.orEmpty().map { item ->
+            val title = item.publicTitle ?: if (item.mime == "image/gif") "Expert GIF" else "Expert PNG"
+            GalleryDesign(item.id, account, name, title, "", CommunityCategory.OTHER, 0,
+                expertMime = item.mime, nativeExpertDigest = item.digest)
+        }
+        val items = durable?.designs.orEmpty().map { it.copy(creatorName = name) } + nativeItems
+        val next = if (durable?.next != null || native?.next != null) {
+            OwnerExpertSourcesCursor(this, account, durable?.next, native?.next)
+        } else null
+        CatalogPage(items.distinctBy { it.id }, next)
     }
 
     override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
@@ -152,18 +175,64 @@ class FirestoreCommunityRepository internal constructor(
         })
     }
 
+    override val supportsPublicExpertAvatar: Boolean
+        get() = publicExpertAvatarEnabled && supportsOwnerExpertCatalog
+
+    override suspend fun loadExpertAvatarPage(cursor: CatalogCursor?): CatalogPage {
+        check(supportsPublicExpertAvatar)
+        return loadOwnerExpertPage(uid(), cursor)
+    }
+
+    override suspend fun reviewExpertAvatar(design: GalleryDesign): PublicExpertAvatarReview {
+        val owner = uid()
+        require(supportsPublicExpertAvatar && design.creatorId == owner && design.expertMime == "image/png" && !design.hasImage)
+        val client = checkNotNull(nativeOwnerExpertCatalog)
+        val digest = design.nativeExpertDigest
+        val locator = if (digest != null) design.id else design.id.removePrefix("${owner}_").also {
+            require(design.id == "${owner}_$it" && it.matches(Regex("10|[1-9]")))
+        }
+        val bytes = if (digest != null) client.guestCatalogMedia(locator, "image/png", digest)
+            else client.reviewDurableAvatar(owner, locator)
+        sameSession(owner)
+        val image = withContext(Dispatchers.Default) { PublicExpertAvatarImage(bytes) }
+        sameSession(owner)
+        return PublicExpertAvatarReview(if (digest != null) "native" else "durable", locator, image)
+    }
+
+    override suspend fun updateExpertAvatar(review: PublicExpertAvatarReview?) {
+        val owner = uid()
+        check(supportsPublicExpertAvatar)
+        checkNotNull(nativeOwnerExpertCatalog).selectPublicAvatar(owner, review)
+        sameSession(owner)
+    }
+
+    private suspend fun remoteAvatar(handle: String?, viewer: String?): PublicExpertAvatarImage? {
+        if (!publicExpertAvatarEnabled || handle == null || !validHandle(handle)) return null
+        val client = nativeOwnerExpertCatalog ?: return null
+        val image = try {
+            val bytes = client.publicAvatar(handle)
+            withContext(Dispatchers.Default) { PublicExpertAvatarImage(bytes) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // Ordinary profile avatar is still the truthful fallback.
+        }
+        sameSession(viewer)
+        return image
+    }
+
     private suspend fun displayName(creatorId: String, viewer: String?): String {
         sameSession(viewer)
         if (!sessionVerified) return ""
         displayNames.get(creatorId)?.let { return it }
         val profile = try {
-            loadCreator(creatorId)
+            profiles.document(pathSegment(creatorId)).get(Source.SERVER).await().getString("handle")
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
             null
         }
         sameSession(viewer)
-        return publicHandle(profile?.handle).also { if (it.isNotBlank()) displayNames.put(creatorId,it) }
+        return publicHandle(profile).also { if (it.isNotBlank()) displayNames.put(creatorId,it) }
     }
 
     override suspend fun loadCreator(creatorId: String): CreatorProfile? {
@@ -172,7 +241,8 @@ class FirestoreCommunityRepository internal constructor(
         sameSession(viewer)
         if (!doc.exists()) return null
         val handle = doc.getString("handle")?.takeIf(::validHandle)
-        return CreatorProfile(doc.id, handle ?: "Creator", "", handle, doc.profileAvatar())
+        return CreatorProfile(doc.id, handle ?: "Creator", "", handle,
+            doc.profileAvatar().copy(publicExpert = remoteAvatar(handle, viewer)))
             .also { require(validCreatorProfile(it)) }
     }
 
@@ -182,7 +252,7 @@ class FirestoreCommunityRepository internal constructor(
         sameSession(viewer)
         val handle = doc.getString("handle").orEmpty()
         if (validHandle(handle) && doc.getString("displayName") == handle) {
-            return ProfileDraft(handle, handle, doc.profileAvatar())
+            return ProfileDraft(handle, handle, doc.profileAvatar().copy(publicExpert = remoteAvatar(handle, viewer)))
         }
         // Bootstrap or migrate this account only. Retry known claim collisions,
         // not ambiguous transaction failures or permission errors.

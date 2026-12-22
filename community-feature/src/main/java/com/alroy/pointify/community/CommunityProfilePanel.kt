@@ -64,9 +64,8 @@ internal fun CommunityAvatarIcon(
     avatar: CommunityAvatar,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
-    localAvatar: LocalExpertAvatar? = null,
 ) {
-    val bitmap = remember(localAvatar) { localAvatar?.bitmap() }
+    val bitmap = remember(avatar.publicExpert) { avatar.publicExpert?.bitmap() }
     DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
     val color = avatarColors[avatar.effectiveBackgroundIndex]
     Box(modifier.clip(CircleShape).background(color.copy(alpha = .24f)),
@@ -74,8 +73,8 @@ internal fun CommunityAvatarIcon(
         if (bitmap != null) {
             Image(
                 bitmap.asImageBitmap(),
-                contentDescription = stringResource(R.string.community_avatar_expert_local),
-                modifier = Modifier.fillMaxSize(.84f).testTag("local-expert-avatar"),
+                contentDescription = stringResource(R.string.community_avatar_expert),
+                modifier = Modifier.fillMaxSize(.84f).testTag("public-expert-avatar"),
             )
         } else if (avatar.pointer != null) {
             val pointer = avatar.pointer
@@ -113,18 +112,11 @@ internal fun CommunityProfilePanel(
                     controller.beginEdit()
                     picker = true
                 },
-            localAvatar = state.localAvatar,
         )
         Text(
             publicHandle(draft.handle).ifBlank { stringResource(R.string.community_profile_create) },
             style = MaterialTheme.typography.titleMedium,
         )
-        if (state.localAvatar != null) {
-            Text(
-                stringResource(R.string.community_avatar_expert_local),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
         if (state.loaded && !state.editing) {
             TextButton(onClick = controller::beginEdit, enabled = !state.busy) {
                 Text(stringResource(R.string.community_profile_edit))
@@ -141,16 +133,27 @@ internal fun CommunityProfilePanel(
     if (picker) AvatarPicker(draft.avatar, preview, { avatar ->
         controller.chooseStandardAvatar(avatar); picker = false
     }, { avatar ->
-        controller.edit(draft.copy(avatar = avatar)); picker = false; controller.choosePointer()
+        controller.edit(draft.copy(avatar = draft.avatar.copy(backgroundIndex = avatar.backgroundIndex)))
+        picker = false; controller.choosePointer()
     }, { picker = false })
     state.sources?.let { sources ->
         AlertDialog(onDismissRequest = controller::closePicker,
             title = { Text(stringResource(R.string.community_avatar_pointer)) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                    items(sources, key = { it.id }) { source ->
+                    items(sources, key = { "local:" + it.id }) { source ->
                         TextButton(onClick = { controller.pickPointer(source.id) }, enabled = !state.busy) {
                             Text(source.title)
+                        }
+                    }
+                    items(state.expertSources, key = { "public:" + it.id }) { source ->
+                        TextButton(onClick = { controller.pickExpertAvatar(source.id) }, enabled = !state.busy) {
+                            Text(source.title)
+                        }
+                    }
+                    if (state.expertCursor != null) item {
+                        TextButton(onClick = controller::moreExpertAvatars, enabled = !state.busy) {
+                            Text(stringResource(R.string.community_load_more))
                         }
                     }
                 }
@@ -207,8 +210,8 @@ private fun AvatarPicker(
                     AvatarBackgroundPicker(pending) { pending = pending.copy(backgroundIndex = it) }
                 }
                 itemsIndexed(communityAvatarDoodles) { index, _ ->
-                    val active = pending.pointer == null && pending.doodle == index
-                    val candidate = pending.copy(doodle = index, pointer = null)
+                    val active = pending.publicExpert == null && pending.pointer == null && pending.doodle == index
+                    val candidate = pending.copy(doodle = index, pointer = null, publicExpert = null)
                     val color = avatarColors[candidate.effectiveBackgroundIndex]
                     Box(Modifier.aspectRatio(1f).clip(CircleShape)
                         .border(if (active) 2.dp else 0.dp,

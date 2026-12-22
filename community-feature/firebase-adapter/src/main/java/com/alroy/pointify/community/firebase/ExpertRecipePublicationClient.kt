@@ -50,7 +50,8 @@ data class ExpertGuestRecipe internal constructor(
     val mime: String,
     val digest: String,
     val hotspotX: Double,
-    val hotspotY: Double
+    val hotspotY: Double,
+    val publicTitle: String? = null,
 )
 
 class ExpertRecipeReview internal constructor(
@@ -226,39 +227,61 @@ class ExpertRecipePublicationClient(
         return receipt(data.getString("id"))
     }
 
-    suspend fun recent(): List<ExpertGuestRecipe> {
-        val rows = JSONObject(
-            read("catalog", null, null, "application/json").decodeToString()
-        ).getJSONArray("items")
-        require(rows.length() <= 20)
-        return List(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            require(
-                row.keys().asSequence().toSet() ==
-                    setOf("id", "mime", "sha256", "hotspotX", "hotspotY")
-            )
-            val mime = row.getString("mime")
-            require(mime in setOf("image/png", "image/gif"))
-            val x = row.getDouble("hotspotX")
-            val y = row.getDouble("hotspotY")
-            require(x >= 0 && x < 1 && y >= 0 && y < 1)
-            ExpertGuestRecipe(
-                receipt(row.getString("id")),
-                mime,
-                receipt(row.getString("sha256")),
-                x,
-                y
-            )
-        }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
+    suspend fun recent(): List<ExpertGuestRecipe> =
+        decodeExpertRecipeRows(JSONObject(read("catalog", null, null, "application/json").decodeToString()), 20)
+
+    /** Explicit Preview owner read only. No UID or publication command is sent. */
+    internal suspend fun myCatalog(owner: String, cursor: String?, includeCredit: Boolean = false): OwnerRecipeCatalogPage {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        val body = JSONObject().put("limit", OWNER_RECIPE_PAGE_SIZE).apply {
+            cursor?.let { put("cursor", receipt(it)) }
+            if (includeCredit) put("includeCredit", true)
+        }
+        val (_, response) = authenticated("my-catalog", body, ownerRequired = owner)
+        return decodeOwnerRecipeCatalogPage(response, cursor)
+    }
+
+    internal suspend fun publicAvatar(handle: String): ByteArray {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        require(com.alroy.pointify.community.validHandle(handle))
+        return read("profile-avatar/$handle", null, null, "image/png")
+    }
+
+    internal suspend fun reviewDurableAvatar(owner: String, slot: String): ByteArray {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        require(slot.matches(Regex("10|[1-9]")))
+        val (uid, token) = session()
+        require(uid == owner)
+        return read("profile-avatar/durable/$slot/review", token, null, "image/png").also {
+            require(session().first == owner)
+        }
+    }
+
+    internal suspend fun selectPublicAvatar(
+        owner: String,
+        review: com.alroy.pointify.community.PublicExpertAvatarReview?,
+    ) {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        val body = JSONObject().put("confirmed", true)
+            .put("source", review?.source ?: JSONObject.NULL)
+            .put("locator", review?.locator ?: JSONObject.NULL)
+            .put("sha256", review?.image?.digest ?: JSONObject.NULL)
+        val (_, response) = authenticated("profile-avatar", body, ownerRequired = owner)
+        require(response.keys().asSequence().toSet() == setOf("selected"))
+        require(response.get("selected") == (review != null))
     }
 
     fun publicMediaLink(record: ExpertGuestRecipe): String =
         base.resolve("/api/expert/v2/public/${receipt(record.id)}").toString()
 
-    suspend fun guest(record: ExpertGuestRecipe): ByteArray {
-        require(record.mime in setOf("image/png", "image/gif"))
-        return read("public/${receipt(record.id)}", null, null, record.mime).also {
-            require(it.isNotEmpty() && hash(it) == record.digest)
+    suspend fun guest(record: ExpertGuestRecipe): ByteArray =
+        guestCatalogMedia(record.id, record.mime, record.digest)
+
+    internal suspend fun guestCatalogMedia(id: String, mime: String, digest: String): ByteArray {
+        require(mime in setOf("image/png", "image/gif"))
+        val expected = receipt(digest)
+        return read("public/${receipt(id)}", null, null, mime).also {
+            require(it.isNotEmpty() && hash(it) == expected)
         }
     }
 
@@ -478,4 +501,43 @@ class ExpertRecipePublicationClient(
     private fun receipt(value: String): String = value.also { require(expertReceipt.matches(it)) }
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 255) }
+}
+
+internal const val OWNER_RECIPE_PAGE_SIZE = 10
+
+internal data class OwnerRecipeCatalogPage(val items: List<ExpertGuestRecipe>, val next: String?)
+
+internal fun decodeOwnerRecipeCatalogPage(data: JSONObject, previous: String?): OwnerRecipeCatalogPage {
+    require(data.keys().asSequence().toSet() == setOf("items", "nextCursor"))
+    val next = if (data.isNull("nextCursor")) null else
+        (data.get("nextCursor") as? String)?.also { require(expertReceipt.matches(it)) }
+            ?: error("Malformed Expert owner cursor")
+    require(next == null || previous == null || next > previous)
+    return OwnerRecipeCatalogPage(decodeExpertRecipeRows(data, OWNER_RECIPE_PAGE_SIZE), next)
+}
+
+private fun decodeExpertRecipeRows(data: JSONObject, limit: Int): List<ExpertGuestRecipe> {
+    val rows = data.getJSONArray("items")
+    require(rows.length() <= limit)
+    return List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        val keys = setOf("id", "mime", "sha256", "hotspotX", "hotspotY")
+        val actual = row.keys().asSequence().toSet()
+        require(actual == keys || actual == keys + "publicArtworkTitle")
+        val title = if ("publicArtworkTitle" in actual) (row.get("publicArtworkTitle") as? String).also {
+            require(it != null && it.isNotBlank() && it.codePointCount(0, it.length) in 1..60 &&
+                it == it.trim() && it.none { char -> char.isISOControl() ||
+                    Character.getType(char) == Character.FORMAT.toInt() })
+        } else null
+        val mime = row.get("mime")
+        require(mime == "image/png" || mime == "image/gif")
+        val x = (row.get("hotspotX") as Number).toDouble()
+        val y = (row.get("hotspotY") as Number).toDouble()
+        require(x >= 0 && x < 1 && y >= 0 && y < 1)
+        val id = row.get("id")
+        val digest = row.get("sha256")
+        require(id is String && expertReceipt.matches(id))
+        require(digest is String && expertReceipt.matches(digest))
+        ExpertGuestRecipe(id, mime as String, digest, x, y, title)
+    }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
 }

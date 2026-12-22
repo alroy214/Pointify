@@ -181,6 +181,8 @@ private fun MountNativeCommunitySession(
                     regularPublicationOrigin = config.regularPublicationOrigin,
                     enableRegularDurableWake = config.regularDurableWakeEnabled,
                     enableOwnerExpertCatalog = config.ownerExpertCatalogEnabled,
+                    ownerExpertReadOrigin = config.ownerExpertReadOrigin,
+                    enablePublicExpertAvatar = config.publicExpertAvatarEnabled,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
@@ -252,7 +254,9 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
                     onOpenGallery = state::openGallery,
                     onExit = onExit,
                     useStudioBack = true,
-                    preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
+                    preview = { design, modifier ->
+                        MixedCommunityCatalogPreview(owner, design, modifier)
+                    },
                     modifier = Modifier.weight(1f),
                     openFailed = state.failed,
                     showAccountEntry = false,

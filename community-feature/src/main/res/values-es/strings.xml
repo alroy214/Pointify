@@ -149,4 +149,5 @@
     <string name="community_motion_editor_search">Buscar entre las formas cargadas</string>
     <string name="community_discover_my_shapes">Mis diseños publicados en Descubrir</string>
     <string name="community_my_shapes_clear_filter">Mis diseños publicados · Quitar filtro</string>
+    <string name="community_avatar_expert">Avatar experto</string>
 </resources>

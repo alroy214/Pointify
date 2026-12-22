@@ -162,6 +162,10 @@ internal class FirebaseSparkNativePreparation(
         // enforce actual ownership and exact paired shared-counter mutations.
         if (!paths.all { supportedPath(binding, it) }) return false
 
+        // Preparing is owner consent, not authoritative generation/fence evidence.
+        // A selected public avatar needs independently authorized cleanup before Auth-last.
+        if ("expertPublicProfileAvatars/${binding.owner.uid}" in paths) return false
+
         suspend fun remove(path: String): Boolean {
             if (path !in paths) return true
             val ok = deletePaths(binding, listOf(path)) == WriteResult.Committed
@@ -275,7 +279,7 @@ internal class FirebaseSparkNativePreparation(
             when (root) {
                 "profiles", "expertPresetEntitlements", "communityVectorOwnerVisibility",
                 "communityVectorAccountVisibility", "expertStageLocks", "members",
-                "pointifyPrivateBackups" -> id == uid
+                "pointifyPrivateBackups", "expertPublicProfileAvatars" -> id == uid
                 "handles" -> HANDLE.matches(id)
                 "designs", "expertPublications", "expertCatalog" -> ownSlot()
                 "expertV2PublicMedia", "accountErasureVerifiedExpertOwnership", "expertStages" -> HEX.matches(id)
@@ -384,7 +388,7 @@ internal class FirebaseSparkNativePreparation(
         val ownerKey = sha256(uid)
         return when (scope) {
             Scope.ProfileAndHandle ->
-                exact(binding, listOf("profiles/$uid")) +
+                exact(binding, listOf("profiles/$uid", "expertPublicProfileAvatars/$uid")) +
                     query(binding, "handles", field = "uid", value = uid)
             Scope.VectorRootsAndLeaves -> {
                 val canonical = (1..10).map { "designs/${uid}_$it" }

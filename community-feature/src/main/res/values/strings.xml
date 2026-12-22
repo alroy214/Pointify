@@ -149,4 +149,5 @@
     <string name="community_motion_editor_search">Search loaded shapes</string>
     <string name="community_discover_my_shapes">My published designs in Discover</string>
     <string name="community_my_shapes_clear_filter">My published designs · Clear filter</string>
+    <string name="community_avatar_expert">Expert avatar</string>
 </resources>

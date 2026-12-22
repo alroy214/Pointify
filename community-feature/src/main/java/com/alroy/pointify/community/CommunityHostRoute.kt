@@ -212,7 +212,6 @@ private fun CommunityProfileEntry(
             savedAvatar ?: CommunityAvatar(),
             preview,
             Modifier.size(36.dp).clearAndSetSemantics { },
-            localAvatar = profileState?.savedLocalAvatar,
         )
     }
 }
@@ -385,6 +384,5 @@ fun CommunityNavigationAvatar(
         state?.saved?.avatar ?: CommunityAvatar(),
         preview,
         modifier.clearAndSetSemantics { },
-        localAvatar = state?.savedLocalAvatar,
     )
 }

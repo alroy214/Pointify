@@ -48,6 +48,7 @@ import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalAdoptSavedExpertDesign
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
+import com.alroy.pointify.designer.adopt
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
@@ -478,7 +479,8 @@ private class StudioContent(
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val share = expertEditorShare(expertPublication, draft) ?: publishDraft
         CompositionLocalProvider(
-            LocalAdoptSavedExpertDesign provides adopt(editorActions) { expertPublication = null },
+            LocalAdoptSavedExpertDesign provides
+                adopt(editorActions::adoptSavedExpert) { expertPublication = null },
             LocalRememberExpertEditorPublication provides { expertPublication = it },
             LocalMicroPointerProfiles provides state.saved
         ) {
@@ -1107,10 +1109,6 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
             }
         }
     }
-}
-
-private fun adopt(actions: StudioEditorActions, clear: () -> Unit) = { saved: SavedPointer ->
-    actions.adoptSavedExpert(saved).also { adopted -> if (adopted) clear() }
 }
 
 /** Editor commands coordinate the session and persistence; presentation only dispatches events. */

@@ -146,9 +146,7 @@ private fun StudioSessionContent(
                 settings = { anchor ->
                     content.Settings(anchor) { if (!account.showing) backup() }
                 },
-                community = {
-                    CommunityTabletPage(navigation::back, publication.design, publication::clear)
-                }
+                community = { StudioFilteredCommunityPage(navigation, publication) }
             )
         }
     }

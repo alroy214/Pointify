@@ -70,18 +70,24 @@ internal class StudioAccountNavigation(
         val nearProfile =
             navigation.scroll.scrollProgress > homeNavigationSections.indexOf(Screen.Settings) ||
                 navigation.scroll.pendingSection == Screen.Account
-        StudioCommunityHomeProfile(nearProfile, entry::request)
+        StudioCommunityHomeProfile(nearProfile, entry::request, ::openMyShapes)
     }
 
     private val accountPage: @Composable () -> Unit = {
         StudioCommunityAccountPage(close = ::close, openSettings = {
             expand(Screen.Settings)
-        }, accountBackup = accountBackup)
+        }, accountBackup = accountBackup, openMyShapes = ::openMyShapes)
     }
 
     @Composable
     fun LoginPopup() {
         if (available && entry.showsSignIn) StudioCommunityAccountLogin(entry::close)
+    }
+
+    private fun openMyShapes() {
+        if (!available || !canNavigate) return
+        close()
+        navigation.expand(Screen.Community, DetailAnchor.MyCommunityShapes)
     }
 
     fun close() = entry.close()

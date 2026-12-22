@@ -59,6 +59,54 @@ class CommunityViewModelTest {
         assertEquals(listOf(CatalogCollection.DESIGNS, CatalogCollection.EXPERT), queries.map { it.collection })
     }
 
+    @Test
+    fun myPublishedShapesUsesExactOwnerForEveryPageAndClearsCleanly() = runTest(dispatcher) {
+        val next = object : CatalogCursor {}
+        val foreign = design.copy(id = "other", creatorId = "different-account")
+        val legacyImage = design.copy(id = "legacy-image", hasImage = true)
+        val scopes = mutableListOf<CatalogQuery>()
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                scopes += query
+                return when {
+                    query.creatorId == null -> CatalogPage(listOf(design, foreign), null)
+                    cursor == null -> CatalogPage(listOf(design, legacyImage), next)
+                    else -> CatalogPage(listOf(foreign), null)
+                }
+            }
+        }
+        val vm = CommunityViewModel(repo, social, canBrowseExpert = true)
+        vm.openMyPublishedShapes(design.creatorId)
+        runCurrent()
+        assertEquals(listOf(design), vm.state.value.gallery.designs)
+        vm.category(CommunityCategory.CLASSIC)
+        vm.order(CatalogOrder.POPULAR)
+        vm.collection(CatalogCollection.EXPERT)
+        vm.loadMore()
+        runCurrent()
+        val expected = CatalogQuery(creatorId = design.creatorId)
+        assertEquals(listOf(expected, expected), scopes)
+        assertEquals(listOf(design), vm.state.value.gallery.designs)
+        assertTrue(vm.state.value.actionFailed)
+        vm.clearMyPublishedShapes()
+        runCurrent()
+        assertNull(vm.state.value.myShapesCreatorId)
+        assertEquals(CatalogQuery(), scopes.last())
+        assertEquals(listOf(design, foreign), vm.state.value.gallery.designs)
+        vm.close()
+    }
+
+    @Test
+    fun guestCannotOpenMyPublishedShapes() = runTest(dispatcher) {
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social, canInteract = false)
+        vm.openMyPublishedShapes(design.creatorId)
+        runCurrent()
+        assertEquals(CommunityUiState(), vm.state.value)
+        vm.close()
+    }
+
     @Test fun absentExpertOptInDoesNotReadExpertCatalog() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
         vm.collection(CatalogCollection.EXPERT)

@@ -7,5 +7,7 @@
     <string name="editor_community_hint_checking">בודק מצב קהילה</string>
     <string name="editor_community_hint_not_published">לא פורסם בקהילה</string>
     <string name="editor_community_hint_published">פורסם בקהילה</string>
-    <string name="editor_community_hint_uploading">מפרסם…</string>
+    <string name="editor_community_hint_uploading">מעלה סמן לקהילה...</string>
+    <string name="editor_community_hint_cancel_upload">לבטל העלאה</string>
+    <string name="editor_community_hint_continue_upload">לתת לה להמשיך</string>
 </resources>

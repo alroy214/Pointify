@@ -27,7 +27,8 @@ private val regularInspirationIntents = listOf(
 /** The same explicit shape/slot parser as Free Text; no guessed model result or default color. */
 internal fun verifiedRegularInspiration(labels: List<String>): List<DesignerSuggestion> =
     regularInspirationIntents.mapIndexedNotNull { index, expected ->
-        val label = labels.getOrNull(index)?.takeIf(String::isNotBlank) ?: return@mapIndexedNotNull null
+        val label = labels.getOrNull(index) ?: return@mapIndexedNotNull null
+        if (label.isBlank()) return@mapIndexedNotNull null
         val intent = FreeTextCursor.candidate(label) { null } ?: return@mapIndexedNotNull null
         if (intent.shape != expected.first || intent.fillRgb != expected.second ||
             DesignerCandidateParser.parse(intent.wire()) == null
@@ -51,7 +52,8 @@ internal suspend fun verifiedExpertInspiration(
     labels: List<String>,
     inspect: suspend (String) -> ExpertPromptReport?
 ): List<DesignerSuggestion> = expertInspirationPrompts.mapIndexedNotNull { index, prompt ->
-    val label = labels.getOrNull(index)?.takeIf(String::isNotBlank) ?: return@mapIndexedNotNull null
+    val label = labels.getOrNull(index) ?: return@mapIndexedNotNull null
+    if (label.isBlank()) return@mapIndexedNotNull null
     val report = try {
         inspect(label)
     } catch (cancelled: CancellationException) {

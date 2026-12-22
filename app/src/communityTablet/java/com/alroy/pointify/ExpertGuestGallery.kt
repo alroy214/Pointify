@@ -310,7 +310,7 @@ private fun LazyGridScope.guestRecipeCards(
                 onClick = { onSelect(item) },
                 modifier = Modifier.testTag("community-expert-v2-entry")
             ) {
-                Text(stringResource(guestLabel(item), index + 1))
+                Text(stringResource(R.string.expert_v2_card_gif, index + 1))
             }
         }
     }
@@ -372,7 +372,7 @@ private fun GuestPngCard(
             item.digest,
             thumbnail?.isSuccess == true,
             credit?.title ?: item.publicTitle
-        ) ?: stringResource(guestLabel(item), index + 1),
+        ) ?: stringResource(R.string.expert_v2_card_png, index + 1),
         creator = credit?.creator,
         thumbnail = thumbnail,
         open = open,
@@ -473,9 +473,6 @@ internal fun verifiedExpertPngTitle(
         else -> null
     }
 }
-
-private fun guestLabel(record: ExpertGuestRecipe): Int =
-    if (record.mime == "image/gif") R.string.expert_v2_card_gif else R.string.expert_v2_card_png
 
 internal suspend fun <T> guestRead(block: suspend () -> T): Result<T> = try {
     Result.success(block())

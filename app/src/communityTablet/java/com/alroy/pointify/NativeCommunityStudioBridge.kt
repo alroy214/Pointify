@@ -43,6 +43,9 @@ internal class NativeCommunityPreview(
     fun imageCopy(): ByteArray? = imageBytes?.copyOf()
 }
 
+private val SavedPointer.isVectorAvatarSource: Boolean
+    get() = design.imageId == null && design.localMicroPointerImage == null
+
 /** Session-owned adapter; no account, network, or native pointer operations. */
 internal class NativeCommunityStudioBridge(
     private val store: StudioStore,
@@ -65,12 +68,9 @@ internal class NativeCommunityStudioBridge(
         }
     }
 
-    private fun SavedPointer.isVectorAvatarSource(): Boolean =
-        design.imageId == null && design.localMicroPointerImage == null
-
     override suspend fun listAvatarSources(): List<LocalPublicationSource> =
         withContext(Dispatchers.IO) {
-            store.states.first().saved.filter { it.isVectorAvatarSource() }.map { profile ->
+            store.states.first().saved.filter { it.isVectorAvatarSource }.map { profile ->
                 LocalPublicationSource(sourceRevision(profile), validateProfileName(profile.name))
             }
         }
@@ -79,7 +79,7 @@ internal class NativeCommunityStudioBridge(
         withContext(Dispatchers.IO) {
             val profile = requireNotNull(
                 store.states.first().saved.singleOrNull {
-                    it.id == sourceId.substringBeforeLast(':') && it.isVectorAvatarSource()
+                    it.id == sourceId.substringBeforeLast(':') && it.isVectorAvatarSource
                 }
             ) { "Choose a current vector-only design" }
             require(sourceRevision(profile) == sourceId) { "Design changed; choose again" }

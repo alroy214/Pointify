@@ -113,7 +113,9 @@ class LocalAvatarPresentationTest {
                 controller.state.value.draft.avatar.pointer == dot && !controller.state.value.busy
             }
             compose.runOnIdle { controller.save() }
-            compose.waitUntil(5_000) { !controller.state.value.editing && !controller.state.value.busy }
+            compose.waitUntil(5_000) {
+                !controller.state.value.editing && !controller.state.value.busy
+            }
             assertEquals(dot, controller.state.value.saved?.avatar?.pointer)
             assertEquals(1, remoteWrites.get())
             assertNull(runBlocking { storage.read() })

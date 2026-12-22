@@ -261,7 +261,10 @@ private fun ExpertDesignerSheet(
                     if (inspiration.pending || inspiration.suggestions.isNotEmpty()) {
                         Box(Modifier.fillMaxWidth().heightIn(min = 104.dp)) {
                             DesignerSuggestionChips(
-                                description, changeDescription, interactive, inspiration.suggestions
+                                description,
+                                changeDescription,
+                                interactive,
+                                inspiration.suggestions
                             )
                         }
                     }

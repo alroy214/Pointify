@@ -83,8 +83,9 @@ internal class StudioBackupOperations(context: Context) {
                     store.change { current ->
                         check(authorized() && current.verifiedAccountCopy(key, pointer) == null)
                         val next = transform(current)
-                        val id = next.saved.drop(current.saved.size).single().id
-                        next.copy(accountDesignCopies = next.accountDesignCopies + (key to id))
+                        val saved = next.saved.drop(current.saved.size).single()
+                        val reference = saved.id + "|" + saved.design.imageId.orEmpty()
+                        next.copy(accountDesignCopies = next.accountDesignCopies + (key to reference))
                     }
                 }
             )
@@ -129,8 +130,10 @@ internal data class AccountCopyBackup(
 )
 
 internal fun StudioState.verifiedAccountCopy(key: String, source: SavedPointer): SavedPointer? {
-    val localId = accountDesignCopies[key] ?: return null
-    val local = saved.singleOrNull { it.id == localId } ?: return null
+    val reference = accountDesignCopies[key]?.split('|', limit = 2) ?: return null
+    if (reference.size != 2) return null
+    val local = saved.singleOrNull { it.id == reference[0] } ?: return null
+    if (reference[1] != local.design.imageId.orEmpty()) return null
     val sourceImage = source.design.imageId
     val localImage = local.design.imageId
     if ((sourceImage == null) != (localImage == null)) return null

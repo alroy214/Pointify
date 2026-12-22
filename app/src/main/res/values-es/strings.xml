@@ -122,7 +122,8 @@
     <string name="factory_reset_explanation">Se borrarán de forma permanente los diseños guardados, las imágenes importadas, los favoritos, los colores personalizados y los ajustes de Pointify. No se restablecerá el dispositivo ni se borrarán los archivos exportados fuera de Pointify.</string>
     <string name="ui_transparency">Transparencia</string>
     <string name="ui_unknown">Desconocido</string>
-    <string name="editor_discard_explanation">Se perderán los cambios del editor que no hayas guardado. Guarda el diseño para conservarlo en tu biblioteca o selecciona Aplicar para cambiar el puntero de Inicio.</string>
+    <string name="editor_discard_explanation">Puedes guardar los cambios antes de salir o salir sin guardar.</string>
+    <string name="ui_save_and_leave">Guardar y salir</string>
     <string name="ui_use_default">Usar el valor predeterminado</string>
     <string name="ui_use_rounded_surfaces">Usar superficies redondeadas</string>
     <string name="ui_use_the_bottom_bar_on_wide_screens_too">Usar también la barra inferior en pantallas anchas</string>

@@ -262,6 +262,10 @@ class ExpertRecipePublicationClient(
         }
     }
 
+    /** Read-only media lookup for a public ID taken from an authenticated receipt. */
+    suspend fun publishedPng(id: String): ByteArray =
+        read("public/${receipt(id)}", null, null, "image/png")
+
     /** Fresh exact public proof for an already-owned, locally reviewed PNG receipt. */
     suspend fun verifyPublishedPng(id: String, digest: String): Boolean {
         val expected = receipt(digest)

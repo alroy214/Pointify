@@ -469,22 +469,14 @@ private class StudioContent(
         val gifExport = rememberStudioGifExport(draft, images, runtime.idle) { runtime.status = it }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
-        val vectorStatus = savedProfile?.let {
-            LocalStudioEditorCommunityState.current?.invoke(it, matchedProfile != null)
-        }
+        val vectorStatus = editorVectorAction(savedProfile, matchedProfile != null)
         val status = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
         val expertReceipt = hasEditorExpertReceipt(matchedProfile)
         val generatedLabel = isGeneratedImageLabel(images.source(draft.imageId), expertReceipt)
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
-        val expertShare = expertEditorShare(expertPublication, draft)
-        val share = expertShare ?: publishDraft
-        val expertReview = savedExpertShareReview(
-            matchedProfile,
-            expertShare,
-            expertReceipt,
-            status
-        )
+        val expert = expertActions(expertPublication, draft, matchedProfile, expertReceipt, status)
+        val share = expert.share ?: publishDraft
         CompositionLocalProvider(
             LocalAdoptSavedExpertDesign provides
                 adopt(editorActions::adoptSavedExpert) { expertPublication = null },
@@ -521,7 +513,7 @@ private class StudioContent(
                 historyActions = studioStatusHistory(
                     matchedProfile,
                     expertReceipt,
-                    EditorCommunityIconContext(status, share, vectorStatus, expertReview),
+                    EditorCommunityIconContext(status, share, vectorStatus, expert.review),
                     editor,
                     runtime.idle,
                     images

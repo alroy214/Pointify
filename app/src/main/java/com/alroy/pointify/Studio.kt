@@ -151,7 +151,8 @@ private fun StudioSessionContent(
                         navigation::back,
                         publication.design,
                         publication::clear,
-                        openMyShapes = navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes,
+                        openMyShapes = navigation.page == Screen.Community &&
+                            navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes,
                         onMyShapesHandled = {
                             if (navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes) {
                                 navigation.scroll.completeDetailAnchor()

@@ -12,4 +12,9 @@
     <string name="studio_community_update_action">Update in Community</string>
     <string name="studio_community_update_pending">Updated · gallery sync pending</string>
     <string name="studio_community_update_conflict">The public cursor changed. Check it again.</string>
+    <string name="studio_community_check_status">Check Community status</string>
+    <string name="studio_community_not_on_server">Not on the server</string>
+    <string name="studio_community_on_server">On the server</string>
+    <string name="studio_community_status_checking">Checking</string>
+    <string name="studio_community_status_uploading">Publishing</string>
 </resources>

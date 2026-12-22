@@ -1,13 +1,12 @@
 package com.alroy.pointify
 
 import android.content.Context
-import android.text.BidiFormatter
-import android.text.TextDirectionHeuristics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.notifications.BackgroundWorkKind
@@ -128,6 +128,7 @@ private fun UpdateScreen() {
             onValueChange = { input = it },
             label = { Text(stringResource(R.string.updates_custom_url)) },
             singleLine = true,
+            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
             isError = input.isNotBlank() && validUrl == null,
             modifier = Modifier.fillMaxWidth().testTag("update-source-url")
         )
@@ -152,8 +153,7 @@ private fun UpdateScreen() {
 
 @Composable
 private fun InstalledVersionHeading(installed: String, installedChannel: Int) {
-    val version = BidiFormatter.getInstance(LocalLayoutDirection.current == LayoutDirection.Rtl)
-        .unicodeWrap(installed, TextDirectionHeuristics.LTR)
+    val version = isolatedUpdateVersion(installed, LocalLayoutDirection.current)
     Text(
         stringResource(
             R.string.updates_installed_version_channel,
@@ -237,8 +237,9 @@ private fun ReleaseSummary(
         comparison == 0 -> R.string.updates_latest_with_version
         else -> R.string.updates_installed_newer_with_version
     }
+    val version = isolatedUpdateVersion(latest.displayVersion, LocalLayoutDirection.current)
     Text(
-        stringResource(result, latest.displayVersion),
+        stringResource(result, version),
         style = MaterialTheme.typography.bodySmall
     )
     if (canUpdate && comparison != null && comparison > 0) {
@@ -248,3 +249,6 @@ private fun ReleaseSummary(
         )
     }
 }
+/** Keep version punctuation together without changing the source or installed version name. */
+internal fun isolatedUpdateVersion(version: String, direction: LayoutDirection): String =
+    if (direction == LayoutDirection.Rtl) "\u2066$version\u2069" else version

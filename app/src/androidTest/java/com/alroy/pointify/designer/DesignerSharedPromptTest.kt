@@ -65,15 +65,7 @@ class DesignerSharedPromptTest {
 
             override fun close() = Unit
         })
-        val lexicon = ExpertPromptLexicon(
-            listOf("blue", "green", "dragon", "red", "fire", "ice", "leaf", "white", "star")
-                .mapIndexed { index, word -> word to index + 3 }.toMap(),
-            mapOf(
-                "אש אדומה" to "red fire", "קרח כחול" to "blue ice", "עלה ירוק" to "green leaf",
-                "כוכב לבן" to "white star", "fuego rojo" to "red fire", "hielo azul" to "blue ice",
-                "hoja verde" to "green leaf", "estrella blanca" to "white star"
-            )
-        )
+        val lexicon = switchingTestLexicon()
         val expert = ExpertRasterSession(object : ExpertRasterBackend {
             override val validatesVocabulary = true
 
@@ -194,6 +186,21 @@ class DesignerSharedPromptTest {
         awaitPrompt("designer-expert-preview").assertExists()
         assertEquals("green leaf", modelInput.get())
     }
+
+    private fun switchingTestLexicon(): ExpertPromptLexicon = ExpertPromptLexicon(
+        listOf("blue", "green", "dragon", "red", "fire", "ice", "leaf", "white", "star")
+            .mapIndexed { index, word -> word to index + 3 }.toMap(),
+        mapOf(
+            "אש אדומה" to "red fire",
+            "קרח כחול" to "blue ice",
+            "עלה ירוק" to "green leaf",
+            "כוכב לבן" to "white star",
+            "fuego rojo" to "red fire",
+            "hielo azul" to "blue ice",
+            "hoja verde" to "green leaf",
+            "estrella blanca" to "white star"
+        )
+    )
 
     private fun samplePreviewPng(): ByteArray {
         val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)

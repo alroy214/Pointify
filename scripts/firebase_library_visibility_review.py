@@ -1,6 +1,7 @@
 """Apply private source/owner proofs without exporting a library artifact."""
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import logging
 from time import monotonic
 
 from firebase_gallery_attribution import NO_TRUSTED_JOB, UID, is_match, resolve_expert_owner
@@ -9,6 +10,10 @@ from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _transaction
 from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, read_legacy_public_regular_witness
 from firestore_server import FirestoreError, native_erasure_operation_path
+
+
+def _note_regular_denial(stage):
+    logging.getLogger("gunicorn.error").warning("regular-visibility-proof phase=%s", stage)
 
 
 def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
@@ -36,24 +41,29 @@ def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
 
 def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None,
                         exact_expert_media_later=False):
+    def deny(stage):
+        if collection == "designs":
+            _note_regular_denial(stage)
+        raise Unavailable() from None
+
     if not _name(collection, source.name):
-        raise Unavailable()
+        deny("current-source-name")
     ident = source.name.rsplit("/", 1)[-1]
     if not (collection == "expertV2PublicMedia" and exact_expert_media_later):
         current, = db.read(tx, (collection, ident), mask=list(COLLECTIONS[collection][1]), require_complete=True)
         if current is None or current.version != source.version or current.fields != source.fields:
-            raise Unavailable()
+            deny("current-source-mismatch")
     fields = source.fields
     if fields.get("status") != "published":
-        raise Unavailable()
+        deny("current-source-state")
     if collection == "designs":
         uid, owner_key = fields.get("ownerUid"), None
         if not is_match(uid, UID) or ident.rsplit("_", 1)[0] != uid:
-            raise Unavailable()
+            deny("current-owner-binding")
         try:
             vector_profile(fields, owner_visible=True)
         except InvalidVector:
-            raise Unavailable() from None
+            deny("current-vector")
     else:
         visibility = fields.get("publicationVisibility", "visible")
         if visibility == "hidden":
@@ -75,7 +85,10 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
                     and legacy_regular_owners is not None and legacy_regular_owners.get(owner_key) == uid)
     key = uid, owner_key, allow_absent
     if key not in owners:
-        owners[key] = _owner_allowed(db, tx, uid, owner_key, allow_absent_generation=allow_absent)
+        try:
+            owners[key] = _owner_allowed(db, tx, uid, owner_key, allow_absent_generation=allow_absent)
+        except Unavailable:
+            deny("current-owner-gate")
     generation, allowed = owners[key]
     if not allowed:
         return False
@@ -85,9 +98,9 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
         bound = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=generation)
         minimum = timestamp(bound.isoformat().replace("+00:00", "Z"))
         if timestamp(source.created_at) < minimum:
-            raise Unavailable()
+            deny("current-generation")
         if source.published_at is not None and timestamp(source.published_at) < minimum:
-            raise Unavailable()
+            deny("current-generation")
     if collection == "expertV2PublicMedia" and expert_owners is not None and source.published_at is not None:
         if expert_owners.setdefault(owner_key, uid) != uid:
             raise Unavailable()
@@ -107,6 +120,7 @@ def _catalog_regular_links(db, tx, rows, check):
         check()
         result = db.read(tx, *paths, require_complete=True)
         if len(result) != len(paths):
+            _note_regular_denial("legacy-link-batch")
             raise Unavailable()
         check()
         out.update((ident, tuple(result[2 * i:2 * i + 2])) for i, ident in enumerate(ids))
@@ -149,7 +163,23 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                 else:
                     head, _ = pair
                 if head is None:
-                    witness = read_legacy_public_regular_witness(db, tx, row, guest_read=guest_read, catalog_links=pair)
+                    guest_stage = "legacy-current-proof"
+
+                    def observe_guest(source_id):
+                        nonlocal guest_stage
+                        guest_stage = "legacy-guest-unavailable"
+                        reply = guest_read(source_id)
+                        guest_stage = "legacy-guest-missing" if reply is None else "legacy-guest-mismatch"
+                        return reply
+
+                    try:
+                        witness = read_legacy_public_regular_witness(
+                            db, tx, row, guest_read=observe_guest if callable(guest_read) else guest_read,
+                            catalog_links=pair,
+                        )
+                    except Unavailable:
+                        _note_regular_denial(guest_stage)
+                        raise
                     if witness is not None:
                         if len(legacy_witnesses) >= MAX_LEGACY_CURRENT:
                             # The next candidate already passed the trusted legacy witness read.

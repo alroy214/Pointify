@@ -28,6 +28,7 @@ data class CommunityUiState(
     val homeStarCommits: Map<String, Int> = emptyMap(),
     val publicCatalog: Boolean = false,
     val collection: CatalogCollection = CatalogCollection.DESIGNS,
+    val myShapesCreatorId: String? = null,
 )
 
 fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<GalleryDesign> =
@@ -75,6 +76,37 @@ class CommunityViewModel(
             selectedDesign(mutable.value.gallery)?.id == design.id }
     }
 
+    private fun CommunityUiState.catalogQuery() =
+        CatalogQuery(gallery.filter.category, order, collection, myShapesCreatorId)
+
+    private fun CatalogPage.verifyMine(creatorId: String?): CatalogPage = apply {
+        if (creatorId != null) {
+            require(designs.all { it.creatorId == creatorId && it.expertMime == null && !it.hasImage })
+        }
+    }
+
+    fun openMyPublishedShapes(authenticatedOwner: String) {
+        if (closed || !canInteract || authenticatedOwner.isBlank()) return
+        val old = mutable.value
+        mutable.value = old.copy(
+            collection = CatalogCollection.DESIGNS,
+            order = CatalogOrder.NEWEST,
+            myShapesCreatorId = authenticatedOwner,
+            gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = null, search = "")),
+        )
+        refresh()
+    }
+
+    fun clearMyPublishedShapes() {
+        if (closed || mutable.value.myShapesCreatorId == null) return
+        val old = mutable.value
+        mutable.value = old.copy(
+            myShapesCreatorId = null,
+            gallery = old.gallery.copy(filter = old.gallery.filter.copy(search = "")),
+        )
+        refresh()
+    }
+
     fun ensureLoaded() {
         if (!galleryInitialized && galleryJob?.isActive != true) refresh()
     }
@@ -94,7 +126,7 @@ class CommunityViewModel(
         val generation = ++revision
         cursor = null
         val old = mutable.value
-        val query = CatalogQuery(old.gallery.filter.category, old.order, old.collection)
+        val query = old.catalogQuery()
         val hadReady = old.gallery.loadState == GalleryLoadState.Ready && recentPages.isNotEmpty()
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
             designs = if (hadReady) recentPages[query].orEmpty() else emptyList(),
@@ -107,7 +139,7 @@ class CommunityViewModel(
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
-                val page = catalog.loadPage(query)
+                val page = catalog.loadPage(query).verifyMine(query.creatorId)
                 val publicCatalog = catalog.isPublicCatalog()
                 if (generation == revision) {
                     cursor = page.next
@@ -159,7 +191,7 @@ class CommunityViewModel(
         if (closed || homeJob?.isActive == true || galleryJob?.isActive == true ||
             old.gallery.refreshing || old.homeStarBusy.isNotEmpty()) return
         if (retry != (old.homeFailure != null)) return
-        val isDefaultGallery = CatalogQuery(old.gallery.filter.category, old.order, old.collection) == CatalogQuery()
+        val isDefaultGallery = old.catalogQuery() == CatalogQuery()
         if (!retry && !galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading &&
             old.screen == CommunityScreen.GALLERY && isDefaultGallery
         ) {
@@ -209,7 +241,7 @@ class CommunityViewModel(
         mutable.value = old.copy(loadingMore = true, actionFailed = false)
         galleryJob = viewModelScope.launch {
             try {
-                val page = catalog.loadPage(CatalogQuery(old.gallery.filter.category, old.order, old.collection), next)
+                val page = catalog.loadPage(old.catalogQuery(), next).verifyMine(old.myShapesCreatorId)
                 if (generation == revision) {
                     cursor = page.next
                     val now = mutable.value
@@ -225,7 +257,9 @@ class CommunityViewModel(
 
     fun collection(value: CatalogCollection) {
         val old = mutable.value
-        if (closed || old.collection == value || (value == CatalogCollection.EXPERT && !canBrowseExpert)) return
+        if (closed || old.myShapesCreatorId != null || old.collection == value ||
+            (value == CatalogCollection.EXPERT && !canBrowseExpert)
+        ) return
         mutable.value = old.copy(collection = value, order = CatalogOrder.NEWEST,
             gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = null, search = "")))
         refresh()
@@ -240,13 +274,15 @@ class CommunityViewModel(
     fun category(value: CommunityCategory?) {
         if (closed) return
         val old = mutable.value
-        if (old.gallery.filter.category == value) return
+        if (old.myShapesCreatorId != null || old.gallery.filter.category == value) return
         mutable.value = old.copy(gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = value)))
         refresh()
     }
 
     fun order(value: CatalogOrder) {
-        if (closed || mutable.value.order == value || mutable.value.collection == CatalogCollection.EXPERT) return
+        if (closed || mutable.value.myShapesCreatorId != null || mutable.value.order == value ||
+            mutable.value.collection == CatalogCollection.EXPERT
+        ) return
         mutable.value = mutable.value.copy(order = value)
         refresh()
     }
@@ -340,14 +376,15 @@ class CommunityViewModel(
         val old = mutable.value
         val home = old.homeCatalog ?: return
         if (home.none { it.id == id }) return
-        if (old.collection != CatalogCollection.DESIGNS || old.gallery.loadState != GalleryLoadState.Ready ||
+        if (old.myShapesCreatorId != null || old.collection != CatalogCollection.DESIGNS ||
+            old.gallery.loadState != GalleryLoadState.Ready ||
             old.gallery.designs.none { it.id == id }
         ) {
             galleryJob?.cancel()
             revision++
             cursor = null
             mutable.value = old.copy(collection = CatalogCollection.DESIGNS, order = CatalogOrder.NEWEST, canLoadMore = false,
-                loadingMore = false, gallery = old.gallery.copy(designs = home,
+                loadingMore = false, myShapesCreatorId = null, gallery = old.gallery.copy(designs = home,
                     loadState = GalleryLoadState.Ready, failure = null,
                     filter = old.gallery.filter.copy(category = null, search = "")))
         }

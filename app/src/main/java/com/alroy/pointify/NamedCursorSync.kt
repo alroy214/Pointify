@@ -41,8 +41,13 @@ import kotlinx.coroutines.withContext
 internal val LocalNamedCursorSync = staticCompositionLocalOf<NamedCursorSync?> { null }
 
 private enum class NamedProfileSyncPhase {
-    LOCAL_STATE, BANK_READ, LEGACY_READ, LEGACY_ENCODE, BANK_CREATE,
-    CONCURRENT_BANK_READ, SELECTION_RESUME
+    LOCAL_STATE,
+    BANK_READ,
+    LEGACY_READ,
+    LEGACY_ENCODE,
+    BANK_CREATE,
+    CONCURRENT_BANK_READ,
+    SELECTION_RESUME
 }
 
 internal class NamedCursorSync(

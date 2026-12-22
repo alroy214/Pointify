@@ -72,7 +72,11 @@ fun CommunityScreenHost(
     val state by controller.state.collectAsState()
     val retainedGallery = rememberSaveableStateHolder()
     var savedMotion by rememberSaveable { mutableStateOf(publicationMotion.visibleTab()) }
-    val motion = savedMotion.visibleTab()
+    val showingMine = state.myShapesCreatorId != null
+    val motion = if (showingMine) CommunityMotion.SHAPES else savedMotion.visibleTab()
+    LaunchedEffect(showingMine) {
+        if (showingMine) savedMotion = CommunityMotion.SHAPES
+    }
     LaunchedEffect(controller, motion, motionCatalog != null) {
         if (motionCatalog == null || motion == CommunityMotion.SHAPES) controller.ensureLoaded()
     }
@@ -84,7 +88,7 @@ fun CommunityScreenHost(
     }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
-        if (state.screen == CommunityScreen.GALLERY && motionCatalog != null) {
+        if (state.screen == CommunityScreen.GALLERY && motionCatalog != null && !showingMine) {
             CommunityMotionTabs(motion) { savedMotion = it }
         }
         if (state.actionFailed && (state.screen != CommunityScreen.GALLERY ||
@@ -98,7 +102,7 @@ fun CommunityScreenHost(
                         Modifier.fillMaxSize().padding(vertical = 8.dp),
                     ) { motionCatalog(motion) }
                 } else retainedGallery.SaveableStateProvider("community-discover-grid") {
-                if (motionCatalog == null && controller.canBrowseExpert) {
+                if (motionCatalog == null && controller.canBrowseExpert && !showingMine) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = state.collection == CatalogCollection.DESIGNS,
@@ -119,15 +123,24 @@ fun CommunityScreenHost(
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
                     state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter,
                     vectorSection = motionCatalog != null,
+                    showCategories = !showingMine,
                     designActions = designActions.takeIf { state.collection == CatalogCollection.DESIGNS },
                     onPublishEmpty = if (allowPublish) controller::openPublish else null,
                     header = {
                         GalleryActions(
                             state.order, controller::order, controller::refresh, controller::openPublish,
                             onMyDesigns, galleryFooter != null || !allowPublish,
-                            showSort = state.collection == CatalogCollection.DESIGNS,
+                            showSort = state.collection == CatalogCollection.DESIGNS && !showingMine,
                             canRefresh = state.gallery.loadState == GalleryLoadState.Ready && !state.gallery.refreshing,
                         )
+                        if (showingMine) {
+                            FilterChip(
+                                selected = true,
+                                onClick = controller::clearMyPublishedShapes,
+                                label = { Text(stringResource(R.string.community_my_shapes_clear_filter)) },
+                                modifier = Modifier.testTag("community-my-shapes-filter"),
+                            )
+                        }
                     })
                 }
             }

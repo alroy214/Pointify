@@ -122,23 +122,27 @@ internal suspend fun publishExactExpertReceipt(
     val ready = client.awaitReview(slot.slot, slot.ownerUid, refreshed)
     require(submission.pin(ready.id) == id)
     return when (ready.status) {
-        "published" -> readPreviouslyPublishedExpert(client, slot.slot, slot.ownerUid, ready, local)
+        "published" -> readPreviouslyPublishedExpert(
+            ready,
+            local,
+            readPng = client::publishedPng,
+            readState = { client.state(slot.slot, slot.ownerUid) }
+        )
         "hidden" -> null
         else -> confirmStudioExpert(client, slot.slot, id, slot.ownerUid, ready.status, local)
     }
 }
 
-private suspend fun readPreviouslyPublishedExpert(
-    client: ExpertRecipePublicationClient,
-    slot: Int,
-    owner: String,
+internal suspend fun readPreviouslyPublishedExpert(
     job: ExpertRecipeJob,
-    local: ByteArray
+    local: ByteArray,
+    readPng: suspend (String) -> ByteArray,
+    readState: suspend () -> ExpertRecipeJob
 ): ConfirmedStudioExpertReceipt? {
     val publicId = requireNotNull(job.publicId)
-    val png = client.publishedPng(publicId)
+    val png = readPng(publicId)
     if (!canonicalExpertPixelsMatch(local, png)) return null
-    val current = client.state(slot, owner)
+    val current = readState()
     if (current.id != job.id || current.publicId != publicId || current.status != "published") {
         return null
     }

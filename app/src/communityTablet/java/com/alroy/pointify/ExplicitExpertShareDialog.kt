@@ -143,13 +143,16 @@ internal suspend fun readPreviouslyPublishedExpert(
     val png = readPng(publicId)
     if (!canonicalExpertPixelsMatch(local, png)) return null
     val current = readState()
-    if (current.id != job.id || current.publicId != publicId || current.status != "published") {
-        return null
+    val stillPublished = current.id == job.id && current.publicId == publicId &&
+        current.status == "published"
+    return if (stillPublished) {
+        val digest = MessageDigest.getInstance("SHA-256").digest(png).joinToString("") {
+            "%02x".format(it)
+        }
+        ConfirmedStudioExpertReceipt(job.id, publicId, digest)
+    } else {
+        null
     }
-    val digest = MessageDigest.getInstance("SHA-256").digest(png).joinToString("") {
-        "%02x".format(it)
-    }
-    return ConfirmedStudioExpertReceipt(job.id, publicId, digest)
 }
 
 private suspend fun confirmStudioExpert(

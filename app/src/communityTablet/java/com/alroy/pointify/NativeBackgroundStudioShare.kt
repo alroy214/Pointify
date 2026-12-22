@@ -105,11 +105,11 @@ private fun startVectorShare(
         val published = transfer.publishExplicitOwnedShape(source) {
             state.requireShareOwner(owner, uid)
             check(!hasStoredPublicationLink(context, uid, request.profile.id))
+            beforeWrite()
             withContext(Dispatchers.IO) {
                 markStudioPublicationPending(context, uid, request.profile.id)
             }
             state.requireShareOwner(owner, uid)
-            beforeWrite()
         }
         state.requireShareOwner(owner, uid)
         if (published.incarnation != null) {
@@ -170,7 +170,10 @@ private suspend fun prepareExpertShare(
             error("Verify the previous Expert cancellation before publishing again")
         }
         val confirmed =
-            checkNotNull(publishStudioExpert(state, owner, request, actor, beforeWrite)) {
+            checkNotNull(publishStudioExpert(state, owner, request, actor) {
+                beforeWrite()
+                reserveExpertStudioPublication(context, actor, profile.id, revision, upload.generation)
+            }) {
                 "Verify the prior Expert publication before publishing again"
             }
         state.requireShareOwner(owner, actor)

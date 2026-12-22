@@ -188,14 +188,8 @@ private suspend fun readStudioStatus(
     return if (link != null) {
         readLinkedStudioStatus(state, uid, profile, link)?.let { StudioStatusCheck(it) }
     } else if (profile.canPublishFromStudio) {
-        val reviewed = state.bridge.reviewStudioVector(profile) ?: return null
-        if (reviewed.id.isEmpty() ||
-            state.studioShares.phase(uid, profile) == StudioSharePhase.Verify
-        ) {
-            null
-        } else {
-            StudioStatusCheck(R.string.studio_community_not_published)
-        }
+        // A missing local link is not an authoritative absence from the server.
+        null
     } else {
         readExpertStudioUsingGate(
             enabled = state.firestoreExpertVisibilityEnabled,
@@ -218,11 +212,12 @@ private suspend fun readLinkedStudioStatus(
     link: LocalPublicationLink
 ): Int? {
     val owner = state.owner
-    val row = state.controllers?.ownPublications?.readForLocalLink(link.id)
-    val validOwner = state.owner === owner && owner?.ownsExpertSlot(uid) == true
-    if (row == null || !validOwner) return null
+    val publications = state.controllers?.ownPublications ?: return null
+    val row = publications.readForLocalLink(link.id)
+    if (state.owner !== owner || owner?.ownsExpertSlot(uid) != true) return null
+    if (row == null) return R.string.studio_community_not_on_server
     return when (link.statusOf(row, state.bridge.reviewStudioVector(profile)?.id.orEmpty())) {
-        PublicationStatus.DRAFT -> R.string.studio_community_not_published
+        PublicationStatus.DRAFT -> R.string.studio_community_on_server
         PublicationStatus.PUBLISHED -> R.string.library_community_published
         PublicationStatus.HIDDEN -> R.string.library_community_hidden
         null -> null

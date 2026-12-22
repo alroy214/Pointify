@@ -1,7 +1,7 @@
 """Exact server-only read scope for the protected fixed top-three snapshot."""
 import re
 
-from firebase_library_source_snapshot import PREFIX, _transaction, allows_library_query
+from firebase_library_source_snapshot import COLLECTIONS, PREFIX, _transaction, allows_library_query
 
 HEX = "[a-f0-9]{64}"
 UID = "[A-Za-z0-9_-]{1,128}"
@@ -91,5 +91,8 @@ def allows_catalog_operation(method, suffix, body):
     if type(mask) is not dict or set(mask) != {"fieldPaths"}:
         return False
     paths = mask["fieldPaths"]
+    if paths == list(COLLECTIONS["designs"][1]):
+        # Only the exact already-public Regular projection is permitted.
+        return len(docs) == 1 and docs[0].startswith(PREFIX + "/designs/")
     return (type(paths) is list and 1 <= len(paths) <= 16
             and all(type(key) is str and key in MASK_FIELDS for key in paths) and len(set(paths)) == len(paths))

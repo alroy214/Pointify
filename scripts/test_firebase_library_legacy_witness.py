@@ -120,6 +120,24 @@ class LegacyWitnessTest(TestCase):
             self.stage(guest)
         guest.assert_not_called()
 
+    def test_exact_regular_title_projection_reuses_existing_public_read_scope(self):
+        name = PREFIX + "/designs/" + self.undated
+        fields = list(COLLECTIONS["designs"][1])
+        self.assertIn("title", fields)
+        query = {"transaction": TX, "documents": [name], "mask": {"fieldPaths": fields}}
+        self.assertTrue(allows_catalog_operation("POST", ":batchGet", query))
+        for invalid in (
+            query | {"documents": [PREFIX + "/expertV2PublicMedia/" + "a" * 64]},
+            query | {"documents": [name, PREFIX + "/designs/" + self.dated]},
+            query | {"documents": [PREFIX + "/designs/" + UID + "_11"]},
+            query | {"documents": [PREFIX + "/other/" + self.undated]},
+            query | {"mask": {"fieldPaths": ["title"]}},
+            query | {"mask": {"fieldPaths": fields + ["state"]}},
+        ):
+            self.assertFalse(allows_catalog_operation("POST", ":batchGet", invalid))
+        self.assertFalse(allows_catalog_operation("POST", ":commit", query))
+        self.assertFalse(allows_catalog_operation("GET", ":batchGet", query))
+
     def test_sidecar_read_scope_accepts_only_bounded_homogeneous_opaque_documents(self):
         exact = PREFIX + "/regularGalleryLegacyDerived/" + "a" * 64
         query = {"transaction": TX, "documents": [exact]}

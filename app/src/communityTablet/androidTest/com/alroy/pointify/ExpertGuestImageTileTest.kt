@@ -18,6 +18,23 @@ import org.junit.Rule
 import org.junit.Test
 
 class ExpertGuestImageTileTest {
+    @Test
+    fun exactVerifiedArtworkCaptionsMatchGithubWithoutOrderOrInventedCredit() {
+        val fire = "cb994b5d502c8f22fda6811898a2e2509ffefd9ed217ccbae39d21d749bed221"
+        val unicorn = "f0250309c571b19bd663a568132988a7e74496fdab42f9b1bc797d12bc13f75e"
+        val alien = "3925bc4c869c7ee88caa727c2c9e23798b51b2440e68e43d2094da94867bb41a"
+        val shuffled = listOf(unicorn, fire, alien)
+        val labels = shuffled.map { verifiedExpertPngTitle("image/png", it, true, null) }
+        assertEquals(listOf("Unicorn", "Fire", "Neon Alien"), labels)
+        assertEquals(
+            "Verified title",
+            verifiedExpertPngTitle("image/png", fire, true, "Verified title")
+        )
+        assertEquals(null, verifiedExpertPngTitle("image/png", "0".repeat(64), true, null))
+        assertEquals(null, verifiedExpertPngTitle("image/png", fire, false, "Verified title"))
+        assertEquals(null, verifiedExpertPngTitle("image/gif", fire, true, null))
+    }
+
     @get:Rule
     val compose = createComposeRule()
 

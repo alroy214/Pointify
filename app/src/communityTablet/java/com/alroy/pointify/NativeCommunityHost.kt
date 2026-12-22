@@ -182,6 +182,7 @@ private fun MountNativeCommunitySession(
                     enableRegularDurableWake = config.regularDurableWakeEnabled,
                     enableOwnerExpertCatalog = config.ownerExpertCatalogEnabled,
                     ownerExpertReadOrigin = config.ownerExpertReadOrigin,
+                    enablePublicExpertAvatar = config.publicExpertAvatarEnabled,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

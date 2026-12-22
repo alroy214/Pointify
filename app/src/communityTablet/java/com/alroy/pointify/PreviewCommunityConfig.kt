@@ -22,7 +22,8 @@ internal class PreviewCommunityConfig(
     val regularPublicationOrigin: String? = null,
     val regularDurableWakeEnabled: Boolean = false,
     val ownerExpertCatalogEnabled: Boolean = false,
-    val ownerExpertReadOrigin: String? = null
+    val ownerExpertReadOrigin: String? = null,
+    val publicExpertAvatarEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -73,7 +74,8 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         regularDurableWakeEnabled = json.opt("enableRegularDurableWakeReceipt") == true &&
             previewRegularPublicationOrigin(json) != null,
         ownerExpertCatalogEnabled = ownerCatalogReady,
-        ownerExpertReadOrigin = publicationOrigin.takeIf { ownerCatalogReady }
+        ownerExpertReadOrigin = publicationOrigin.takeIf { ownerCatalogReady },
+        publicExpertAvatarEnabled = ownerCatalogReady && json.opt("enablePublicExpertAvatar") == true
     )
 }.getOrNull()
 

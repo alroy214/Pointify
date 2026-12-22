@@ -221,7 +221,7 @@ internal class FirebaseSparkNativePreparation(
             "expertV2PrivateReviews/", "expertV2TrustedJobs/", "expertStages/",
             "expertStageLocks/", "expertV2QuotaAccount/", "expertV2PublicationCounts/",
             "expertPresetBoard/", "expertPresetEntitlements/", "pointifyPrivateBackups/",
-            "communityVectorOwnerVisibility/", "members/",
+            "communityVectorOwnerVisibility/", "members/", "expertPublicProfileAvatars/",
         )
         for (prefix in prefixes) {
             for (path in paths.filter { it.startsWith(prefix) }.sortedByDescending { it.length }) {
@@ -267,7 +267,7 @@ internal class FirebaseSparkNativePreparation(
                 "expertV2Ratings" -> HEX.matches(id) && parts[2] == "stars" && parts[3] == uid
                 "expertPublications" -> ownSlot() && parts[2] == "media" && parts[3] == "current"
                 "expertRecipeRequests" -> id == uid && parts[2] == "slots" && parts[3] in SLOTS
-                "pointifyPrivateBackups" -> id == uid && parts[2] == "snapshots" &&
+                "pointifyPrivateBackups", "expertPublicProfileAvatars" -> id == uid && parts[2] == "snapshots" &&
                     (parts[3] == "current" || (includeNamedProfiles && parts[3] == "named"))
                 else -> false
             }
@@ -384,7 +384,7 @@ internal class FirebaseSparkNativePreparation(
         val ownerKey = sha256(uid)
         return when (scope) {
             Scope.ProfileAndHandle ->
-                exact(binding, listOf("profiles/$uid")) +
+                exact(binding, listOf("profiles/$uid", "expertPublicProfileAvatars/$uid")) +
                     query(binding, "handles", field = "uid", value = uid)
             Scope.VectorRootsAndLeaves -> {
                 val canonical = (1..10).map { "designs/${uid}_$it" }

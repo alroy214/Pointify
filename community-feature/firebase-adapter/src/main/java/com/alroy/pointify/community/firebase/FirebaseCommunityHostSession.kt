@@ -42,6 +42,7 @@ class FirebaseCommunityHostSession(
     enableRegularDurableWake: Boolean = false,
     enableOwnerExpertCatalog: Boolean = false,
     ownerExpertReadOrigin: String? = null,
+    enablePublicExpertAvatar: Boolean = false,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -74,6 +75,7 @@ class FirebaseCommunityHostSession(
     private val session = FirebaseCommunitySession(
         app, environment, expertCatalogSource, sparkAssetIds, regularFinalizer, regularHandoff,
         ownerExpertSources?.first, ownerExpertSources?.second,
+        publicExpertAvatarEnabled = enablePublicExpertAvatar && ownerExpertSources != null,
     )
     private val recipeQueue by lazy {
         FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app))

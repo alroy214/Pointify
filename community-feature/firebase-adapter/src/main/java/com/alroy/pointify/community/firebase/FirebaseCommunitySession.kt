@@ -12,7 +12,6 @@ import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityExpertMedia
 import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.DownloadedDesign
-import com.alroy.pointify.community.LocalExpertAvatarStore
 import com.alroy.pointify.community.LocalPublicationSource
 import com.alroy.pointify.community.TrustedExpertMediaPublication
 import com.google.firebase.auth.FirebaseAuth
@@ -30,6 +29,7 @@ class FirebaseCommunitySession internal constructor(
     private val regularHandoff: RegularPublicationHandoff? = null,
     private val ownerExpertCatalog: CanonicalExpertPublication? = null,
     private val nativeOwnerExpertCatalog: ExpertRecipePublicationClient? = null,
+    private val publicExpertAvatarEnabled: Boolean = false,
 ) {
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
@@ -61,7 +61,7 @@ class FirebaseCommunitySession internal constructor(
         }
         val next = FirestoreCommunityRepository(
             app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment),
-            source, regularFinalizer, regularHandoff, ownerExpertCatalog, nativeOwnerExpertCatalog,
+            source, regularFinalizer, regularHandoff, ownerExpertCatalog, nativeOwnerExpertCatalog, publicExpertAvatarEnabled,
         )
         repository = next
         identity?.takeIf { it.verified }?.let { regularHandoff?.replayOnHostOpen(it.uid) }
@@ -84,12 +84,8 @@ class FirebaseCommunitySession internal constructor(
             CommunityTransferController(gallery, picker, remote, remote, own::publicationsChanged, publisher),
             own,
             CommunityModerationController(gallery, remote, remote, remote, identity?.uid.orEmpty()),
-            identity?.takeIf { it.verified }?.let { account ->
-                CommunityProfileController(
-                    remote,
-                    studio,
-                    LocalExpertAvatarStore(app.applicationContext, account.uid),
-                )
+            identity?.takeIf { it.verified }?.let {
+                CommunityProfileController(remote, studio)
             },
         ).also { host = it }
     }

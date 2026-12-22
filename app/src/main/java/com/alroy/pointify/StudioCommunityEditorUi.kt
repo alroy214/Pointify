@@ -108,30 +108,12 @@ internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null)
 @Composable
 internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (() -> Unit)?) {
     val state = communityIconState(label)
-    val status = when (state) {
-        CommunityIconState.Checking -> R.string.editor_community_hint_checking
-        CommunityIconState.NotOnServer -> R.string.editor_community_hint_not_published
-        CommunityIconState.OnServer -> when (label) {
-            R.string.library_community_published,
-            R.string.studio_community_on_server -> R.string.editor_community_hint_published
-            else -> label
-        }
-        CommunityIconState.Uploading -> R.string.editor_community_hint_uploading
-        CommunityIconState.Unverified -> R.string.editor_community_status_unknown
-    }
-    val action = when (state) {
-        CommunityIconState.Checking -> null
-        CommunityIconState.Uploading -> onAction.takeIf { actionLabel == R.string.ui_cancel }
-        CommunityIconState.Unverified -> onAction.takeIf {
-            actionLabel == null || actionLabel == R.string.studio_community_check_status
-        }
-        else -> onAction
-    }
+    val action = communityHintAction(state, actionLabel, onAction)
     val hintActionLabel = when (state) {
         CommunityIconState.Uploading -> R.string.editor_community_hint_cancel_upload
         else -> actionLabel ?: R.string.studio_community_check_status
     }
-    val stateLabel = stringResource(status)
+    val stateLabel = stringResource(communityHintLabel(state, label))
     var expanded by remember(label, actionLabel, action != null) { mutableStateOf(false) }
     Box {
         IconButton(
@@ -168,6 +150,31 @@ internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (
             }
         }
     }
+}
+
+private fun communityHintLabel(state: CommunityIconState, label: Int): Int = when (state) {
+    CommunityIconState.Checking -> R.string.editor_community_hint_checking
+    CommunityIconState.NotOnServer -> R.string.editor_community_hint_not_published
+    CommunityIconState.OnServer -> when (label) {
+        R.string.library_community_published,
+        R.string.studio_community_on_server -> R.string.editor_community_hint_published
+        else -> label
+    }
+    CommunityIconState.Uploading -> R.string.editor_community_hint_uploading
+    CommunityIconState.Unverified -> R.string.editor_community_status_unknown
+}
+
+private fun communityHintAction(
+    state: CommunityIconState,
+    actionLabel: Int?,
+    onAction: (() -> Unit)?
+): (() -> Unit)? = when (state) {
+    CommunityIconState.Checking -> null
+    CommunityIconState.Uploading -> onAction.takeIf { actionLabel == R.string.ui_cancel }
+    CommunityIconState.Unverified -> onAction.takeIf {
+        actionLabel == null || actionLabel == R.string.studio_community_check_status
+    }
+    else -> onAction
 }
 
 @Composable

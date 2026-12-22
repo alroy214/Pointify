@@ -84,7 +84,9 @@ class ExpertPublishedDesignReuseTest {
     private fun png(color: Int): ByteArray {
         val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         return try {
-            bitmap.eraseColor(color)
+            bitmap.eraseColor(Color.TRANSPARENT)
+            val artwork = IntArray(16 * 16) { color }
+            bitmap.setPixels(artwork, 0, 16, 8, 8, 16, 16)
             ByteArrayOutputStream().use { bytes ->
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
                 bytes.toByteArray()

@@ -60,6 +60,24 @@ class StudioCommunityStatusIconTest {
     }
 
     @Test
+    fun verifiedServerActionHasItsOwnAccessibleLabel() {
+        val title = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.studio_community_hide_action)
+        var hides = 0
+        compose.setContent {
+            MaterialTheme {
+                CommunityPublicationIcon(
+                    R.string.library_community_published,
+                    R.string.studio_community_hide_action
+                ) { hides++ }
+            }
+        }
+        compose.onNodeWithContentDescription(title).assertIsDisplayed().performClick()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, hides) }
+    }
+
+    @Test
     fun importedDraftWithoutPublicationActionDoesNotShowStatus() {
         val editor = StudioEditorState(StudioState()).apply { importImage("unshared-image") }
         compose.setContent {
@@ -69,8 +87,7 @@ class StudioCommunityStatusIconTest {
                     hasExpertReceipt = false,
                     editor = editor,
                     idle = true,
-                    knownCommunityStatus = null,
-                    hasNewShareAction = false
+                    community = EditorCommunityIconContext()
                 )
             }
         }

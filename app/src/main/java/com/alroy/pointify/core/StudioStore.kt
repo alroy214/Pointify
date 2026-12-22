@@ -285,7 +285,7 @@ class StudioStore(context: Context) {
         .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
         .put("accountDesignCopies", JSONObject(s.accountDesignCopies.filterValues { id ->
-            s.saved.any { it.id == id }
+            s.saved.any { it.id == id.substringBefore('|') }
         }))
         .put(
             "lastPointerRequest",
@@ -361,7 +361,7 @@ class StudioStore(context: Context) {
             accountDesignCopies = o.optJSONObject("accountDesignCopies")?.let { copies ->
                 copies.keys().asSequence().filter { key ->
                     key.length == 64 && (0 until saved.length()).any { i ->
-                        saved.getJSONObject(i).getString("id") == copies.optString(key)
+                        saved.getJSONObject(i).getString("id") == copies.optString(key).substringBefore('|')
                     }
                 }.associateWith(copies::getString)
             }.orEmpty()

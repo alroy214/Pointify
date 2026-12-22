@@ -15,7 +15,12 @@ internal data class ExpertInspiration(
 )
 
 private val expertInspirationPrompts = listOf(
-    "red fire", "blue ice", "green leaf", "white star", "black cat", "pink flower"
+    "red fire",
+    "blue ice",
+    "green leaf",
+    "white star",
+    "black cat",
+    "pink flower"
 )
 
 internal suspend fun verifiedExpertInspiration(
@@ -41,7 +46,8 @@ internal fun rememberExpertInspiration(session: ExpertRasterSession): ExpertInsp
     val suggestions by produceState(initial, session, labels) {
         value = initial
         if (session.validatesVocabulary) {
-            value = ExpertInspiration(false, verifiedExpertInspiration(labels, session::inspectPrompt))
+            val accepted = verifiedExpertInspiration(labels, session::inspectPrompt)
+            value = ExpertInspiration(false, accepted)
         }
     }
     return suggestions

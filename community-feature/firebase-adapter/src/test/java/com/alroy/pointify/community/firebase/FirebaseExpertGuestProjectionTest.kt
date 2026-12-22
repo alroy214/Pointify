@@ -119,4 +119,20 @@ class FirebaseExpertGuestProjectionTest {
             .put("payload", field("bytesValue", Base64.getEncoder().encodeToString(png))))
 
     private fun field(type: String, value: Any) = JSONObject().put(type, value)
-}
+}        val described = credit().apply {
+            getJSONObject("fields").apply {
+                put("schema", field("integerValue", "2"))
+                put("description", field("stringValue", "A verified public description"))
+            }
+        }
+        assertEquals(
+            ExpertGuestCredit("Fixture artwork", "@pixel_otter_0260", "A verified public description"),
+            decodeExpertGuestCredit(opaque, recipe, described.toString().encodeToByteArray())
+        )
+        val unsignedDescription = credit().apply {
+            getJSONObject("fields").put("description", field("stringValue", "Unexpected description"))
+        }
+        assertTrue(runCatching {
+            decodeExpertGuestCredit(opaque, recipe, unsignedDescription.toString().encodeToByteArray())
+        }.isFailure)
+

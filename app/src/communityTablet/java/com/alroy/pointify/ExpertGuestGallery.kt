@@ -413,25 +413,34 @@ private fun GuestRecipeDialog(
             R.string.expert_v2_preview_png
         }
     )
+    val credit by produceState<ExpertGuestCredit?>(null, client, record, result?.isSuccess) {
+        value = null
+        if (record.mime == "image/png" && result?.isSuccess == true) {
+            value = guestRead { client.credit(record) }.getOrNull()
+        }
+    }
+    val artworkTitle = credit?.title ?: label
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(label) },
+        title = { Text(artworkTitle) },
         text = {
-            when {
-                result == null -> CircularProgressIndicator()
-                result.isFailure -> Text(stringResource(R.string.expert_v2_media_unavailable))
-                record.mime == "image/png" -> StillImageAnimation(record.id) { motion ->
-                    RecipeDrawable(
+            ExpertCommunityArtworkDetails(credit, label) {
+                when {
+                    result == null -> CircularProgressIndicator()
+                    result.isFailure -> Text(stringResource(R.string.expert_v2_media_unavailable))
+                    record.mime == "image/png" -> StillImageAnimation(record.id) { motion ->
+                        RecipeDrawable(
+                            result.getOrThrow(),
+                            artworkTitle,
+                            Modifier.testTag("community-expert-v2-media").then(motion)
+                        )
+                    }
+                    else -> RecipeDrawable(
                         result.getOrThrow(),
-                        label,
-                        Modifier.testTag("community-expert-v2-media").then(motion)
+                        artworkTitle,
+                        Modifier.testTag("community-expert-v2-media")
                     )
                 }
-                else -> RecipeDrawable(
-                    result.getOrThrow(),
-                    label,
-                    Modifier.testTag("community-expert-v2-media")
-                )
             }
         },
         confirmButton = {

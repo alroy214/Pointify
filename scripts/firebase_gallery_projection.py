@@ -81,8 +81,14 @@ def _existing_expert_credit(db, tx, opaque_id, binding):
             or a["payload"] != s.get("payload") or sha256(a["payload"]).hexdigest() != digest
             or any(a.get(field) != s.get(field) for field in ("hotspotX", "hotspotY"))):
         return None
-    return {"schema": 1, "publicationId": binding["sourceId"], "sha256": digest,
-            "title": title, "creator": creator}
+    credit = {"schema": 1, "publicationId": binding["sourceId"], "sha256": digest,
+              "title": title, "creator": creator}
+    description = s.get("publicArtworkDescription")
+    if (type(description) is str and 1 <= len(description) <= 160 and description == description.strip()
+            and normalize("NFC", description) == description and not any(category(ch).startswith("C")
+                                                                     for ch in description)):
+        credit.update(schema=2, description=description)
+    return credit
 
 
 def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, include_stage=False):

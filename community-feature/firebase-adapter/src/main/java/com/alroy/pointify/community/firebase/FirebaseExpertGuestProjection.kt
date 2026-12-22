@@ -186,7 +186,7 @@ internal fun decodeExpertGuestProjection(
 }
 
 /** Optional Preview-only credit proof. Missing/denied data never changes image availability. */
-data class ExpertGuestCredit(val title: String, val creator: String)
+data class ExpertGuestCredit(val title: String, val creator: String, val description: String? = null)
 
 private const val guestCreditCollection = "communityGalleryExpertCredits"
 private val guestHandle = Regex(
@@ -209,8 +209,10 @@ internal fun decodeExpertGuestCredit(
 ): ExpertGuestCredit {
     require(guestAssetId.matches(opaqueId) && body.size in 1..4096 && recipe.mime == "image/png")
     val fields = guestFields("$guestCreditCollection/$opaqueId", body)
-    require(fields.keys().asSequence().toSet() == setOf("schema", "publicationId", "sha256", "title", "creator"))
-    require(fields.typed("schema", "integerValue") == "1")
+    val baseFields = setOf("schema", "publicationId", "sha256", "title", "creator")
+    val keys = fields.keys().asSequence().toSet()
+    val schema = fields.typed("schema", "integerValue")
+    require((schema == "1" && keys == baseFields) || (schema == "2" && keys == baseFields + "description"))
     require(fields.typed("publicationId", "stringValue") == recipe.id && guestAssetId.matches(recipe.id))
     require(fields.typed("sha256", "stringValue") == recipe.digest && guestAssetId.matches(recipe.digest))
     val title = fields.typed("title", "stringValue") as String
@@ -218,7 +220,14 @@ internal fun decodeExpertGuestCredit(
     require(title.isNotBlank() && title == title.trim() && title.length <= 60)
     require(title.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() })
     require(guestHandle.matches(creator))
-    return ExpertGuestCredit(title, creator)
+    val description = if (schema == "2") fields.typed("description", "stringValue") as String else null
+    if (description != null) validateGuestDescription(description)
+    return ExpertGuestCredit(title, creator, description)
+}
+
+private fun validateGuestDescription(description: String) {
+    require(description.isNotBlank() && description == description.trim() && description.length <= 160)
+    require(description.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() })
 }
 
 private fun JSONObject.typed(field: String, type: String): Any =

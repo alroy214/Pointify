@@ -1,0 +1,140 @@
+diff --git a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt b/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt
+--- a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt
++++ b/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt
+@@ -23,6 +23,21 @@
+ /** One same-application diagnostic read, without mounting any production Activity. */
+ @RunWith(AndroidJUnit4::class)
+ class PreviewMintFrameOwnerDiagnosticTest {
++    private val approvedDesigns = listOf(
++        "Mint Frame" to PointerDesign(
++            shape = Shape.ClassicArrow, fill = 0xff222b30.toInt(), outline = 0xff86c8ab.toInt(),
++            sizeDp = 34f, strokeDp = 2.4f, opacity = 1f, hotspotX = 0.18f, hotspotY = 0.10f,
++        ),
++        "Amber Cut" to PointerDesign(
++            shape = Shape.Diamond, fill = 0xffdfa84c.toInt(), outline = 0xff593616.toInt(),
++            sizeDp = 36f, strokeDp = 2.6f, opacity = 1f, hotspotX = 0.50f, hotspotY = 0.50f,
++        ),
++        "Ivory Tide" to PointerDesign(
++            shape = Shape.Arrow, fill = 0xfffff3d8.toInt(), outline = 0xff223968.toInt(),
++            sizeDp = 34f, strokeDp = 2.2f, opacity = 1f, hotspotX = 0.16f, hotspotY = 0.12f,
++        ),
++    )
++
+     @Test
+     fun signInAndCreateThreeApprovedNativeCursorDesigns() {
+         val instrumentation = InstrumentationRegistry.getInstrumentation()
+@@ -35,20 +50,7 @@
+                 try {
+                     MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(target, preview.firebase)
+                     MintFrameOwnerDiagnostic.assertExactPreviewAuthor(target, preview.firebase)
+-                    val recipes = listOf(
+-                        "Mint Frame" to PointerDesign(
+-                            shape = Shape.ClassicArrow, fill = 0xff222b30.toInt(), outline = 0xff86c8ab.toInt(),
+-                            sizeDp = 34f, strokeDp = 2.4f, opacity = 1f, hotspotX = 0.18f, hotspotY = 0.10f,
+-                        ),
+-                        "Amber Cut" to PointerDesign(
+-                            shape = Shape.Diamond, fill = 0xffdfa84c.toInt(), outline = 0xff593616.toInt(),
+-                            sizeDp = 36f, strokeDp = 2.6f, opacity = 1f, hotspotX = 0.50f, hotspotY = 0.50f,
+-                        ),
+-                        "Ivory Tide" to PointerDesign(
+-                            shape = Shape.Arrow, fill = 0xfffff3d8.toInt(), outline = 0xff223968.toInt(),
+-                            sizeDp = 34f, strokeDp = 2.2f, opacity = 1f, hotspotX = 0.16f, hotspotY = 0.12f,
+-                        ),
+-                    )
++                    val recipes = approvedDesigns
+                     val names = recipes.map { it.first.lowercase(Locale.ROOT) }.toSet()
+                     val ids = recipes.map { UUID.randomUUID().toString() }
+                     // The normal Studio Save reducer owns state validation and createdLocally.
+@@ -104,8 +106,9 @@
+                 }
+                 readiness.writeText("READY\n")
+                 var next = 0
++                var armedLocalId: String? = null
+                 val recipes = listOf("MINT", "AMBER", "IVORY")
+-                repeat(22) {
++                repeat(25) {
+                     val command = withContext(Dispatchers.IO) {
+                         FileInputStream(cmd).use { stream ->
+                             val bytes = stream.readNBytes(32)
+@@ -122,31 +125,60 @@
+                     check(next < recipes.size && code == recipes[next])
+                     instrumentation.waitForIdleSync()
+                     val outcome = try {
+-                        val names = listOf("Mint Frame", "Amber Cut", "Ivory Tide")
++                        val (title, design) = approvedDesigns[next]
+                         val store = StudioStore(target)
+-                        val saved = store.states.first().saved
+-                        if (field == "INVENTORY") {
+-                            val results = names.map { title ->
+-                                val matches = saved.filter { it.name == title }
+-                                when {
+-                                    matches.isEmpty() -> "missing"
+-                                    matches.size != 1 -> "ambiguous"
+-                                    !matches[0].createdLocally || matches[0].design.imageId != null -> "not_local"
+-                                    else -> "eligible"
++                        if (field == "BEFORE") {
++                            check(armedLocalId == null)
++                            val server = MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(
++                                target, preview.firebase, code, verifyGuest = true,
++                            )
++                            when {
++                                server.startsWith("found|") && server.split('|').getOrNull(2) == "published" -> {
++                                    next++
++                                    "receipt|already_public"
+                                 }
++                                server == "not_observed" -> {
++                                    val matching = store.states.first().saved.filter { it.name.equals(title, ignoreCase = true) }
++                                    when {
++                                        matching.isEmpty() -> "receipt|safe_to_create"
++                                        matching.size == 1 && matching.single().let {
++                                            it.name == title && it.createdLocally && it.design == design
++                                        } -> "receipt|safe_existing"
++                                        else -> "receipt|conflict"
++                                    }
++                                }
++                                else -> "receipt|conflict"
+                             }
+-                            "inventory|" + results.joinToString(",")
+                         } else {
+-                            check(field == "BEFORE" || field == "AFTER")
+-                            val local = saved.single { it.name == names[next] }
+-                            check(local.createdLocally && local.design.imageId == null)
+-                            val bridge = NativeCommunityStudioBridge(store, LocalImages(target), null) {}
+-                            val revision = "studio:" + bridge.sourceRevision(local)
+-                            val result = MintFrameOwnerDiagnostic.exactSavedPublicationReceipt(
+-                                target, preview.firebase, local.id, revision,
+-                            )
+-                            if (field == "AFTER" && result == "published") next++
+-                            "receipt|" + result
++                            check(field == "READY" || field == "AFTER")
++                            val local = store.states.first().saved.single { it.name == title }
++                            check(local.createdLocally && local.design == design)
++                            if (field == "READY") {
++                                check(!armed)
++                                armedLocalId = local.id
++                                "receipt|ready"
++                            } else {
++                                check(armedLocalId == local.id)
++                                val bridge = NativeCommunityStudioBridge(store, LocalImages(target), null) {}
++                                val revision = "studio:" + bridge.sourceRevision(local)
++                                val receipt = MintFrameOwnerDiagnostic.exactSavedPublicationReceipt(
++                                    target, preview.firebase, local.id, revision,
++                                )
++                                if (receipt == "published") {
++                                    val public = MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(
++                                        target, preview.firebase, code, verifyGuest = true,
++                                    )
++                                    when {
++                                        public.startsWith("found|") && public.split('|').getOrNull(2) == "published" -> {
++                                            next++
++                                            armedLocalId = null
++                                            "receipt|published"
++                                        }
++                                        public == "not_observed" || public.startsWith("unproven|") -> "receipt|waiting"
++                                        else -> "receipt|conflict"
++                                    }
++                                } else "receipt|" + receipt
++                            }
+                         }
+                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                         throw cancelled

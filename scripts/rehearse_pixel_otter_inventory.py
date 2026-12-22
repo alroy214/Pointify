@@ -468,9 +468,7 @@ def prove_native_account():
                     "account_route_unavailable" if app_seen else "account_tree_unavailable")
 
 
-def publish_existing(name):
-    if name not in ("Mint Frame", "Amber Cut", "Ivory Tide"):
-        raise Incomplete("Unapproved recipe.")
+def open_verified_native_library():
     component = PACKAGE + "/com.alroy.pointify.MainActivity"
     mark("native_launcher_resolve")
     resolved = adb("shell", "cmd", "package", "resolve-activity", "--brief", "--user", "current",
@@ -480,9 +478,8 @@ def publish_existing(name):
     if len(resolved) > 8192 or not lines or lines[-1].strip() != component.encode("ascii"):
         raise StageStop("launcher_identity_unproven")
     mark("native_launcher_start")
-    # First recipe starts a fresh task. Later recipes restore its normal Home screen
-    # without stopping the installed package or the authenticated instrumentation.
-    flags = "0x10000000" if name == "Mint Frame" else "0x10008000"
+    # Caller may navigate only before a tap or after an authoritative receipt.
+    flags = "0x10008000"
     result = adb("shell", "am", "start", "-W", "--user", "current", "-f", flags,
                  "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", component,
                  phase="open ordinary native Preview launcher")
@@ -497,6 +494,58 @@ def publish_existing(name):
         adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="leave account panel without changes")
     mark("native_library_open")
     open_full_library()
+
+
+def create_in_native_editor(recipe):
+    name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
+    if recipe not in RECIPES:
+        raise Incomplete("Unapproved recipe.")
+    open_verified_native_library()
+    mark("native_duplicate_check")
+    if editor_find((name,)):
+        raise StageStop("existing_design_control_unconfirmed")
+    mark("native_editor_open")
+    editor_tap(("Edit new cursor",), directions=("down",) * 4)
+    mark("native_editor_shape")
+    editor_tap((shape,), directions=("down",) * 6)
+    mark("native_editor_fill")
+    color("Fill", fill)
+    mark("native_editor_outline")
+    color("Outline", outline)
+    mark("native_editor_geometry")
+    for caption, value, pattern in (
+        ("Outline width", stroke, r"[0-4]\.[0-9]"),
+        ("Size", size, r"[0-9]{1,2}"),
+        ("Horizontal", hot_x, r"[0-9]{1,2}%"),
+        ("Vertical", hot_y, r"[0-9]{1,2}%"),
+    ):
+        locate_visible_slider_region(caption)
+        set_visible_snapped_control(caption, value, pattern)
+    mark("native_save_prepare")
+    for _ in range(7):
+        if editor_find(("Save", "More design actions")):
+            break
+        swipe("up")
+    if editor_find(("Save",)):
+        editor_tap(("Save",))
+    else:
+        editor_tap(("More design actions",))
+        editor_tap(("Save as New Design",))
+    editor_locate(("Save your design",))
+    editor_tap((), node_type="EditText")
+    adb("shell", "input", "text", name.replace(" ", "%s"))
+    restore_empty_form_geometry()
+    editor_locate(("Save your design",))
+    editor_locate((name,), node_type="EditText")
+    mark("native_save_confirm")
+    editor_tap(("Save",))
+    same_screen(lambda tree: not find(tree, "Save your design"))
+
+
+def publish_existing(name):
+    if name not in ("Mint Frame", "Amber Cut", "Ivory Tide"):
+        raise Incomplete("Unapproved recipe.")
+    open_verified_native_library()
     mark("native_duplicate_check")
     tap_action(nearest_action(same_screen(lambda t: bool(find(t, "My designs"))),
                               "My designs", "existing designs filter"), "open existing My designs")
@@ -514,7 +563,11 @@ def publish_existing(name):
     tap_action(card, "open existing cursor without editing")
     mark("native_share_open")
     editor_screen = same_screen(lambda t: bool(find(t, "Publish") or find(t, "Share")))
-    if find(editor_screen, "Publish"):
+    has_publish = bool(find(editor_screen, "Publish"))
+    has_share = bool(find(editor_screen, "Share"))
+    if has_publish == has_share:
+        raise StageStop("existing_design_control_unconfirmed")
+    if has_publish:
         action = nearest_action(editor_screen, "Publish", "native editor Publish")
     else:
         tap_action(nearest_action(editor_screen, "Share", "native editor Share"), "open ordinary Share menu")
@@ -527,6 +580,86 @@ def publish_existing(name):
     mark("native_publish_tap")
     tap_action(action, "one approved native publication submission")
     return "publish_tapped_once"
+
+
+def github_bytes(url, maximum, *, asset=False, missing_ok=False):
+    allowed_assets = {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+
+    class AssetRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, fp, status, message, headers, target):
+            dest = urllib.parse.urlsplit(target)
+            if (asset and status in {301, 302, 303, 307, 308} and dest.scheme == "https"
+                    and dest.hostname in allowed_assets and not dest.username and not dest.password and dest.port is None):
+                return super().redirect_request(request, fp, status, message, headers, target)
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), AssetRedirect())
+    request = urllib.request.Request(url, headers={"Accept": "*/*", "Cache-Control": "no-cache",
+                                                   "User-Agent": "Pointify-protected-native-read"})
+    try:
+        with opener.open(request, timeout=12) as reply:
+            final = urllib.parse.urlsplit(reply.geturl())
+            if (reply.status != 200 or (reply.geturl() != url and (not asset or final.hostname not in allowed_assets))
+                    or reply.headers.get("Content-Encoding")):
+                raise Incomplete("GitHub public gallery returned unexpected response framing.")
+            body = reply.read(maximum + 1)
+            if not 0 < len(body) <= maximum:
+                raise Incomplete("GitHub public gallery response exceeded the fixed verification bound.")
+            return body
+    except urllib.error.HTTPError as error:
+        if missing_ok and error.code == 404:
+            return None
+        raise Incomplete("GitHub public gallery read failed; no next publication attempted.") from None
+
+
+def inspect_github(recipe):
+    # Public creator index at an exact main commit, then its true linked cursor page and download pair.
+    # Name is a UX label; match the approved vector itself and creator, never public title alone.
+    name, _, fill, outline, size, stroke, x, y = recipe
+    shape = {"Mint Frame": "ClassicArrow", "Amber Cut": "Diamond", "Ivory Tide": "Arrow"}[name]
+    def f32(value):
+        return struct.unpack("!f", struct.pack("!f", value))[0]
+    colors = [int("ff" + value, 16) - (1 << 32) for value in (fill, outline)]
+    def matches(profile):
+        if not isinstance(profile, dict):
+            return False
+        if not (profile.get("format") == "pointify-profile" and profile.get("version") == 1 and
+                profile.get("shape") == shape and
+                [profile.get("fill"), profile.get("outline")] == colors and
+                "image" in profile and profile["image"] is None):
+            return False
+        values = [profile.get(k) for k in ("size", "stroke", "opacity", "x", "y")]
+        return all(type(v) in (int, float) and abs(v) <= 100 for v in values) and (
+            list(map(f32, values)) == list(map(f32, (size, stroke, 1, x / 100, y / 100))))
+    ref = json.loads(github_bytes("https://api.github.com/repos/alroy214/Pointify/git/ref/heads/main", 8192))
+    commit = ref["object"]["sha"]
+    if ref.get("ref") != "refs/heads/main" or not re.fullmatch("[0-9a-f]{40}", commit):
+        raise Incomplete("GitHub main gallery revision did not verify.")
+    docs = "https://raw.githubusercontent.com/alroy214/Pointify/" + commit + "/docs/community-cursor-library/"
+    creator = github_bytes(docs + "creators/pixel_otter_0260/README.md", 65536).decode()
+    if not creator.startswith("# pixel_otter_0260\n"):
+        raise Incomplete("GitHub creator identity did not verify.")
+    regular = re.search(r"(?ms)^## Regular\s*\n(.*?)(?=^## |\Z)", creator)
+    stems = sorted(set(re.findall(r"\.\./\.\./cursors/(cursor-[0-9a-f]{64})\.md", regular[1] if regular else "")))
+    if len(stems) > 25:
+        raise Incomplete("GitHub creator gallery exceeded the exact reviewed inventory bound.")
+    releases = "https://github.com/alroy214/Pointify/releases/download/community-cursor-library/"
+    matched = []
+    for stem in stems:
+        profile = json.loads(github_bytes(releases + stem + ".pointify", 200000, asset=True))
+        if not matches(profile):
+            continue
+        page = github_bytes(docs + "cursors/" + stem + ".md", 12000).decode()
+        if not ("Type: Regular\n" in page and "[\x60pixel_otter_0260\x60](../creators/pixel_otter_0260/)" in page and
+                releases + stem + ".pointify" in page and releases + stem + ".png" in page):
+            raise Incomplete("GitHub matched artwork lacked its exact Regular creator page and links.")
+        image = github_bytes(releases + stem + ".png", 512000, asset=True)
+        if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise Incomplete("GitHub matched artwork did not have a public PNG asset.")
+        matched.append(stem)
+    if len(matched) > 1:
+        raise Incomplete("GitHub matched more than one public cursor for this exact creator vector.")
+    return (commit, matched[0]) if matched else None
 
 
 def run(app, instrument, env):
@@ -547,31 +680,125 @@ def run(app, instrument, env):
         raise Incomplete("Installed diagnostic target is not the expected Preview 6130 source variant.")
     native = "run-as " + PACKAGE
     private_input = "files/pointify-mint-read-once.json"
+    command = "files/pointify-live-owner-command"
+    proof = "files/pointify-live-owner-proof"
+    readiness = "files/pointify-live-owner-ready"
+    process = None
     try:
         mark("private_pipe_setup")
-        create = native + " sh -c 'umask 077; set -euC; mkdir -p files; cat > " + private_input + "'"
+        create = (native + " sh -c 'umask 077; set -euC; mkdir -p files; mkfifo "
+                  + command + " " + proof + "; cat > " + private_input + "'")
         adb("shell", "-T", create, data=json.dumps({"email": email, "password": password}).encode("ascii"),
             phase="one private native sign-in input transfer")
         del email, password
         mark("instrument_start")
-        signed_in = adb("shell", "am", "instrument", "-w", "-r", "-e", "class",
-                        "'com.alroy.pointify.PreviewMintFrameOwnerDiagnosticTest#signInAndCreateThreeApprovedNativeCursorDesigns'",
-                        "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner", timeout=55)
-        if len(signed_in) > 32768 or not re.search(rb"(?m)^INSTRUMENTATION_CODE: -1\r?$", signed_in) or not re.search(
-            rb"(?m)^OK \(1 test\)\r?$", signed_in
+        child_env = {name: value for name, value in env.items() if name not in {SECRET_EMAIL, SECRET_PASSWORD}}
+        process = subprocess.Popen((
+            "adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+            "'com.alroy.pointify.PreviewMintFrameOwnerDiagnosticTest#verifySequentialOwnerPublicationsInOneProcess'",
+            "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner",
+        ), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=child_env)
+
+        ready_deadline = time.monotonic() + 45
+        while time.monotonic() < ready_deadline:
+            if process.poll() is not None:
+                raise StageStop("instrument_auth_unavailable")
+            raw = adb("shell", "-T", native + " sh -c 'test ! -f " + readiness + " || cat " + readiness + "'",
+                      timeout=5, phase="same-session instrumentation readiness")
+            if raw.strip() == b"READY":
+                break
+            if raw.strip() == b"AUTH_UNAVAILABLE":
+                raise StageStop("instrument_auth_unavailable")
+            time.sleep(1)
+        else:
+            raise StageStop("instrument_auth_unavailable")
+
+        def request(value):
+            if not re.fullmatch(r"(?:MINT|AMBER|IVORY)_(?:BEFORE|READY|AFTER)|FINISH", value):
+                raise StageStop("command_transport_unavailable")
+            if process.poll() is not None:
+                raise StageStop("command_transport_unavailable")
+            adb("shell", "-T", native + " sh -ec 'test -p " + command + "; cat > " + command + "'",
+                data=(value + "\n").encode("ascii"), timeout=15, phase="one protected owner read request")
+            if value == "FINISH":
+                return None
+            reply = adb("shell", "-T", native + " sh -ec 'test -p " + proof + "; cat " + proof + "'",
+                        timeout=45, phase="one bounded live owner/public result").strip()
+            statuses = {b"already_public", b"safe_existing", b"safe_to_create", b"ready",
+                        b"published", b"missing", b"waiting", b"conflict"}
+            prefix = b"receipt|"
+            if not reply.startswith(prefix) or reply[len(prefix):] not in statuses:
+                raise StageStop("existing_owner_receipt_unavailable")
+            return reply[len(prefix):]
+
+        for code, recipe in zip(("MINT", "AMBER", "IVORY"), RECIPES):
+            name = recipe[0]
+            mark("owner_preflight_command", code)
+            prior = request(code + "_BEFORE")
+            mark("owner_preflight_result", code)
+            if prior == b"already_public":
+                print("pointify-existing-native-action=" + code + ";status=already_public_no_tap", flush=True)
+                continue
+            if prior == b"safe_to_create":
+                create_in_native_editor(recipe)
+            elif prior != b"safe_existing":
+                raise StageStop("existing_owner_receipt_conflict")
+            mark("native_local_proof", code)
+            if request(code + "_READY") != b"ready":
+                raise StageStop("existing_local_inventory_missing_or_ineligible")
+            mark("native_ui_submit", code)
+            if publish_existing(name) != "publish_tapped_once":
+                raise StageStop("existing_design_control_unconfirmed")
+            # Never navigate away or submit again while this Activity owns the write coroutine.
+            for delay in (1, 2, 4, 8, 16, 24):
+                time.sleep(delay)
+                mark("owner_after_submit_command", code)
+                receipt = request(code + "_AFTER")
+                mark("owner_after_submit_result", code)
+                if receipt == b"published":
+                    print("pointify-existing-native-action=" + code + ";status=exact_owner_public_receipt", flush=True)
+                    break
+                if receipt not in {b"missing", b"waiting"}:
+                    raise StageStop("existing_owner_receipt_conflict")
+            else:
+                raise StageStop("new_native_not_verified")
+
+        mark("session_finished")
+        request("FINISH")
+        output, _ = process.communicate(timeout=30)
+        if len(output) > 32768 or not re.search(rb"(?m)^INSTRUMENTATION_CODE: -1\r?$", output) or not re.search(
+            rb"(?m)^OK \(1 test\)\r?$", output
         ):
             raise StageStop("instrument_auth_unavailable")
-        print("pointify-native-three-approved-designs-created", flush=True)
-        statuses = []
-        for code, name in (("MINT", "Mint Frame"), ("AMBER", "Amber Cut"), ("IVORY", "Ivory Tide")):
-            mark("native_ui_submit", code)
-            status = publish_existing(name)
-            statuses.append(status)
-            print("pointify-existing-native-action=" + code + ";status=" + status, flush=True)
-        if "not_performed_missing" in statuses:
-            raise StageStop("existing_design_control_unconfirmed")
+        # GitHub gallery sync is independent of the native Firebase receipt.
+        # Only read it here; never republish a cursor because the gallery lags.
+        pending = dict(zip(("MINT", "AMBER", "IVORY"), RECIPES))
+        for delay in (0, 5, 10, 20):
+            time.sleep(delay)
+            for code, recipe in list(pending.items()):
+                mark("github_after_submit", code)
+                evidence = inspect_github(recipe)
+                if evidence is not None:
+                    del pending[code]
+                    print("pointify-existing-native-action=" + code + ";status=exact_github_gallery_assets", flush=True)
+            if not pending:
+                break
+        if pending:
+            for code in pending:
+                print("pointify-existing-native-action=" + code + ";status=github_gallery_pending", flush=True)
+            raise StageStop("github_not_live")
     finally:
-        adb("shell", "-T", native + " rm -f " + private_input, phase="remove own ephemeral sign-in input")
+        first_error = sys.exc_info()[0] is not None
+        try:
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.communicate(timeout=10)
+            adb("shell", "-T", native + " rm -f " + " ".join((private_input, command, proof, readiness)),
+                phase="remove own ephemeral diagnostic inputs")
+        except Exception:
+            if not first_error:
+                mark("private_input_cleanup")
+                raise StageStop("unavailable") from None
 
 
 def redacted_failure(error):

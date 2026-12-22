@@ -46,11 +46,37 @@ internal interface NamedProfileSyncDiagnostics {
 private enum class NamedProfileSyncPhase {
     LOCAL_STATE,
     BANK_READ,
+    BANK_DECODE,
     LEGACY_READ,
     LEGACY_ENCODE,
+    BANK_ENCODE,
     BANK_CREATE,
     CONCURRENT_BANK_READ,
-    SELECTION_RESUME
+    SELECTION_RESUME,
+    PROFILE_SELECT,
+    PROFILE_CREATE
+}
+
+private enum class NamedProfileSyncCode {
+    ABORTED,
+    ALREADY_EXISTS,
+    CANCELLED,
+    DATA_LOSS,
+    DEADLINE_EXCEEDED,
+    FAILED_PRECONDITION,
+    INTERNAL,
+    INVALID_ARGUMENT,
+    NOT_FOUND,
+    OUT_OF_RANGE,
+    PERMISSION_DENIED,
+    RESOURCE_EXHAUSTED,
+    UNAUTHENTICATED,
+    UNAVAILABLE,
+    UNIMPLEMENTED,
+    UNKNOWN,
+    SIZE_LIMIT,
+    REVISION_CONFLICT,
+    NON_FIRESTORE
 }
 
 internal class NamedCursorSync(
@@ -74,6 +100,8 @@ internal class NamedCursorSync(
         private set
     var failed by mutableStateOf(false)
         private set
+    var failureDetails by mutableStateOf<String?>(null)
+        private set
     var pending by mutableStateOf(0)
         private set
     var pendingConflict by mutableStateOf(false)
@@ -91,12 +119,7 @@ internal class NamedCursorSync(
 
     suspend fun load() = serial.withLock {
         var phase = NamedProfileSyncPhase.LOCAL_STATE
-        recoverOperation(onFailure = { error ->
-            // Do not log exception messages: they can contain private document paths.
-            val code = diagnostics?.namedProfileStatusCode(error) ?: "NON_FIRESTORE"
-            Log.w("PointifyProfileSync", "load phase=${phase.name} code=$code")
-            failed = true
-        }) {
+        recoverOperation(onFailure = { error -> recordFailure(phase, error) }) {
             val remembered =
                 withContext(Dispatchers.IO) { installed.rememberedScope(bound.account) }
             if (!active()) return@recoverOperation
@@ -108,15 +131,30 @@ internal class NamedCursorSync(
                 withContext(Dispatchers.IO) { remembered?.let { outbox.pending(it).size } ?: 0 }
             if (!networkAllowed()) return@recoverOperation
             phase = NamedProfileSyncPhase.BANK_READ
-            val (revision, list) = repository.read()
+            val (revision, list) = repository.read { phase = NamedProfileSyncPhase.BANK_DECODE }
             if (!active()) return@recoverOperation
             profiles = list
             requiresEnrollment = revision == null && list.isEmpty() && remembered == null
             if (requiresEnrollment) initializeNewBank { phase = it }
             phase = NamedProfileSyncPhase.SELECTION_RESUME
             resumeKnownProfile(checkNotNull(profiles))
+            failureDetails = null
             failed = false
         }
+    }
+
+    /** Retain fixed diagnostic categories only, never exception strings or account data. */
+    private fun recordFailure(phase: NamedProfileSyncPhase, error: Exception) {
+        val status = diagnostics?.namedProfileStatusCode(error)
+        val code = when (error) {
+            is CloudBackupTooLargeException -> NamedProfileSyncCode.SIZE_LIMIT
+            is NamedCursorRevisionConflict -> NamedProfileSyncCode.REVISION_CONFLICT
+            else -> NamedProfileSyncCode.entries.firstOrNull { it.name == status }
+                ?: NamedProfileSyncCode.NON_FIRESTORE
+        }
+        failureDetails = "${phase.name} / ${code.name}"
+        Log.w("PointifyProfileSync", "phase=${phase.name} code=${code.name}")
+        failed = true
     }
 
     /** Create the private account bank once; never turn an existing bank into a migration target. */
@@ -159,14 +197,14 @@ internal class NamedCursorSync(
     }
 
     suspend fun select(id: UUID) = serial.withLock {
-        recoverOperation(onFailure = { failed = true }) {
+        recoverOperation(onFailure = { recordFailure(NamedProfileSyncPhase.PROFILE_SELECT, it) }) {
             val (_, list) = repository.read()
             persistSelection(id, list)
         }
     }
 
     suspend fun create(name: String) = serial.withLock {
-        recoverOperation(onFailure = { failed = true }) {
+        recoverOperation(onFailure = { recordFailure(NamedProfileSyncPhase.PROFILE_CREATE, it) }) {
             val (revision, list) = repository.read()
             check(revision != null && !requiresEnrollment)
             createFrom(revision, list, UUID.randomUUID(), validateProfileName(name))
@@ -185,8 +223,10 @@ internal class NamedCursorSync(
             encodeNamedArchive(StudioBackups.capture(StudioState())) { error("No images") }
         }
         val next = list + NamedCursorProfile(id, name, archive)
-        reportPhase(NamedProfileSyncPhase.BANK_CREATE)
-        repository.write(revision, next, ::active)
+        reportPhase(NamedProfileSyncPhase.BANK_ENCODE)
+        repository.write(revision, next, ::active) {
+            reportPhase(NamedProfileSyncPhase.BANK_CREATE)
+        }
         reportPhase(NamedProfileSyncPhase.SELECTION_RESUME)
         persistSelection(id, next)
     }
@@ -240,6 +280,7 @@ internal class NamedCursorSync(
             pendingConflict = false
             pending = withContext(Dispatchers.IO) { outbox.pending(target).size }
             if (networkAllowed() && pending > 0) choice.get()?.let { awaitOutbox(it) }
+            failureDetails = null
             failed = false
         }
     }
@@ -313,9 +354,12 @@ private class NamedCursorRepository(
     private val transport: NamedCursorCloudGateway,
     private val active: () -> Boolean
 ) {
-    suspend fun read(): Pair<CloudBackupRevision?, List<NamedCursorProfile>> {
+    suspend fun read(
+        onDecode: () -> Unit = {}
+    ): Pair<CloudBackupRevision?, List<NamedCursorProfile>> {
         check(active())
         val remote = transport.reviewNamedProfiles(bound.session)
+        if (remote != null) onDecode()
         val list =
             withContext(Dispatchers.IO) {
                 remote?.let { NamedCursorBank.read(it.bytes, bound.account) }.orEmpty()
@@ -327,12 +371,14 @@ private class NamedCursorRepository(
     suspend fun write(
         revision: CloudBackupRevision?,
         list: List<NamedCursorProfile>,
-        authorized: () -> Boolean
+        authorized: () -> Boolean,
+        onWrite: () -> Unit = {}
     ) {
         val bytes = withContext(Dispatchers.IO) {
             check(authorized())
             NamedCursorBank.write(list, bound.account)
         }
+        onWrite()
         transport.saveNamedProfiles(bound.session, revision, bytes, authorized)
     }
 }

@@ -2,8 +2,8 @@ package com.alroy.pointify
 
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -193,33 +193,43 @@ internal fun StudioCursorMotionPreviews(
                 Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_action_motion), contentDescription = null)
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(cursorMotionTitle(compactCard)),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    if (compactCard) {
-                        Text(
-                            stringResource(cursorMotionModeLabel(mode)),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    } else {
-                        if (mode == CursorMotionMode.WhileMoving) {
-                            Text(
-                                stringResource(R.string.cursor_motion_window_hint),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        val help = if (appliesToCursor) {
-                            R.string.still_image_animate_system_hint
-                        } else {
-                            R.string.still_image_animate_preview_hint
-                        }
-                        Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                CursorMotionLabels(mode, appliesToCursor, compactCard, Modifier.weight(1f))
                 CursorMotionModeSlider(mode, change, compactCard)
             }
+        }
+    }
+}
+
+@Composable
+private fun CursorMotionLabels(
+    mode: CursorMotionMode,
+    appliesToCursor: Boolean,
+    compactCard: Boolean,
+    modifier: Modifier
+) {
+    Column(modifier) {
+        Text(
+            stringResource(cursorMotionTitle(compactCard)),
+            style = MaterialTheme.typography.labelLarge
+        )
+        if (compactCard) {
+            Text(
+                stringResource(cursorMotionModeLabel(mode)),
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else {
+            if (mode == CursorMotionMode.WhileMoving) {
+                Text(
+                    stringResource(R.string.cursor_motion_window_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            val help = if (appliesToCursor) {
+                R.string.still_image_animate_system_hint
+            } else {
+                R.string.still_image_animate_preview_hint
+            }
+            Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -38,9 +38,63 @@ jobs:
           curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk' --output "$RUNNER_TEMP/pointify-1559.apk"
           test "$(stat -c %s "$RUNNER_TEMP/pointify-1559.apk")" = 6331121
           printf '%s  %s\n' 'ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703' "$RUNNER_TEMP/pointify-1559.apk" | sha256sum -c -
-          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          "$tools" verify --print-certs "$RUNNER_TEMP/pointify-1559.apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
-          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-1559.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='101559'"
+          tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
+          test -x "$tools"
+          "$tools" verify "$RUNNER_TEMP/pointify-1559.apk"
+          # Signature verification and certificate identity are independent checks.
+          # Avoid parsing changing apksigner console labels. The exact APK has
+          # one v2 signer and its exact certificate DER digest is pinned here.
+          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          from struct import unpack_from
+          import sys
+
+          b = Path(sys.argv[1]).read_bytes()
+          assert len(b) == 6331121
+          e = b.rfind(b'PK\x05\x06', max(0, len(b)-65557))
+          assert e >= 0 and e + 22 <= len(b)
+          assert e + 22 + unpack_from('<H', b, e+20)[0] == len(b)
+          cd = unpack_from('<I', b, e+16)[0]
+          assert 24 <= cd < e and b[cd-16:cd] == b'APK Sig Block 42'
+          size = unpack_from('<Q', b, cd-24)[0]
+          assert 24 <= size <= cd-8
+          start = cd-size-8
+          assert unpack_from('<Q', b, start)[0] == size
+          entries = {}
+          i = start+8
+          while i < cd-24:
+              assert i+8 <= cd-24
+              n = unpack_from('<Q', b, i)[0]
+              assert n >= 4 and i+8+n <= cd-24
+              key = unpack_from('<I', b, i+8)[0]
+              assert key not in entries
+              entries[key] = b[i+12:i+8+n]
+              i += 8+n
+          assert i == cd-24
+
+          def lp(data, offset=0):
+              assert 0 <= offset and offset+4 <= len(data)
+              n = unpack_from('<I', data, offset)[0]
+              end = offset+4+n
+              assert end <= len(data)
+              return data[offset+4:end], end
+
+          v2 = entries[0x7109871a]
+          signers, end = lp(v2)
+          assert end == len(v2)
+          signer, end = lp(signers)
+          assert end == len(signers)
+          signed, _ = lp(signer)
+          _, j = lp(signed)
+          certs, _ = lp(signed, j)
+          cert, end = lp(certs)
+          assert cert and end == len(certs)
+          assert sha256(cert).hexdigest() == '5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
+          print('Exact v2 signer certificate verified')
+          PY
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-1559.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='101559' versionName='0.2.34-preview-1559'"
       - name: Prepare native-only app automation
         run: |
           cat > "$RUNNER_TEMP/publish-1559.py" <<'PY'

@@ -58,10 +58,7 @@ internal fun StudioEditorHistory(
 }
 
 @Composable
-internal fun CommunityPublicationIcon(
-    label: Int,
-    onCheck: (() -> Unit)? = null
-) {
+internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null) {
     val busy = label == R.string.studio_community_checking ||
         label == R.string.library_community_publishing
     if (onCheck != null) {

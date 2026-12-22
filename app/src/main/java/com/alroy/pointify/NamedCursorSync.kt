@@ -144,7 +144,7 @@ internal class NamedCursorSync(
     }
 
     /** Retain fixed diagnostic categories only, never exception strings or account data. */
-    private fun recordFailure(phase: NamedProfileSyncPhase, error: Exception) {
+    private val recordFailure: (NamedProfileSyncPhase, Exception) -> Unit = { phase, error ->
         val status = diagnostics?.namedProfileStatusCode(error)
         val code = when (error) {
             is CloudBackupTooLargeException -> NamedProfileSyncCode.SIZE_LIMIT

@@ -12,9 +12,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.source
+import com.alroy.pointify.designer.ExpertEditorPublication
 
 internal data class EditorCommunityIconContext(
     val label: Int? = null,
@@ -30,6 +32,28 @@ internal fun savedExpertShareReview(
     knownStatus: Int?
 ): (() -> Unit)? = expertShare.takeIf {
     exactSaved?.design?.imageId != null && !hasReceipt && knownStatus == null
+}
+
+internal data class ExpertShareActions(val share: (() -> Unit)?, val review: (() -> Unit)?)
+
+@Composable
+internal fun expertActions(
+    publication: ExpertEditorPublication?,
+    draft: PointerDesign,
+    exactSaved: SavedPointer?,
+    hasReceipt: Boolean,
+    status: Int?
+): ExpertShareActions {
+    val share = expertEditorShare(publication, draft)
+    return ExpertShareActions(share, savedExpertShareReview(exactSaved, share, hasReceipt, status))
+}
+
+@Composable
+internal fun editorVectorAction(
+    profile: SavedPointer?,
+    exact: Boolean
+): StudioEditorCommunityState? = profile?.let {
+    LocalStudioEditorCommunityState.current?.invoke(it, exact)
 }
 
 internal val LocalEditorCommunityIconContext = compositionLocalOf { EditorCommunityIconContext() }

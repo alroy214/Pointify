@@ -350,8 +350,11 @@ def _public_descriptor(stable_id, published_at):
 
 def _observe_regular_visibility(
     db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None,
-    with_assets=False, with_descriptor=False, creator_alias_hint=None,
+    with_assets=False, with_descriptor=False, creator_alias_hint=None, checkpoint=None,
 ):
+    if checkpoint is None:
+        checkpoint = lambda _: None
+    checkpoint("source-authority")
     design = f"{uid}_{slot}"
     parent, erase = native_erasure_operation_path(uid)
     owner_key = sha256(uid.encode("ascii")).hexdigest()
@@ -369,6 +372,7 @@ def _observe_regular_visibility(
             or any(row is not None and row.fields.get("state") != "visible" for row in gates[4:])
             or any(config.fields.get(key) is not True for key in ("enabled", "publicReadEnabled", "writesEnabled"))):
         raise Unavailable()
+    checkpoint("source-clock")
     birth = generation.fields.get("createdAtMs")
     nonce, published = head.fields.get("operationId"), head.fields.get("committedAt")
     created, changed = (source.fields.get(key) for key in ("createdAt", "updatedAt"))
@@ -376,21 +380,39 @@ def _observe_regular_visibility(
             or (actor_auth_ms is not None and birth > actor_auth_ms)
             or type(published) is not Timestamp or type(created) is not Timestamp or type(changed) is not Timestamp
             or not _hex(nonce) or type(head.fields.get("schema")) is not int
-            or head.fields != {"schema": 1, "operationId": nonce, "committedAt": published}
-            or _canonical_instant(published.value) != _canonical_instant(head.version)
-            or _canonical_instant(changed.value) != _canonical_instant(source.version)
-            or (hint is not None and _canonical_instant(created.value) != hint)
-            or _canonical_instant(created.value) > _canonical_instant(head.version)
-            or _canonical_instant(head.version) > _canonical_instant(source.version)):
+            or head.fields != {"schema": 1, "operationId": nonce, "committedAt": published}):
         raise Unavailable()
-    secs, nanos = _canonical_instant(head.version)
+    published_instant = _canonical_instant(published.value)
+    changed_instant = _canonical_instant(changed.value)
+    created_instant = _canonical_instant(created.value)
+    head_instant = _canonical_instant(head.version)
+    source_instant = _canonical_instant(source.version)
+    # The original native publish binds all three field timestamps to Rules request.time.
+    # Firestore REQUEST_TIME has millisecond precision; metadata updateTime is independent.
+    # Reuse the exact first-publish fence only while the source is still that original
+    # atomic revision. The original receipt, binding and artifact proofs below remain
+    # mandatory. Every later mutation still requires the previous strict clock checks.
+    original_revision = (
+        head.version == source.version and changed == published
+        and source.fields.get("status") == "published"
+        and "ownerManualHide" not in source.fields
+    )
+    if ((not original_revision
+         and (published_instant != head_instant or changed_instant != source_instant))
+            or (original_revision and created_instant > published_instant)
+            or (hint is not None and created_instant != hint)
+            or created_instant > head_instant or head_instant > source_instant):
+        raise Unavailable()
+    secs, nanos = head_instant
     if secs * 1000 + nanos // 1_000_000 < birth:
         raise Unavailable()
+    checkpoint("source-identity")
     data = source.fields
     if (data.get("ownerUid") != uid or data.get("slot") != str(slot)
             or type(data.get("version")) is not int or data["version"] != 1 or data.get("hasImage") is not False
             or data.get("publishedAt") != published):
         raise Unavailable()
+    checkpoint("original-binding")
     links = resolve_regular_links(design, birth, nonce, head.version)
     work, fields = links.work, binding.fields
     stable, png_hash = fields.get("stableId"), fields.get("pngSha256")
@@ -401,11 +423,13 @@ def _observe_regular_visibility(
                           "operationId": work.operation, "sourceVersion": head.version, "pngSha256": png_hash,
                           "stableId": stable}):
         raise Unavailable()
+    checkpoint("original-receipt")
     (receipt,) = db.read(txn, ("regularGalleryOperations", nonce), require_complete=True)
     if (receipt is None or receipt.version != head.version or type(receipt.fields.get("schema")) is not int
             or receipt.fields != head.fields | {"action": "publish", "designId": design}):
         raise Unavailable()
 
+    checkpoint("visibility-state")
     proof = data.get("ownerManualHide")
     sanitized = {"stableId": stable}
     assets = {}
@@ -417,12 +441,16 @@ def _observe_regular_visibility(
             raise Unavailable()
         sanitized["visibility"] = "retired"
     elif data.get("status") == "published" and "ownerManualHide" not in data:
+        checkpoint("original-artifact")
         final, pointer, png = db.read(txn, links.final, links.pointer, links.png, require_complete=True)
         if (final is None or final.version != binding.version or final.fields.get("pngSha256") != png_hash):
             raise Unavailable()
         from regular_content_replacement import current_replacement
+        checkpoint("canonical-profile")
         profile = _canonical_regular_profile(data)
+        checkpoint("replacement-revision")
         replacement = current_replacement(db, txn, stable, work, source.version, profile)
+        checkpoint("original-profile")
         original_profile = profile
         original_proof = None
         if replacement is not None or with_assets:
@@ -432,11 +460,13 @@ def _observe_regular_visibility(
                 raise Unavailable()
             original_profile = original_proof.fields["profile"]
             _stored_profile(original_proof, binding.version, _profile_sidecar(work, original_profile))
+        checkpoint("original-png")
         png_bytes = verify_original_regular_png(
             _row(final), _row(pointer), _row(png),
             operation=work.operation, publication_key=work.publication_key, incarnation=work.incarnation,
             generation=birth, original_version=head.version, current_profile=original_profile,
         )
+        checkpoint("current-profile")
         sidecar = _profile_sidecar(work, profile)
         current_png = png_hash if replacement is None else replacement["pngSha256"]
         sanitized.update(visibility="current", pngSha256=current_png, profileSha256=sidecar["profileSha256"])
@@ -459,7 +489,7 @@ def _observe_regular_visibility(
     return sanitized, assets, source.version
 
 
-def _regular_owner_visibility(db, txn, actor, *, slot, incarnation_hint, enabled):
+def _regular_owner_visibility(db, txn, actor, *, slot, incarnation_hint, enabled, checkpoint=None):
     """Owner wake reconciles current authority, never an exact client event. No public output."""
     if (enabled is not True or getattr(db, "prefix", None) != PREFIX
             or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
@@ -472,7 +502,7 @@ def _regular_owner_visibility(db, txn, actor, *, slot, incarnation_hint, enabled
         raise Unavailable()
     return _observe_regular_visibility(
         db, txn, actor.uid, slot, hint=tuple(map(int, hint.groups())),
-        actor_auth_ms=actor.auth_time_seconds * 1000,
+        actor_auth_ms=actor.auth_time_seconds * 1000, checkpoint=checkpoint,
     )
 
 
@@ -485,13 +515,38 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
 
 def prepare_regular_reconcile_delivery(db, txn, actor, *, slot, incarnation_hint, enabled=False):
     """Authorizes the owner and atomically coalesces their latest revision for delivery."""
-    sanitized, _, source_version = _regular_owner_visibility(
-        db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
-    )
-    stable = sanitized["stableId"]
-    writes = _regular_visibility_writes(db, txn, sanitized)
-    writes += _pending_regular_delivery(db, txn, stable, source_version, sanitized["visibility"])
-    return stable, writes
+    phase = "owner-admission"
+
+    def checkpoint(current):
+        nonlocal phase
+        phase = current
+
+    try:
+        sanitized, _, source_version = _regular_owner_visibility(
+            db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
+            checkpoint=checkpoint,
+        )
+        stable = sanitized["stableId"]
+        checkpoint("private-visibility")
+        writes = _regular_visibility_writes(db, txn, sanitized)
+        checkpoint("durable-revision")
+        writes += _pending_regular_delivery(db, txn, stable, source_version, sanitized["visibility"])
+        return stable, writes
+    except Unavailable:
+        _log_regular_reconcile_phase(phase)
+        raise
+
+
+def _log_regular_reconcile_phase(phase):
+    # Fixed private operational stages only; never include IDs, timestamps, rows or exceptions.
+    if phase not in (
+        "owner-admission", "source-authority", "source-clock", "source-identity",
+        "original-binding", "original-receipt", "visibility-state", "original-artifact",
+        "canonical-profile", "replacement-revision", "original-profile", "original-png",
+        "current-profile", "private-visibility", "durable-revision",
+    ):
+        return
+    print("pointify-regular-reconcile phase=" + phase, flush=True)
 
 
 def _regular_visibility_writes(db, txn, sanitized):

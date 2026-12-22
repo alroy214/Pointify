@@ -98,6 +98,20 @@ class FirestoreFixture:
         })
 
 
+def skewed_first_publish_fixture():
+    """Rules REQUEST_TIME fields and Firestore updateTime metadata are separate clocks."""
+    db = FirestoreFixture()
+    stamp = Timestamp("2026-12-20T00:00:01.123Z")
+    version = "2026-12-20T00:00:01.123456Z"
+    for path in (db.marker, ("regularGalleryHeads", UID + "_1"), ("regularGalleryOperations", NONCE)):
+        row = db.rows[path]
+        db.rows[path] = Document(version, {
+            key: stamp if key in ("committedAt", "updatedAt", "publishedAt") else value
+            for key, value in row.fields.items()
+        })
+    return db
+
+
 def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollment=False, render=fixture_render, finalize_receipt=False):
     default = {"sub": UID, "auth_time": ACTOR.auth_time_seconds, "email_verified": True}
     app = make_regular_wsgi(db, lambda _: claims or default, render, post_commit_dispatch=dispatch,
@@ -116,6 +130,71 @@ def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollmen
 
 
 class DurableRegularDeliveryTest(unittest.TestCase):
+    def test_original_request_time_precision_skew_delivers_and_reconciles_without_new_artifact(self):
+        db = skewed_first_publish_fixture()
+        sender = Mock(return_value=False)
+        before = db.rows[db.marker]
+        self.assertEqual(invoke(db, sender, "finalize", finalize_receipt=True),
+                         ("200 OK", {"status": "ready", "delivery": "pending"}))
+        self.assertEqual(sender.call_count, 1)
+        original = {key: row for key, row in db.rows.items() if key[0] != "regularGalleryDelivery"}
+        stable_key, = (key for key in db.rows if key[0] == "regularGalleryDelivery")
+        self.assertEqual(db.rows[stable_key].fields["revision"], 1)
+        sender.return_value = True
+        self.assertEqual(invoke(db, sender, "reconcile"),
+                         ("200 OK", {"status": "reconciled", "delivery": "accepted"}))
+        self.assertEqual(sender.call_count, 2)
+        self.assertEqual(db.rows[stable_key].fields["revision"], 1)
+        self.assertEqual(db.rows[db.marker], before)
+        self.assertEqual({key: db.rows[key] for key in original}, original)
+        self.assertEqual(invoke(db, sender, "reconcile")[1]["delivery"], "accepted")
+        self.assertEqual(sender.call_count, 2)
+
+    def test_skew_exception_preserves_later_revisions_and_original_authority_fences(self):
+        for failure, expected_phase in (
+            ("later-revision", "source-clock"), ("changed-field", "source-clock"),
+            ("wrong-incarnation", "source-clock"), ("missing-receipt", "original-receipt"),
+            ("wrong-binding", "original-binding"), ("missing-png", "original-png"),
+            ("malformed-delivery", "durable-revision"),
+        ):
+            with self.subTest(failure=failure):
+                db = skewed_first_publish_fixture()
+                sender = Mock(return_value=False)
+                self.assertEqual(invoke(db, sender, "finalize")[0], "200 OK")
+                self.assertEqual(sender.call_count, 1)
+                row = db.rows[db.marker]
+                if failure == "later-revision":
+                    db.rows[db.marker] = Document("2026-12-20T00:00:02.999123Z", row.fields)
+                elif failure == "changed-field":
+                    db.rows[db.marker] = Document(row.version, row.fields | {
+                        "updatedAt": Timestamp("2026-12-20T00:00:01.124Z"),
+                    })
+                elif failure == "wrong-incarnation":
+                    db.rows[db.marker] = Document(row.version, row.fields | {
+                        "createdAt": Timestamp("2026-12-20T00:00:00.001Z"),
+                    })
+                elif failure == "missing-receipt":
+                    del db.rows[("regularGalleryOperations", NONCE)]
+                elif failure == "wrong-binding":
+                    key, = (key for key in db.rows if key[0] == "regularGalleryStableSlots")
+                    row = db.rows[key]
+                    db.rows[key] = Document(row.version, row.fields | {"sourceVersion": HIDDEN})
+                elif failure == "missing-png":
+                    key, = (key for key in db.rows if key[0] == "regularGalleryCanonicalPng")
+                    del db.rows[key]
+                else:
+                    key, = (key for key in db.rows if key[0] == "regularGalleryDelivery")
+                    row = db.rows[key]
+                    db.rows[key] = Document(row.version, row.fields | {"revision": 0})
+                before = dict(db.rows)
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(invoke(db, sender, "reconcile"),
+                                     ("409 Conflict", {"status": "not_ready"}))
+                self.assertEqual(output.getvalue(), "pointify-regular-reconcile phase=" + expected_phase + "\n")
+                self.assertEqual(sender.call_count, 1)
+                self.assertEqual(db.rows, before)
+
     def test_initial_pending_is_atomic_and_same_owner_replay_acknowledges_without_poll(self):
         db = FirestoreFixture()
         sender = Mock(return_value=False)

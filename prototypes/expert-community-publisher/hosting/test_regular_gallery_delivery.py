@@ -1,16 +1,19 @@
 """Synthetic real Regular mount + transactional pending revision replay; no network."""
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from PIL import Image
 
 from creator_portfolio_enrollment import resolve_creator_enrollment
 from firestore_server import Document, Firestore, Timestamp, decode_fields, fields, native_erasure_operation_path
+from gallery_event_app_sender import DISPATCH, INSTALL, REPOSITORY, REPO_ID, _log_gallery_event_phase, make_gallery_event_sender
 from publication_gateway import _publish
 from preview_mount import BASE, PROJECT
 from regular_firestore_contract import VerifiedRegularOwner, prepare_regular_reconcile_delivery
@@ -174,6 +177,97 @@ class DurableRegularDeliveryTest(unittest.TestCase):
                          ("200 OK", {"status": "ready", "delivery": "accepted"}))
         self.assertEqual(invoke(db, sender, "finalize"), ("200 OK", {"status": "ready"}))
         self.assertEqual(sender.call_count, 2)
+
+    def test_actual_sender_pending_then_same_receipt_replay_is_diagnostic_and_create_once(self):
+        db = FirestoreFixture()
+        render = Mock(side_effect=fixture_render)
+        requests = []
+        reject = True
+
+        class Response:
+            def __init__(self, url, status, data=None):
+                self.url, self.status, self.data = url, status, data
+
+            def geturl(self):
+                return self.url
+
+            def read(self, limit):
+                return json.dumps(self.data).encode()[:limit]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        def transport(request, timeout):
+            requests.append(request.full_url)
+            if request.full_url == INSTALL:
+                return Response(INSTALL, 201, {
+                    "permissions": {"actions": "write"},
+                    "repositories": [{"id": REPO_ID, "full_name": REPOSITORY}],
+                    "token": "ghs_fixture_never_log_this_token",
+                })
+            self.assertEqual(request.full_url, DISPATCH)
+            if reject:
+                raise HTTPError(DISPATCH, 503, "fixture private error, not logged", None, None)
+            return Response(DISPATCH, 204)
+
+        output = StringIO()
+        with patch("gallery_event_app_sender.jwt.encode", return_value="fixture-private-assertion"):
+            sender = make_gallery_event_sender(open_request=transport, load_key=lambda: b"fixture-key",
+                                               diagnostic=_log_gallery_event_phase)
+            with redirect_stdout(output):
+                self.assertEqual(invoke(db, sender, "finalize", render=render, finalize_receipt=True),
+                                 ("200 OK", {"status": "ready", "delivery": "pending"}))
+                initial = dict(db.commits[0])
+                reject = False
+                self.assertEqual(invoke(db, sender, "finalize", render=render, finalize_receipt=True),
+                                 ("200 OK", {"status": "ready", "delivery": "accepted"}))
+                self.assertEqual(invoke(db, sender, "finalize", render=render, finalize_receipt=True),
+                                 ("200 OK", {"status": "ready", "delivery": "accepted"}))
+        self.assertEqual(output.getvalue().splitlines(), [
+            "pointify-gallery-app-delivery phase=workflow-dispatch http=503",
+            "pointify-regular-gallery-delivery phase=send-rejected",
+            "pointify-regular-gallery-delivery phase=accepted",
+            "pointify-regular-gallery-delivery phase=already-accepted",
+        ])
+        self.assertEqual(requests, [INSTALL, DISPATCH, INSTALL, DISPATCH])
+        render.assert_called_once()
+        self.assertEqual(2, len(db.commits))
+        self.assertEqual(["regularGalleryDelivery"], [key[0] for key in db.commits[-1]])
+        for key, row in initial.items():
+            if key[0] != "regularGalleryDelivery":
+                self.assertEqual(row, db.rows[key])
+
+    def test_precheck_and_ack_failures_are_distinct_without_new_publication(self):
+        db = FirestoreFixture()
+        render = Mock(side_effect=fixture_render)
+        sender = Mock(return_value=False)
+        with redirect_stdout(StringIO()):
+            self.assertEqual(invoke(db, sender, "finalize", render=render, finalize_receipt=True),
+                             ("200 OK", {"status": "ready", "delivery": "pending"}))
+        sender.reset_mock()
+        initial = dict(db.commits[0])
+        output = StringIO()
+        with patch("regular_firestore_contract._observe_regular_delivery", side_effect=RuntimeError("private")):
+            with redirect_stdout(output):
+                self.assertEqual(invoke(db, sender, "finalize", render=render, finalize_receipt=True),
+                                 ("200 OK", {"status": "ready", "delivery": "pending"}))
+        sender.assert_not_called()
+        sender.return_value = True
+        db.reject_writes = True
+        with redirect_stdout(output):
+            self.assertEqual(invoke(db, sender, "finalize", render=render, finalize_receipt=True),
+                             ("200 OK", {"status": "ready", "delivery": "pending"}))
+        sender.assert_called_once()
+        render.assert_called_once()
+        self.assertEqual(len(db.commits), 1)
+        self.assertEqual(initial, db.commits[0])
+        self.assertEqual(output.getvalue().splitlines(), [
+            "pointify-regular-gallery-delivery phase=precheck-unavailable",
+            "pointify-regular-gallery-delivery phase=ack-unavailable",
+        ])
 
     def test_partial_original_never_rerenders_or_replays_delivery(self):
         for collection in ("regularGalleryCanonicalPng", "regularGalleryCanonicalProfile", "regularGalleryStableSlots"):

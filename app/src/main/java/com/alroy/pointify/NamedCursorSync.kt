@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import android.os.Build
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +27,7 @@ import com.alroy.pointify.core.StudioBackups
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.validateProfileName
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -37,6 +39,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal val LocalNamedCursorSync = staticCompositionLocalOf<NamedCursorSync?> { null }
+
+private enum class NamedProfileSyncPhase {
+    LOCAL_STATE, BANK_READ, LEGACY_READ, LEGACY_ENCODE, BANK_CREATE,
+    CONCURRENT_BANK_READ, SELECTION_RESUME
+}
 
 internal class NamedCursorSync(
     private val bound: PrivateCursorRemoteInventory,
@@ -74,7 +81,13 @@ internal class NamedCursorSync(
         installed.matchesSelection(bound.account, profile) && active()
 
     suspend fun load() = serial.withLock {
-        recoverOperation(onFailure = { failed = true }) {
+        var phase = NamedProfileSyncPhase.LOCAL_STATE
+        recoverOperation(onFailure = { error ->
+            // Do not log exception messages: they can contain private document paths.
+            val code = (error as? FirebaseFirestoreException)?.code?.name ?: "NON_FIRESTORE"
+            Log.w("PointifyProfileSync", "load phase=${phase.name} code=$code")
+            failed = true
+        }) {
             val remembered =
                 withContext(Dispatchers.IO) { installed.rememberedScope(bound.account) }
             if (!active()) return@recoverOperation
@@ -85,29 +98,35 @@ internal class NamedCursorSync(
             pending =
                 withContext(Dispatchers.IO) { remembered?.let { outbox.pending(it).size } ?: 0 }
             if (!networkAllowed()) return@recoverOperation
+            phase = NamedProfileSyncPhase.BANK_READ
             val (revision, list) = repository.read()
             if (!active()) return@recoverOperation
             profiles = list
             requiresEnrollment = revision == null && list.isEmpty() && remembered == null
-            if (requiresEnrollment) initializeNewBank()
+            if (requiresEnrollment) initializeNewBank { phase = it }
+            phase = NamedProfileSyncPhase.SELECTION_RESUME
             resumeKnownProfile(checkNotNull(profiles))
             failed = false
         }
     }
 
     /** Create the private account bank once; never turn an existing bank into a migration target. */
-    private suspend fun initializeNewBank() {
+    private suspend fun initializeNewBank(reportPhase: (NamedProfileSyncPhase) -> Unit) {
+        reportPhase(NamedProfileSyncPhase.LOCAL_STATE)
         check(requiresEnrollment && networkAllowed() && active())
         val id = withContext(Dispatchers.IO) { installed.defaultProfile(bound.account).profileId }
         val name = recoverOperation(onFailure = { "Device" }) {
             validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
         }
+        reportPhase(NamedProfileSyncPhase.LEGACY_READ)
         val legacy = gateway.review(bound.session)?.bytes
+        reportPhase(NamedProfileSyncPhase.LEGACY_ENCODE)
         val initial = withContext(Dispatchers.IO) { legacy?.let(::encodeNamedLegacyMigration) }
         try {
             // The transaction and rules enforce a create-only revision and current account.
-            createFrom(null, emptyList(), id, name, initial)
+            createFrom(null, emptyList(), id, name, initial, reportPhase)
         } catch (_: NamedCursorRevisionConflict) {
+            reportPhase(NamedProfileSyncPhase.CONCURRENT_BANK_READ)
             val (revision, concurrent) = repository.read()
             check(revision != null)
             profiles = concurrent
@@ -150,13 +169,16 @@ internal class NamedCursorSync(
         list: List<NamedCursorProfile>,
         id: UUID,
         name: String,
-        initial: ByteArray? = null
+        initial: ByteArray? = null,
+        reportPhase: (NamedProfileSyncPhase) -> Unit = {}
     ) {
         val archive = initial ?: withContext(Dispatchers.IO) {
             encodeNamedArchive(StudioBackups.capture(StudioState())) { error("No images") }
         }
         val next = list + NamedCursorProfile(id, name, archive)
+        reportPhase(NamedProfileSyncPhase.BANK_CREATE)
         repository.write(revision, next, ::active)
+        reportPhase(NamedProfileSyncPhase.SELECTION_RESUME)
         persistSelection(id, next)
     }
 

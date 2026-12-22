@@ -253,7 +253,9 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
                     onOpenGallery = state::openGallery,
                     onExit = onExit,
                     useStudioBack = true,
-                    preview = { design, modifier -> MixedCommunityCatalogPreview(owner, design, modifier) },
+                    preview = { design, modifier ->
+                        MixedCommunityCatalogPreview(owner, design, modifier)
+                    },
                     modifier = Modifier.weight(1f),
                     openFailed = state.failed,
                     showAccountEntry = false,

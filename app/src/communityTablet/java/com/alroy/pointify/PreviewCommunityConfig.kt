@@ -45,7 +45,8 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
     }.orEmpty()
     val publicationOrigin = json.optString("expertPublicationOrigin")
     val ownerCatalogReady = json.opt("enableOwnerExpertCatalog") == true &&
-        json.opt("enableOwnerNativeExpertCatalog") == true && json.opt("enableExpertMedia") == true &&
+        json.opt("enableOwnerNativeExpertCatalog") == true &&
+        json.opt("enableExpertMedia") == true &&
         publicationOrigin == "https://pointify-expert-preview-backup.onrender.com"
     PreviewCommunityConfig(
         config,

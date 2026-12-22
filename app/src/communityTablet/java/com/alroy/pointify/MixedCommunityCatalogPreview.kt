@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 internal fun MixedCommunityCatalogPreview(
     host: FirebaseCommunityHostSession,
     design: GalleryDesign,
-    modifier: Modifier,
+    modifier: Modifier
 ) {
     if (design.nativeExpertDigest == null) {
         CommunityCatalogPreview(design, modifier)
@@ -33,11 +33,12 @@ internal fun MixedCommunityCatalogPreview(
         try {
             val bytes = host.nativeOwnerCatalogMedia(design)
             val mime = requireNotNull(design.expertMime)
-            value = Result.success(withContext(Dispatchers.Default) {
+            val drawable = withContext(Dispatchers.Default) {
                 requireNotNull(decodeExpertCommunityMedia(bytes, mime)).also {
                     if (mime == "image/gif") require(it is AnimatedImageDrawable)
                 }
-            })
+            }
+            value = Result.success(drawable)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {

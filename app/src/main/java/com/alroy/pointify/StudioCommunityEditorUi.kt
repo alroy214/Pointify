@@ -18,13 +18,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 
-internal val LocalEditorCommunityLabel = compositionLocalOf<Int?> { null }
+internal data class EditorCommunityIconContext(
+    val label: Int? = null,
+    val publish: (() -> Unit)? = null,
+    val exactAction: StudioEditorCommunityState? = null
+)
+
+internal val LocalEditorCommunityIconContext = compositionLocalOf { EditorCommunityIconContext() }
 
 @Composable
 internal fun libraryCommunityStatus(profile: SavedPointer?): Int? =
@@ -36,18 +44,17 @@ internal fun StudioEditorHistory(
     hasExpertReceipt: Boolean,
     editor: StudioEditorState,
     idle: Boolean,
-    knownCommunityStatus: Int?,
-    hasNewShareAction: Boolean
+    community: EditorCommunityIconContext
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val ownedStatus = LocalStudioCommunityStatus.current
         val eligible = profile?.canPublishFromStudio == true ||
-            hasExpertReceipt || knownCommunityStatus != null
+            hasExpertReceipt || community.label != null
         if (profile != null && eligible && ownedStatus != null) {
-            CompositionLocalProvider(LocalEditorCommunityLabel provides knownCommunityStatus) {
+            CompositionLocalProvider(LocalEditorCommunityIconContext provides community) {
                 ownedStatus(profile, hasExpertReceipt)
             }
-        } else if (hasNewShareAction) {
+        } else if (community.publish != null) {
             CommunityPublicationIcon(R.string.studio_community_status)
         }
         EditorHistoryActions(
@@ -76,30 +83,43 @@ private fun communityIconState(label: Int): CommunityIconState = when (label) {
 }
 
 @Composable
-internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null) {
+internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null) =
+    CommunityPublicationIcon(label, null, onCheck)
+
+@Composable
+internal fun CommunityPublicationIcon(
+    label: Int,
+    actionLabel: Int?,
+    onAction: (() -> Unit)?
+) {
     val state = communityIconState(label)
-    val accessibleLabel = when (state) {
+    val status = when (state) {
         CommunityIconState.Checking -> R.string.studio_community_status_checking
         CommunityIconState.NotOnServer -> R.string.studio_community_not_on_server
         CommunityIconState.OnServer -> R.string.studio_community_on_server
         CommunityIconState.Uploading -> R.string.studio_community_status_uploading
-        CommunityIconState.Unverified -> if (onCheck != null) {
-            R.string.studio_community_check_status
-        } else {
-            R.string.studio_community_status
-        }
+        CommunityIconState.Unverified -> R.string.studio_community_status
     }
-    if (onCheck != null) {
+    val ready = state != CommunityIconState.Checking && state != CommunityIconState.Uploading
+    if (onAction != null) {
+        val spokenLabel = if (ready) {
+            actionLabel ?: R.string.studio_community_check_status
+        } else {
+            status
+        }
+        val stateLabel = stringResource(status)
         IconButton(
-            onClick = onCheck,
-            enabled = state != CommunityIconState.Checking && state != CommunityIconState.Uploading,
-            modifier = Modifier.testTag("studio-community-status")
-        ) { CommunityPublicationGlyph(state, accessibleLabel) }
+            onClick = onAction,
+            enabled = ready,
+            modifier = Modifier.testTag("studio-community-status").semantics {
+                if (spokenLabel != status) stateDescription = stateLabel
+            }
+        ) { CommunityPublicationGlyph(state, spokenLabel) }
     } else {
         Box(
             Modifier.size(40.dp).testTag("studio-community-status"),
             contentAlignment = Alignment.Center
-        ) { CommunityPublicationGlyph(state, accessibleLabel) }
+        ) { CommunityPublicationGlyph(state, status) }
     }
 }
 
@@ -118,7 +138,7 @@ private fun CommunityPublicationGlyph(state: CommunityIconState, label: Int) {
             CommunityIconState.Checking -> CircularProgressIndicator(
                 Modifier.align(Alignment.BottomEnd).size(12.dp)
                     .testTag("studio-community-checking"),
-                color = colors.tertiary,
+                color = colors.onSurfaceVariant.copy(alpha = .55f),
                 strokeWidth = 1.dp
             )
             CommunityIconState.OnServer -> Box(

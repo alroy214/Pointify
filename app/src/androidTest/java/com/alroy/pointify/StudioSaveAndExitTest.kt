@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
@@ -97,7 +98,18 @@ class StudioSaveAndExitTest {
         compose.waitUntil(10_000) {
             compose.onAllNodes(choice).fetchSemanticsNodes().size == 1
         }
-        compose.onNode(choice).performScrollTo().assertIsDisplayed().performClick()
+        val target = compose.onNode(choice).performScrollTo()
+        val viewport = compose.onNodeWithTag("studio-detail-scroll")
+        val bounds = viewport.fetchSemanticsNode()
+        val tile = target.fetchSemanticsNode()
+        val offset = (tile.positionInRoot.y + tile.size.height / 2f) -
+            (bounds.positionInRoot.y + bounds.size.height / 2f)
+        viewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, offset) }
+        compose.waitForIdle()
+        target.assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("save-design").fetchSemanticsNodes().size == 1
+        }
     }
 
     @Test fun saveAndLeaveNamesNewDesignAndUpdatesTheSameProfile() {

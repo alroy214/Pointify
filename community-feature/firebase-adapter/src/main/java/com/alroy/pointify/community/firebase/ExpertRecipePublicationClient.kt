@@ -226,30 +226,17 @@ class ExpertRecipePublicationClient(
         return receipt(data.getString("id"))
     }
 
-    suspend fun recent(): List<ExpertGuestRecipe> {
-        val rows = JSONObject(
-            read("catalog", null, null, "application/json").decodeToString()
-        ).getJSONArray("items")
-        require(rows.length() <= 20)
-        return List(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            require(
-                row.keys().asSequence().toSet() ==
-                    setOf("id", "mime", "sha256", "hotspotX", "hotspotY")
-            )
-            val mime = row.getString("mime")
-            require(mime in setOf("image/png", "image/gif"))
-            val x = row.getDouble("hotspotX")
-            val y = row.getDouble("hotspotY")
-            require(x >= 0 && x < 1 && y >= 0 && y < 1)
-            ExpertGuestRecipe(
-                receipt(row.getString("id")),
-                mime,
-                receipt(row.getString("sha256")),
-                x,
-                y
-            )
-        }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
+    suspend fun recent(): List<ExpertGuestRecipe> =
+        decodeExpertRecipeRows(JSONObject(read("catalog", null, null, "application/json").decodeToString()), 20)
+
+    /** Explicit Preview owner read only. No UID or publication command is sent. */
+    internal suspend fun myCatalog(owner: String, cursor: String?): OwnerRecipeCatalogPage {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        val body = JSONObject().put("limit", OWNER_RECIPE_PAGE_SIZE).apply {
+            cursor?.let { put("cursor", receipt(it)) }
+        }
+        val (_, response) = authenticated("my-catalog", body, ownerRequired = owner)
+        return decodeOwnerRecipeCatalogPage(response, cursor)
     }
 
     fun publicMediaLink(record: ExpertGuestRecipe): String =
@@ -478,4 +465,37 @@ class ExpertRecipePublicationClient(
     private fun receipt(value: String): String = value.also { require(expertReceipt.matches(it)) }
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 255) }
+}
+
+internal const val OWNER_RECIPE_PAGE_SIZE = 10
+
+internal data class OwnerRecipeCatalogPage(val items: List<ExpertGuestRecipe>, val next: String?)
+
+internal fun decodeOwnerRecipeCatalogPage(data: JSONObject, previous: String?): OwnerRecipeCatalogPage {
+    require(data.keys().asSequence().toSet() == setOf("items", "nextCursor"))
+    val next = if (data.isNull("nextCursor")) null else
+        (data.get("nextCursor") as? String)?.also { require(expertReceipt.matches(it)) }
+            ?: error("Malformed Expert owner cursor")
+    require(next == null || previous == null || next > previous)
+    return OwnerRecipeCatalogPage(decodeExpertRecipeRows(data, OWNER_RECIPE_PAGE_SIZE), next)
+}
+
+private fun decodeExpertRecipeRows(data: JSONObject, limit: Int): List<ExpertGuestRecipe> {
+    val rows = data.getJSONArray("items")
+    require(rows.length() <= limit)
+    return List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        require(row.keys().asSequence().toSet() ==
+            setOf("id", "mime", "sha256", "hotspotX", "hotspotY"))
+        val mime = row.get("mime")
+        require(mime == "image/png" || mime == "image/gif")
+        val x = (row.get("hotspotX") as Number).toDouble()
+        val y = (row.get("hotspotY") as Number).toDouble()
+        require(x >= 0 && x < 1 && y >= 0 && y < 1)
+        val id = row.get("id")
+        val digest = row.get("sha256")
+        require(id is String && expertReceipt.matches(id))
+        require(digest is String && expertReceipt.matches(digest))
+        ExpertGuestRecipe(id, mime as String, digest, x, y)
+    }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
 }

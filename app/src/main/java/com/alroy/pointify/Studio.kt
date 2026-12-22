@@ -46,6 +46,7 @@ import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
+import com.alroy.pointify.designer.LocalAdoptSavedExpertDesign
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
@@ -479,6 +480,11 @@ private class StudioContent(
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val share = expertEditorShare(expertPublication, draft) ?: publishDraft
         CompositionLocalProvider(
+            LocalAdoptSavedExpertDesign provides { profile ->
+                editorActions.adoptSavedExpert(profile).also { adopted ->
+                    if (adopted) expertPublication = null
+                }
+            },
             LocalRememberExpertEditorPublication provides { expertPublication = it },
             LocalMicroPointerProfiles provides state.saved
         ) {
@@ -1140,6 +1146,15 @@ private class StudioEditorActions(
         navigation.openDetail(Screen.Editor, DetailAnchor.Top)
         val id = profile.id.takeIf { candidate -> profiles().any { it.id == candidate } }
         editor.select(profile.design.validated(), id, id != null && profile.canPublishFromStudio)
+    }
+
+    fun adoptSavedExpert(profile: SavedPointer): Boolean {
+        if (!enabled() || profile.design.imageId == null) return false
+        val current = profiles().firstOrNull {
+            it.id == profile.id && it.design.imageId == profile.design.imageId
+        } ?: return false
+        select(current)
+        return true
     }
 
     fun importImage(id: String) {

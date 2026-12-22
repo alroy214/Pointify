@@ -82,7 +82,10 @@ internal fun StudioCommunityAccountPage(
             retryProfile = state::openGallery,
             expandableDesigns = true,
             accountBackup = accountBackup,
-            onDiscoverMyShapes = openMyShapes.takeIf { owner.expertSubmissionOwner() != null }
+            onDiscoverMyShapes = openMyShapes.takeIf {
+                state.controllers?.gallery?.canBrowseOwnDesigns == true &&
+                    owner.expertSubmissionOwner() != null
+            }
         )
     }
 }
@@ -123,7 +126,10 @@ internal fun StudioCommunityHomeProfile(
                 privacy = owner.accountVisibility.collectAsState().value,
                 embedded = true,
                 retryProfile = host::openGallery,
-                onDiscoverMyShapes = openMyShapes.takeIf { owner.expertSubmissionOwner() != null }
+                onDiscoverMyShapes = openMyShapes.takeIf {
+                    host.controllers?.gallery?.canBrowseOwnDesigns == true &&
+                        owner.expertSubmissionOwner() != null
+                }
             )
         }
     } else {

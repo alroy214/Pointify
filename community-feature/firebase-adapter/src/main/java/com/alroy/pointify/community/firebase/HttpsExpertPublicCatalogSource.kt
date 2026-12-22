@@ -93,14 +93,19 @@ class HttpsExpertPublicCatalogSource(endpoint: String) : ExpertPublicCatalogSour
             require(data.keys().asSequence().toSet() == setOf("items", "nextCursor"))
             val rows = data.getJSONArray("items")
             require(rows.length() <= LIMIT)
-            val items = List(rows.length()) { parseItem(rows.getJSONObject(it), query.category) }
+            val items = List(rows.length()) { parseItem(rows.getJSONObject(it), query.category, query.creatorId) }
+            require(query.creatorId == null || items.all { it.creatorId == query.creatorId })
             require(items.map { it.id }.distinct().size == items.size)
             val next = if (data.isNull("nextCursor")) null else checkedCursor(data.getString("nextCursor"))
             require(next == null || next != previous)
             return ExpertPublicCatalogPage(items, next)
         }
 
-        private fun parseItem(data: JSONObject, expectedCategory: CommunityCategory?): GalleryDesign {
+        private fun parseItem(
+            data: JSONObject,
+            expectedCategory: CommunityCategory?,
+            expectedOwner: String?,
+        ): GalleryDesign {
             require(data.keys().asSequence().toSet() == setOf(
                 "id", "ownerUid", "slot", "title", "description", "category", "version",
                 "pointer", "hasImage", "status", "rating", "mime",
@@ -127,8 +132,10 @@ class HttpsExpertPublicCatalogSource(endpoint: String) : ExpertPublicCatalogSour
                 number("size"), number("stroke"), number("opacity"), number("x"), number("y"),
             )
             val mime = data.getString("mime")
-            val title = if (mime == "image/gif") "Expert GIF" else "Expert PNG"
-            return GalleryDesign(id, creator, "", title, "", category, rating, typed, expertMime = mime)
+            val title = if (expectedOwner != null) data.getString("title")
+                else if (mime == "image/gif") "Expert GIF" else "Expert PNG"
+            val description = if (expectedOwner != null) data.getString("description") else ""
+            return GalleryDesign(id, creator, "", title, description, category, rating, typed, expertMime = mime)
         }
     }
 }

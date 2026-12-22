@@ -214,7 +214,15 @@ private fun CommunityDesignCard(
         preview = { preview(design, Modifier.fillMaxSize()) },
         modifier = modifier,
         enabled = enabled,
-        details = if (actions == null) {
+        details = if (design.expertMime != null) {
+            {
+                Text(
+                    stringResource(R.string.community_catalog_expert),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        } else if (actions == null) {
             {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(design.category.labelResource()), modifier = Modifier.weight(1f),

@@ -51,7 +51,8 @@ data class StudioState(
     val activeProfileId: String? = null,
     val adaptiveScalingEnabled: Boolean = true,
     val displayScaleOverrides: Map<String, Float> = emptyMap(),
-    val disabledPointerRequest: PointerRequest? = null
+    val disabledPointerRequest: PointerRequest? = null,
+    val accountDesignCopies: Map<String, String> = emptyMap()
 )
 
 internal fun StudioState.saveProfile(
@@ -283,6 +284,9 @@ class StudioStore(context: Context) {
         .put("customColors", JSONArray(s.customColors))
         .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
+        .put("accountDesignCopies", JSONObject(s.accountDesignCopies.filterValues { id ->
+            s.saved.any { it.id == id }
+        }))
         .put(
             "lastPointerRequest",
             s.lastPointerRequest?.let {
@@ -353,7 +357,14 @@ class StudioStore(context: Context) {
             lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest")),
             adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true),
             displayScaleOverrides = decodeDisplayScales(o.optJSONObject("displayScaleOverrides")),
-            disabledPointerRequest = decodeRequest(o.optJSONObject("disabledPointerRequest"))
+            disabledPointerRequest = decodeRequest(o.optJSONObject("disabledPointerRequest")),
+            accountDesignCopies = o.optJSONObject("accountDesignCopies")?.let { copies ->
+                copies.keys().asSequence().filter { key ->
+                    key.length == 64 && (0 until saved.length()).any { i ->
+                        saved.getJSONObject(i).getString("id") == copies.optString(key)
+                    }
+                }.associateWith(copies::getString)
+            }.orEmpty()
         )
     }.getOrDefault(StudioState())
 

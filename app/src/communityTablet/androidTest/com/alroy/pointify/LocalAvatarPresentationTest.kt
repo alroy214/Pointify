@@ -58,14 +58,16 @@ class LocalAvatarPresentationTest {
     }
 
     @Test
-    fun choosingExpertStoresOnlyPrivatePngAndLeavesPublicProfileUntouched() {
+    fun avatarChooserOmitsImagesAndRejectsRasterResultsWhileKeepingVectors() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val storage = LocalExpertAvatarStore(context, UUID.randomUUID().toString())
-        val other = LocalExpertAvatarStore(context, UUID.randomUUID().toString())
         val remoteWrites = AtomicInteger()
+        val resolves = AtomicInteger()
         val profile = ProfileDraft("cosmic_fox_1234", "cosmic_fox_1234")
         val media = png()
-        val candidate = LocalPublicationSource("expert:fixture", "Test expert", media)
+        val expert = LocalPublicationSource("expert:fixture", "Test expert", media)
+        val stale = LocalPublicationSource("stale-vector", "Stale vector")
+        val vector = LocalPublicationSource("vector", "Vector")
         val repository = object : CommunityProfileRepository {
             override suspend fun loadMyProfile() = profile
             override suspend fun saveMyProfile(profile: ProfileDraft): ProfileDraft {
@@ -74,9 +76,11 @@ class LocalAvatarPresentationTest {
             }
         }
         val studio = object : CommunityStudioBridge {
-            override suspend fun listSources() = listOf(candidate)
-            override suspend fun resolveReviewedSource(sourceId: String) =
-                CommunityDesignPayload(dot, null, media)
+            override suspend fun listSources() = listOf(expert, stale, vector)
+            override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload {
+                resolves.incrementAndGet()
+                return CommunityDesignPayload(dot, null, media.takeIf { sourceId != vector.id })
+            }
 
             override suspend fun openValidatedPreview(design: DownloadedDesign) = Unit
         }
@@ -92,23 +96,27 @@ class LocalAvatarPresentationTest {
                 controller.choosePointer()
             }
             compose.waitUntil(5_000) {
-                controller.state.value.sources != null &&
-                    !controller.state.value.busy
+                controller.state.value.sources != null && !controller.state.value.busy
             }
-            compose.runOnIdle { controller.pickPointer(candidate.id) }
+            assertEquals(listOf(stale, vector), controller.state.value.sources)
+            compose.runOnIdle { controller.pickPointer(expert.id) }
+            assertEquals(0, resolves.get())
+            compose.runOnIdle { controller.pickPointer(stale.id) }
             compose.waitUntil(5_000) {
-                controller.state.value.localAvatar != null && !controller.state.value.busy
+                controller.state.value.failed && !controller.state.value.busy
+            }
+            assertEquals(profile, controller.state.value.draft)
+            assertNull(controller.state.value.localAvatar)
+            assertEquals(0, remoteWrites.get())
+            compose.runOnIdle { controller.pickPointer(vector.id) }
+            compose.waitUntil(5_000) {
+                controller.state.value.draft.avatar.pointer == dot && !controller.state.value.busy
             }
             compose.runOnIdle { controller.save() }
-            compose.waitUntil(5_000) {
-                controller.state.value.savedLocalAvatar != null && !controller.state.value.busy
-            }
-            assertEquals(0, remoteWrites.get())
-            assertEquals(profile, controller.state.value.saved)
-            runBlocking {
-                assertNotNull(storage.read())
-                assertNull(other.read())
-            }
+            compose.waitUntil(5_000) { !controller.state.value.editing && !controller.state.value.busy }
+            assertEquals(dot, controller.state.value.saved?.avatar?.pointer)
+            assertEquals(1, remoteWrites.get())
+            assertNull(runBlocking { storage.read() })
         } finally {
             compose.runOnIdle { controller.close() }
             runBlocking { storage.write(null) }

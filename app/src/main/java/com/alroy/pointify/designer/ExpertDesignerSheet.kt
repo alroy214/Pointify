@@ -35,8 +35,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.LocalStillImageCursorControls
 import com.alroy.pointify.R
-import com.alroy.pointify.StillImageAnimation
 import com.alroy.pointify.StillImageCursorControls
+import com.alroy.pointify.StudioCursorMotionPreviews
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.CancellationException
@@ -50,7 +51,7 @@ private data class ExpertEditorState(
     val generating: Boolean = false,
     val failed: Boolean = false,
     val unsupported: Boolean = false,
-    val animate: Boolean = false
+    val motionMode: CursorMotionMode = CursorMotionMode.Off
 )
 
 @Composable
@@ -84,7 +85,7 @@ internal fun ExpertDesignerContent(
             description = it
         },
         switchToBasic,
-        toggleMotion = { state = state.copy(animate = it) },
+        changeMotion = { state = state.copy(motionMode = it) },
         generate = {
             if (foreground && accepted && !state.generating) {
                 val previous = state
@@ -106,7 +107,7 @@ internal fun ExpertDesignerContent(
                     draft,
                     images,
                     cursorMotion,
-                    state.animate,
+                    state.motionMode,
                     edit,
                     dismiss,
                     rememberPublication
@@ -126,13 +127,13 @@ private fun acceptExpertDraft(
     draft: ExpertRasterDraft,
     images: LocalImages,
     controls: StillImageCursorControls?,
-    animate: Boolean,
+    motionMode: CursorMotionMode,
     edit: (PointerDesign) -> Unit,
     dismiss: () -> Unit,
     rememberPublication: ((ExpertEditorPublication) -> Unit)?
 ): Boolean = try {
     val design = draft.use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT)
-    design.imageId?.let { controls?.setSelected(it, animate) }
+    if (design.imageId != null) controls?.setMode(design, motionMode)
     edit(design)
     val recipe = draft.recipe
     if (recipe != null) {
@@ -172,7 +173,7 @@ private fun ExpertDesignerSheet(
     description: String,
     changeDescription: (String) -> Unit,
     switchToBasic: (() -> Unit)?,
-    toggleMotion: (Boolean) -> Unit,
+    changeMotion: (CursorMotionMode) -> Unit,
     generate: () -> Unit,
     use: (ExpertRasterDraft) -> Unit,
     dismiss: () -> Unit,
@@ -209,7 +210,7 @@ private fun ExpertDesignerSheet(
                     )
                     vocabulary()
                     state.draft?.let { draft ->
-                        ExpertPreview(draft, state.animate, toggleMotion)
+                        ExpertPreview(draft, state.motionMode, changeMotion)
                         ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
                     }
                     DesignerSuggestions(description, changeDescription, enabled = interactive)
@@ -239,17 +240,23 @@ private fun ExpertFailureText(state: ExpertEditorState) {
 }
 
 @Composable
-private fun ExpertPreview(draft: ExpertRasterDraft, animate: Boolean, toggle: (Boolean) -> Unit) {
+private fun ExpertPreview(
+    draft: ExpertRasterDraft,
+    motionMode: CursorMotionMode,
+    changeMotion: (CursorMotionMode) -> Unit
+) {
     val bitmap = remember(draft) {
         val bytes = draft.previewBytes()
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
     if (bitmap != null) {
-        StillImageAnimation(
-            draft,
-            checked = animate,
-            onCheckedChange = toggle,
-            appliesToCursor = LocalStillImageCursorControls.current != null
+        StudioCursorMotionPreviews(
+            designKey = draft,
+            selected = motionMode,
+            onSelected = changeMotion,
+            appliesToCursor = LocalStillImageCursorControls.current != null,
+            hotspotX = CENTER_HOTSPOT,
+            hotspotY = CENTER_HOTSPOT
         ) { motion ->
             Image(
                 bitmap,

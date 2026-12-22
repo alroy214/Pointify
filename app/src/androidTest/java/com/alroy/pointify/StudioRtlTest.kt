@@ -1,6 +1,8 @@
 package com.alroy.pointify
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
@@ -10,9 +12,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,6 +27,10 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +40,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -155,6 +166,52 @@ class StudioRtlTest {
                 "Ordinary RTL sliders must increase from right to left",
                 logical.floatValue > 65f
             )
+        }
+    }
+
+    @Test
+    fun homePreviewContainsQuickAdjustmentsAndBothActionsInLogicalOrder() {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val design = PointerDesign()
+        var apply = ""
+        var customize = ""
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                MaterialTheme {
+                    apply = stringResource(R.string.ui_apply_pointer)
+                    customize = stringResource(R.string.ui_customize)
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        HomePointerStage(
+                            images = LocalImages(LocalContext.current),
+                            wide = false,
+                            homeDraft = design,
+                            draft = design,
+                            problem = null,
+                            busy = false,
+                            canApply = true,
+                            apply = {},
+                            edit = {},
+                            openDetail = { _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val card = hasAnyAncestor(hasTestTag("home-preview-card"))
+        val actions = hasAnyAncestor(hasTestTag("home-preview-actions"))
+        val summary = compose.onNode(hasTestTag("home-preview-label") and card)
+        val adjustments = compose.onNode(hasTestTag("home-preview-quick-adjustments") and card)
+        val buttons = compose.onNode(hasTestTag("home-preview-actions") and card)
+        val applyButton = compose.onNode(hasText(apply) and card and actions)
+        val customizeButton = compose.onNode(hasText(customize) and card and actions)
+        LayoutDirection.entries.forEach { layout ->
+            compose.runOnIdle { direction.value = layout }
+            assertTrue(summary.getUnclippedBoundsInRoot().bottom <= adjustments.getUnclippedBoundsInRoot().top)
+            assertTrue(adjustments.getUnclippedBoundsInRoot().bottom <= buttons.getUnclippedBoundsInRoot().top)
+            val applyX = applyButton.getUnclippedBoundsInRoot().center.x
+            val customizeX = customizeButton.getUnclippedBoundsInRoot().center.x
+            assertTrue(if (layout == LayoutDirection.Ltr) applyX < customizeX else applyX > customizeX)
         }
     }
 }

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.WindowCompat
@@ -27,6 +29,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.LocalStillImageCursorControls
 import com.alroy.pointify.R
 import com.alroy.pointify.StillImageCursorControls
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
@@ -78,7 +81,8 @@ class ExpertRasterTest {
                 true
             }.getOrDefault(false)
         }
-        compose.onNodeWithTag("still-image-animation").performScrollTo().performClick()
+        compose.onNodeWithTag("studio-cursor-motion-slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { check(it(1f)) }
         compose.runOnIdle {
             assertNull(selected)
             assertEquals(0, attempts.get())
@@ -88,7 +92,7 @@ class ExpertRasterTest {
             val design = requireNotNull(selected)
             val id = requireNotNull(design.imageId)
             try {
-                assertTrue(animation.selected(design))
+                assertEquals(CursorMotionMode.WhileMoving, animation.mode(design))
                 assertEquals(0, attempts.get())
                 assertNotNull(images.get(id)?.also { it.recycle() })
             } finally {

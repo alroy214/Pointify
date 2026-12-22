@@ -232,32 +232,17 @@ internal class NamedCursorSync(
         persistSelection(id, next)
     }
 
-    fun copyScope(profile: UUID): String = accountDesignScope(bound.account, profile.toString())
+    val copyScope: (UUID) -> String = { accountDesignScope(bound.account, it.toString()) }
 
-    suspend fun backUpDeviceCopy(profileId: UUID, copy: AccountCopyBackup): Boolean = serial.withLock {
-        val captured = choice.get() ?: return@withLock false
-        fun authorized() = networkAllowed() && choice.get() === captured && allows(profileId)
-        if (!authorized() || captured.scope.profileId != profileId) return@withLock false
-        val id = copy.source.id
-        val (revision, list) = repository.read()
-        val profile = list.singleOrNull { it.id == profileId } ?: return@withLock false
-        if (revision == null) return@withLock false
-        val payloads = withContext(Dispatchers.IO) {
-            if (outbox.pending(captured.scope).any { it.cursorId == id }) return@withContext null
-            val expected = digestNamedPayload(packNamedCursor(copy.source, copy.sourceImages::getValue))
-            val local = digestNamedPayload(packNamedCursor(copy.current, images::exportBytes))
-            Triple(expected, local, namedCursorFingerprint(profile, id))
-        } ?: return@withLock false
-        if (payloads.third != payloads.first || !authorized()) return@withLock false
-        if (payloads.second != payloads.first) {
-            val updated = withContext(Dispatchers.IO) { updateNamedCursor(profile, copy.current, images::exportBytes) }
-            repository.write(revision, list.map { if (it.id == profileId) updated else it }, ::authorized)
-        }
-        val (confirmedRevision, confirmed) = repository.read()
-        return@withLock withContext(Dispatchers.IO) {
-            authorized() && confirmedRevision != null &&
-                outbox.pending(captured.scope).none { it.cursorId == id } &&
-                namedCursorFingerprint(confirmed.singleOrNull { it.id == profileId }, id) == payloads.second
+    val backUpDeviceCopy: suspend (UUID, AccountCopyBackup) -> Boolean = { profileId, snapshot ->
+        serial.withLock {
+            val captured = choice.get()
+            fun authorized() = networkAllowed() && choice.get() === captured && allows(profileId)
+            if (captured == null || captured.scope.profileId != profileId || !authorized()) {
+                false
+            } else {
+                DeviceCopyBackup(repository, outbox, images, captured.scope, ::authorized).save(snapshot)
+            }
         }
     }
 
@@ -375,6 +360,63 @@ private class NamedCursorDrain(
                     repository.write(revision, it, authorized)
                 }
             }
+        }
+    }
+}
+
+private class DeviceCopyBackup(
+    private val repository: NamedCursorRepository,
+    private val outbox: NamedCursorOutbox,
+    private val images: LocalImages,
+    private val scope: PrivateCursorScope,
+    private val authorized: () -> Boolean
+) {
+    private data class Witness(val local: String, val remote: String?)
+
+    suspend fun save(copy: AccountCopyBackup): Boolean {
+        val (revision, list) = repository.read()
+        val profile = list.singleOrNull { it.id == scope.profileId }
+        val witness = if (revision != null && profile != null) witness(profile, copy) else null
+        return if (revision != null && profile != null && witness != null && authorized()) {
+            saveAndReadBack(revision, list, profile, copy, witness)
+        } else {
+            false
+        }
+    }
+
+    private suspend fun witness(profile: NamedCursorProfile, copy: AccountCopyBackup): Witness? =
+        withContext(Dispatchers.IO) {
+            val id = copy.source.id
+            val source = digestNamedPayload(packNamedCursor(copy.source, copy.sourceImages::getValue))
+            val local = digestNamedPayload(packNamedCursor(copy.current, images::exportBytes))
+            val remote = namedCursorFingerprint(profile, id)
+            Witness(local, remote).takeIf {
+                outbox.pending(scope).none { pending -> pending.cursorId == id } &&
+                    (remote == source || remote == local)
+            }
+        }
+
+    private suspend fun saveAndReadBack(
+        revision: CloudBackupRevision,
+        list: List<NamedCursorProfile>,
+        profile: NamedCursorProfile,
+        copy: AccountCopyBackup,
+        witness: Witness
+    ): Boolean {
+        if (witness.remote != witness.local) {
+            val updated = withContext(Dispatchers.IO) {
+                updateNamedCursor(profile, copy.current, images::exportBytes)
+            }
+            val next = list.map { if (it.id == scope.profileId) updated else it }
+            repository.write(revision, next, authorized)
+        }
+        val (confirmedRevision, confirmed) = repository.read()
+        return withContext(Dispatchers.IO) {
+            val id = copy.source.id
+            val actual = confirmed.singleOrNull { it.id == scope.profileId }
+            authorized() && confirmedRevision != null &&
+                outbox.pending(scope).none { it.cursorId == id } &&
+                namedCursorFingerprint(actual, id) == witness.local
         }
     }
 }

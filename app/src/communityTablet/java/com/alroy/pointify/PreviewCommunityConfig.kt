@@ -75,7 +75,9 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
             previewRegularPublicationOrigin(json) != null,
         ownerExpertCatalogEnabled = ownerCatalogReady,
         ownerExpertReadOrigin = publicationOrigin.takeIf { ownerCatalogReady },
-        publicExpertAvatarEnabled = ownerCatalogReady && json.opt("enablePublicExpertAvatar") == true
+        publicExpertAvatarEnabled =
+        ownerCatalogReady &&
+            json.opt("enablePublicExpertAvatar") == true
     )
 }.getOrNull()
 

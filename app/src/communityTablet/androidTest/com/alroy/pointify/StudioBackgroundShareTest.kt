@@ -177,6 +177,38 @@ class StudioBackgroundShareTest {
     }
 
     @Test
+    fun openedProcessingCancelCanSettleAfterAcknowledgementWithoutNewCancelAction() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("late-ack", "Test design", PointerDesign())
+        val receipt = CompletableDeferred<Unit>()
+        var hidden = 0
+        tasks.start(
+            this,
+            "fixture",
+            profile,
+            onRemoteCancel = { true },
+            finishRemoteCancel = {
+                hidden++
+                true
+            }
+        ) { beforeWrite ->
+            beforeWrite()
+            receipt.await()
+        }
+        val captured = requireNotNull(tasks.cancelBeforeWrite("fixture", profile))
+        receipt.complete(Unit)
+        yield()
+        assertEquals(StudioSharePhase.Published, tasks.phase("fixture", profile))
+        assertNull(tasks.cancelBeforeWrite("fixture", profile))
+        captured()
+        yield()
+        assertEquals(StudioSharePhase.Hidden, tasks.phase("fixture", profile))
+        assertEquals(1, hidden)
+        captured()
+        assertEquals(1, hidden)
+    }
+
+    @Test
     fun unknownRemoteAckRetainsVerificationWithoutAnotherWrite() = runBlocking {
         val tasks = StudioBackgroundShares()
         val profile = SavedPointer("unknown", "Test design", PointerDesign())
@@ -219,6 +251,7 @@ class StudioBackgroundShareTest {
             assertTrue(reopened.hasUnresolvedCancel())
             assertFalse(reopened.claimRemoval(exact, requireCurrentAttempt = false))
             assertFalse(reopened.recordReceipt(exact))
+            assertTrue(intent.recordReceipt(exact))
             assertTrue(intent.recordReceipt(exact))
             assertFalse(reopened.claimRemoval(prior, requireCurrentAttempt = false))
             assertFalse(other.claimRemoval(exact, requireCurrentAttempt = false))

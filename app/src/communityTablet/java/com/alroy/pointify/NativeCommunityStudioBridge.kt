@@ -66,17 +66,16 @@ internal class NativeCommunityStudioBridge(
     }
 
     override suspend fun listAvatarSources(): List<LocalPublicationSource> =
-        listSources() + withContext(Dispatchers.IO) {
-            store.states.first().saved.mapNotNull { localExpertAvatarSource(it, images) }
+        withContext(Dispatchers.IO) {
+            store.states.first().saved.filter { it.design.imageId == null }.map { profile ->
+                LocalPublicationSource(sourceRevision(profile), validateProfileName(profile.name))
+            }
         }
 
     override suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload {
-        if (!sourceId.startsWith(SAVED_EXPERT_AVATAR_PREFIX)) return resolveReviewedSource(sourceId)
-        return withContext(Dispatchers.IO) {
-            val id = sourceId.removePrefix(SAVED_EXPERT_AVATAR_PREFIX)
-            val profile = requireNotNull(store.states.first().saved.singleOrNull { it.id == id })
-            val source = requireNotNull(localExpertAvatarSource(profile, images))
-            CommunityDesignPayload(profile.design.toCommunityPointer(), null, source.expertReview)
+        require(!sourceId.startsWith(SAVED_EXPERT_AVATAR_PREFIX) && !sourceId.startsWith("expert:"))
+        return resolveReviewedSource(sourceId).also {
+            require(!it.hasCustomImage && it.expertMedia == null)
         }
     }
 

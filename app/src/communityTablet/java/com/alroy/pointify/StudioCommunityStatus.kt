@@ -51,37 +51,6 @@ internal fun rememberExactExpertStudioReceipt(
 }
 
 @Composable
-internal fun rememberPendingStudioCancellation(
-    state: NativeHostState,
-    profile: SavedPointer
-): Boolean {
-    val context = LocalContext.current
-    val owner = state.owner
-    val identity = owner?.let { actor ->
-        actor.expertSubmissionOwner()?.let { uid ->
-            actor.shareOwnerGeneration(uid)?.let { generation -> uid to generation }
-        }
-    }
-    if (profile.design.imageId == null || identity == null) return false
-    val (uid, generation) = identity
-    val pending by key(owner, uid, generation, profile) {
-        produceState(false) {
-            value = try {
-                val revision = expertLocalRevision(state, profile)
-                StudioUploadCancellation(context, uid, profile.id, revision, generation)
-                    .hasUnresolvedCancel() && state.owner === owner &&
-                    owner?.shareOwnerGeneration(uid) == generation
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                false
-            }
-        }
-    }
-    return pending
-}
-
-@Composable
 internal fun StudioCommunityStatus(
     state: NativeHostState,
     profile: SavedPointer,

@@ -178,6 +178,7 @@ private fun MountNativeCommunitySession(
                     nativeSparkApplication = previewApplication?.nativeSparkErasure,
                     regularPublicationOrigin = config.regularPublicationOrigin,
                     enableRegularDurableWake = config.regularDurableWakeEnabled,
+                    enableOwnerExpertCatalog = config.ownerExpertCatalogEnabled,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
@@ -326,6 +327,7 @@ private fun NativeCommunityCardActions(
     state: NativeHostState,
     design: GalleryDesign
 ) {
+    if (design.expertMime != null) return
     val gallery = state.controllers?.gallery ?: return
     val ui by gallery.state.collectAsState()
     if (owner.verifiedViewerOwns(design.creatorId)) CommunityOwnDesignBadge()

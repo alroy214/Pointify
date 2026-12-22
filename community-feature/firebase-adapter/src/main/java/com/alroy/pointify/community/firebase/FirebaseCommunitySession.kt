@@ -21,13 +21,14 @@ import com.alroy.pointify.community.OwnPublicationsController
 import com.google.firebase.FirebaseApp
 
 /** Main-thread owned session holder; close on exit and rebuild on account changes. */
-class FirebaseCommunitySession(
+class FirebaseCommunitySession internal constructor(
     private val app: FirebaseApp,
     private val environment: FirebaseEnvironment,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val sparkAssetIds: List<String> = emptyList(),
     private val regularFinalizer: ExpertRecipePublicationClient? = null,
     private val regularHandoff: RegularPublicationHandoff? = null,
+    private val ownerExpertCatalog: CanonicalExpertPublication? = null,
 ) {
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
@@ -57,9 +58,10 @@ class FirebaseCommunitySession(
         } else {
             presets ?: expertCatalogSource
         }
-        val next = regularFinalizer?.let {
-            FirestoreCommunityRepository(app, environment, source, it, regularHandoff)
-        } ?: FirestoreCommunityRepository(app, environment, source)
+        val next = FirestoreCommunityRepository(
+            app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment),
+            source, regularFinalizer, regularHandoff, ownerExpertCatalog,
+        )
         repository = next
         identity?.takeIf { it.verified }?.let { regularHandoff?.replayOnHostOpen(it.uid) }
         return CommunityViewModel(

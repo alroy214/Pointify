@@ -156,6 +156,6 @@
     <string name="community_motion_editor_empty">אין צורות בתוצאות שנטענו</string>
     <string name="community_motion_editor_empty_note">צורות חדשות יופיעו כאן.</string>
     <string name="community_motion_editor_search">חיפוש בצורות שנטענו</string>
-    <string name="community_discover_my_shapes">הסמנים הרגילים שפרסמתי בגילוי עיצובים</string>
-    <string name="community_my_shapes_clear_filter">הסמנים הרגילים שפרסמתי · ניקוי סינון</string>
+    <string name="community_discover_my_shapes">העיצובים שפרסמתי בגילוי עיצובים</string>
+    <string name="community_my_shapes_clear_filter">העיצובים שפרסמתי · ניקוי סינון</string>
 </resources>

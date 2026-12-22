@@ -8,6 +8,9 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val MINT_RECONCILE_TIMEOUT_MILLIS = 45_000L
+private const val MINT_RECONCILE_ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
+
 /** Opt-in debug instrumentation; uses only the already verified persisted native SDK session. */
 @RunWith(AndroidJUnit4::class)
 class PreviewMintReceiptReconcileDiagnosticTest {
@@ -19,9 +22,9 @@ class PreviewMintReceiptReconcileDiagnosticTest {
         check(instrumentation.context.packageName == "com.alroy.pointify.preview.test")
         val preview = checkNotNull(loadPreviewCommunityConfig(target))
         check(preview.regularDurableWakeEnabled)
-        check(preview.regularPublicationOrigin == "https://pointify-expert-preview-backup.onrender.com")
+        check(preview.regularPublicationOrigin == MINT_RECONCILE_ORIGIN)
         runBlocking {
-            withTimeout(45_000L) {
+            withTimeout(MINT_RECONCILE_TIMEOUT_MILLIS) {
                 MintReceiptReconcileDiagnostic.reconcileExistingMint(target, preview.firebase)
             }
         }

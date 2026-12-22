@@ -17,9 +17,14 @@ require(embeddedSprite == null || downloadedSprite == null)
 val spritePreview = embeddedSprite ?: downloadedSprite
 val spriteLocalLab = providers.gradleProperty("pointifyEmbeddedSpriteLocalLab").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
-val ownerMintReconcileDiagnostic = providers.gradleProperty("pointifyOwnerMintReconcileDiagnostic").orNull == "true"
-require(!ownerMintReconcileDiagnostic || (prPreview && !galaxyStore && previewFirebase != null &&
-    System.getenv("POINTIFY_KEYSTORE_PATH") == null)) {
+val ownerMintReconcileDiagnostic =
+    providers.gradleProperty("pointifyOwnerMintReconcileDiagnostic").orNull == "true"
+require(
+    !ownerMintReconcileDiagnostic || (
+        prPreview && !galaxyStore && previewFirebase != null &&
+            System.getenv("POINTIFY_KEYSTORE_PATH") == null
+    )
+) {
     "Mint receipt diagnostic is only for an unsigned configured Preview debug test."
 }
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
@@ -180,7 +185,8 @@ android {
     sourceSets.getByName("main").kotlin.directories +=
         if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
     if (ownerMintReconcileDiagnostic) {
-        sourceSets.getByName("androidTest").kotlin.directories += "src/ownerMintReconcileDiagnosticTest/kotlin"
+        sourceSets.getByName("androidTest").kotlin.directories +=
+            "src/ownerMintReconcileDiagnosticTest/kotlin"
     }
     if (prPreview) {
         sourceSets.getByName("androidTest").kotlin.directories += "src/communityTablet/androidTest"

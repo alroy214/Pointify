@@ -3,6 +3,9 @@ package com.alroy.pointify
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.alroy.pointify.community.LocalPublicationLink
@@ -71,7 +74,10 @@ private fun startVectorShare(
         scope,
         request.uid,
         request.profile,
-        onRemoteCancel = { intent?.request() == true },
+        onRemoteCancel = {
+            val upload = intent
+            upload != null && upload.request() && confirmed?.let(upload::recordReceipt) != false
+        },
         finishRemoteCancel = {
             val upload = checkNotNull(intent)
             val publication = checkNotNull(confirmed)
@@ -230,13 +236,16 @@ internal class StudioUploadCancellation(
     fun recordReceipt(publication: PublicationOutcome.Published): Boolean = synchronized(lock) {
         val incarnation = publication.incarnation
         val row = read()
-        if (incarnation == null || row == null || row.optString("attempt") != attempt) {
-            return@synchronized false
+        when {
+            incarnation == null || row == null || row.optString("attempt") != attempt -> false
+            !matches(row) -> false
+            row.optString("state") == "confirmed" -> matchesReceipt(row, publication)
+            row.optString("state") != "requested" -> false
+            else -> store(
+                row.put("id", publication.id)
+                    .put("incarnation", incarnation).put("state", "confirmed")
+            )
         }
-        if (!matches(row) || row.optString("state") != "requested") return@synchronized false
-        store(
-            row.put("id", publication.id).put("incarnation", incarnation).put("state", "confirmed")
-        )
     }
 
     /** Mark the dispatch before sending. A crash or lost ACK afterwards allows reads only. */
@@ -310,4 +319,35 @@ internal suspend fun finishPersistedRegularCancellation(
             if (hidden) intent.complete(publication)
         }
     }
+}
+
+@Composable
+internal fun rememberPendingStudioCancellation(
+    state: NativeHostState,
+    profile: SavedPointer
+): Boolean {
+    val context = LocalContext.current
+    val owner = state.owner
+    val identity = owner?.let { actor ->
+        actor.expertSubmissionOwner()?.let { uid ->
+            actor.shareOwnerGeneration(uid)?.let { generation -> uid to generation }
+        }
+    }
+    if (profile.design.imageId == null || identity == null) return false
+    val (uid, generation) = identity
+    val pending by key(owner, uid, generation, profile) {
+        produceState(false) {
+            value = try {
+                val revision = expertLocalRevision(state, profile)
+                StudioUploadCancellation(context, uid, profile.id, revision, generation)
+                    .hasUnresolvedCancel() && state.owner === owner &&
+                    owner?.shareOwnerGeneration(uid) == generation
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+    return pending
 }

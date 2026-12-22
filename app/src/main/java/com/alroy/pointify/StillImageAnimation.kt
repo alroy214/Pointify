@@ -154,6 +154,7 @@ internal fun StudioCursorMotionPreviews(
     appliesToCursor: Boolean,
     hotspotX: Float,
     hotspotY: Float,
+    compactCard: Boolean = false,
     content: @Composable (Modifier) -> Unit
 ) {
     var localMode by remember(designKey) { mutableStateOf(CursorMotionMode.Off) }
@@ -188,33 +189,44 @@ internal fun StudioCursorMotionPreviews(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        stringResource(R.string.still_image_animate_locally),
+                        stringResource(cursorMotionTitle(compactCard)),
                         style = MaterialTheme.typography.labelLarge
                     )
-                    if (mode == CursorMotionMode.WhileMoving) {
+                    if (compactCard) {
                         Text(
-                            stringResource(R.string.cursor_motion_window_hint),
+                            stringResource(cursorMotionModeLabel(mode)),
                             style = MaterialTheme.typography.bodySmall
                         )
-                    }
-                    val help = if (appliesToCursor) {
-                        R.string.still_image_animate_system_hint
                     } else {
-                        R.string.still_image_animate_preview_hint
+                        if (mode == CursorMotionMode.WhileMoving) {
+                            Text(
+                                stringResource(R.string.cursor_motion_window_hint),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        val help = if (appliesToCursor) {
+                            R.string.still_image_animate_system_hint
+                        } else {
+                            R.string.still_image_animate_preview_hint
+                        }
+                        Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
                 }
-                CursorMotionModeSlider(mode, change)
+                CursorMotionModeSlider(mode, change, compactCard)
             }
         }
     }
 }
 
 @Composable
-private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotionMode) -> Unit) {
+private fun CursorMotionModeSlider(
+    mode: CursorMotionMode,
+    change: (CursorMotionMode) -> Unit,
+    compactCard: Boolean
+) {
     val options = CursorMotionMode.entries
     val currentLabel = stringResource(cursorMotionModeLabel(mode))
-    val controlLabel = stringResource(R.string.still_image_animate_locally)
+    val controlLabel = stringResource(cursorMotionTitle(compactCard))
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     Box(
@@ -270,6 +282,9 @@ private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotion
         )
     }
 }
+
+private fun cursorMotionTitle(compactCard: Boolean): Int =
+    if (compactCard) R.string.cursor_motion_control_title else R.string.still_image_animate_locally
 
 private fun cursorMotionModeLabel(mode: CursorMotionMode): Int = when (mode) {
     CursorMotionMode.Off -> R.string.cursor_motion_slider_off

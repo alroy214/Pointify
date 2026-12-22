@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from wsgiref.simple_server import make_server
 
-from preview_mount import BASE, ISSUER, MAX_CONFIRM, PROJECT, project_token, trusted_worker_bearer
+from preview_mount import BASE, ISSUER, MAX_CONFIRM, PROJECT, project_token, request_shape, trusted_worker_bearer
 from render_wsgi import create_render_wsgi
 from api.expert import handler as Vercel
 
@@ -73,6 +73,17 @@ class IngressTest(unittest.TestCase):
         self.assertEqual(self.vercel("/api/expert?pointify_route=slots/1/dispatch"), (200, b"{}"))
         self.assertEqual(self.render(path), (200, b"{}"))
         self.assertEqual(self.calls, [(BASE + "slots/1/dispatch", "POST", "Bearer fake-user", b"")] * 3)
+
+    def test_native_owner_catalog_accepts_bounded_json_only(self):
+        path = BASE + "my-catalog"
+        self.assertEqual(request_shape(path, "POST", ["128"], ["application/json"]), ("owner-catalog", 0, 128))
+        for method, lengths, types, expected in (
+            ("GET", [], [], 405),
+            ("POST", [], [], 400),
+            ("POST", ["129"], ["application/json"], 400),
+            ("POST", ["2"], ["text/plain"], 400),
+        ):
+            self.assertEqual(request_shape(path, method, lengths, types)[1], expected)
 
     def test_limits_methods_and_untrusted_raw_routes_stop_before_services(self):
         path = "/api/expert/v2/slots/1/dispatch"

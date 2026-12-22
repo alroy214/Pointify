@@ -638,8 +638,30 @@ def _confirmation(env):
     return data["reviewedSha256"], title
 
 
+def _owner_catalog_request(env):
+    if env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING"):
+        raise ValueError()
+    length = int(env.get("CONTENT_LENGTH", "0"))
+    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= length <= 128:
+        raise ValueError()
+
+    def unique(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError()
+        return data
+
+    raw = env["wsgi.input"].read(length)
+    if len(raw) != length:
+        raise ValueError()
+    data = json.loads(raw, object_pairs_hook=unique)
+    if type(data) is not dict or not set(data) <= {"limit", "cursor"}:
+        raise ValueError()
+    return {"limit": data.get("limit", 10), "after": data.get("cursor")}
+
+
 def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, creator_enrollment=False,
-                          post_commit_dispatch=None, post_commit_image_projection=None):
+                          post_commit_dispatch=None, post_commit_image_projection=None, owner_recipe_catalog=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     if post_commit_dispatch is not None and not callable(post_commit_dispatch):
         raise ValueError("Expert wake sender unavailable")
@@ -657,6 +679,10 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 mime, body = _guest(db, guest[1])
             elif path == BASE + "catalog" and method == "GET":
                 body = json.dumps(_feed(db)).encode()
+            elif owner_recipe_catalog is True and path == BASE + "my-catalog" and method == "POST":
+                from owner_recipe_catalog import page_owned_recipe_publications
+                actor = _principal(env, verify_firebase)
+                body = json.dumps(page_owned_recipe_publications(db, actor, **_owner_catalog_request(env))).encode()
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()

@@ -660,15 +660,30 @@ def _observe_regular_delivery(db, txn, stable):
     return row
 
 
+def _log_regular_delivery_phase(phase):
+    if phase not in ("admission-unavailable", "precheck-unavailable", "send-rejected",
+                     "ack-unavailable", "accepted", "already-accepted"):
+        return
+    try:
+        print("pointify-regular-gallery-delivery phase=" + phase, flush=True)
+    except Exception:
+        pass
+
+
 def attempt_regular_delivery(db, stable, dispatch):
     """One on-demand attempt. Accepted means workflow acknowledged, not published."""
     if not callable(dispatch) or not _hex(stable) or getattr(db, "prefix", None) != PREFIX:
+        _log_regular_delivery_phase("admission-unavailable")
         return "pending"
+    phase = "precheck-unavailable"
     try:
         chosen = db.transact(lambda tx: (_observe_regular_delivery(db, tx, stable), []), read_only=True)
         if chosen.fields["state"] == "accepted":
+            _log_regular_delivery_phase("already-accepted")
             return "accepted"
+        phase = "send-rejected"
         if dispatch({"kind": "regular", "stableId": stable}) is not True:
+            _log_regular_delivery_phase(phase)
             return "pending"
 
         def acknowledge(tx):
@@ -681,7 +696,11 @@ def attempt_regular_delivery(db, stable, dispatch):
                 _delivery_path(stable), current.fields | {"state": "accepted"}, version=chosen.version,
             )]
 
-        return db.transact(acknowledge)
+        phase = "ack-unavailable"
+        result = db.transact(acknowledge)
+        _log_regular_delivery_phase("accepted" if result == "accepted" else phase)
+        return result
     except Exception:
         # Ambiguous/replaced authority and transport failure remain pending. Never log selectors or creds.
+        _log_regular_delivery_phase(phase)
         return "pending"

@@ -30,12 +30,24 @@ INSTALL = API + "/app/installations/" + INSTALLATION_ID + "/access_tokens"
 DISPATCH = API + "/repos/" + REPOSITORY + "/actions/workflows/community-cursor-library-event.yml/dispatches"
 
 
+def _log_gallery_event_phase(phase, status=None):
+    if phase not in ("key-file", "app-assertion", "installation-token", "installation-response",
+                     "installation-permissions", "installation-repository",
+                     "installation-bearer-syntax", "workflow-dispatch"):
+        return
+    code = str(status) if type(status) is int and 100 <= status <= 599 else "none"
+    try:
+        print("pointify-gallery-app-delivery phase=" + phase + " http=" + code, flush=True)
+    except Exception:
+        pass
+
+
 def configured_gallery_event_sender(env=None, *, preview_enabled=False):
     env = os.environ if env is None else env
     if (preview_enabled is not True or env.get(FLAG) != "1"
             or any(env.get(key) != value for key, value in SCOPE.items())):
         return None
-    return make_gallery_event_sender()
+    return make_gallery_event_sender(diagnostic=_log_gallery_event_phase)
 
 
 def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, diagnostic=None):

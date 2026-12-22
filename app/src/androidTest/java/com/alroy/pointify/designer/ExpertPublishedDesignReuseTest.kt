@@ -32,7 +32,8 @@ class ExpertPublishedDesignReuseTest {
     @Test
     fun usePublishedExpertAdoptsItsCommittedProfileWithoutPreparingAnotherLocalDesign() {
         val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
-        val committed = SavedPointer("published-expert", "Dragon", PointerDesign(imageId = "existing-image"))
+        val design = PointerDesign(imageId = "existing-image")
+        val committed = SavedPointer("published-expert", "Dragon", design)
         var adopted: SavedPointer? = null
         val newDrafts = AtomicInteger()
         val session = ExpertRasterSession { png(Color.RED) }
@@ -52,7 +53,12 @@ class ExpertPublishedDesignReuseTest {
                     }
                 ) {
                     ExpertDesignerContent(
-                        session, images, true, { newDrafts.incrementAndGet() }, {}, null
+                        session,
+                        images,
+                        true,
+                        { newDrafts.incrementAndGet() },
+                        {},
+                        null
                     )
                 }
             }
@@ -60,7 +66,8 @@ class ExpertPublishedDesignReuseTest {
         compose.onNodeWithTag("designer-expert-prompt").performTextInput("Dragon")
         compose.runOnIdle {
             val window = compose.activity.window
-            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+            WindowCompat.getInsetsController(window, window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
         }
         compose.waitForIdle()
         compose.onNodeWithTag("designer-generate").performClick()

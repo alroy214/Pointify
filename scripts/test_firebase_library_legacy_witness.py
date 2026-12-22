@@ -138,6 +138,53 @@ class LegacyWitnessTest(TestCase):
         self.assertFalse(allows_catalog_operation("POST", ":commit", query))
         self.assertFalse(allows_catalog_operation("GET", ":batchGet", query))
 
+    def test_visibility_denials_emit_fixed_stage_without_changing_proof(self):
+        reasons = ("legacy-guest-missing", "legacy-guest-mismatch", "legacy-guest-unavailable",
+                   "legacy-current-proof", "current-vector", "current-owner-gate", "current-generation")
+        for reason in reasons:
+            with self.subTest(reason=reason):
+                self.setUp()
+                guest = Mock(side_effect=self.db.public)
+                if reason == "legacy-guest-missing":
+                    guest = Mock(return_value=None)
+                if reason == "legacy-guest-mismatch":
+                    guest = Mock(side_effect=lambda ident: self.db.public(ident) | {"updateTime": date(59)})
+                if reason == "legacy-guest-unavailable":
+                    guest = Mock(side_effect=Unavailable())
+                if reason == "legacy-current-proof":
+                    stable = sha256(("pointify-regular-private-slot-v1\n" + self.undated).encode()).hexdigest()
+                    self.db.rows[("regularGalleryStableSlots", stable)] = Document(date(49), {})
+                if reason.startswith("current-"):
+                    self.db.rows[("regularGalleryHeads", self.undated)] = Document(date(49), {"schema": 1})
+                    row = self.db.rows[("designs", self.undated)]
+                    if reason == "current-vector":
+                        self.db.rows[("designs", self.undated)] = Document(row.version, row.fields | {"hasImage": True})
+                    if reason == "current-generation":
+                        self.db.rows[("communityAccountErasureAccountGenerations", UID)] = Document(
+                            date(49), {"createdAtMs": 1767225601000},
+                        )
+                with self.assertLogs("gunicorn.error", level="WARNING") as logs:
+                    with self.assertRaises(Unavailable):
+                        self.stage(guest)
+                self.assertEqual(["WARNING:gunicorn.error:regular-visibility-proof phase=" + reason], logs.output)
+                self.assertEqual(1, self.db.read_transactions)
+                if reason.startswith("current-") or reason == "legacy-current-proof":
+                    guest.assert_not_called()
+                else:
+                    guest.assert_called_once()
+
+    def test_incomplete_link_batch_remains_unavailable(self):
+        from firebase_library_visibility_review import _catalog_regular_links
+        from firebase_library_source_snapshot import _scan
+
+        rows = _scan(self.db, TX, "designs", lambda: None)
+        with patch.object(self.db, "read", return_value=()) as read:
+            with self.assertLogs("gunicorn.error", level="WARNING") as logs:
+                with self.assertRaises(Unavailable):
+                    _catalog_regular_links(self.db, TX, rows, lambda: None)
+            read.assert_called_once()
+        self.assertEqual(["WARNING:gunicorn.error:regular-visibility-proof phase=legacy-link-batch"], logs.output)
+
     def test_sidecar_read_scope_accepts_only_bounded_homogeneous_opaque_documents(self):
         exact = PREFIX + "/regularGalleryLegacyDerived/" + "a" * 64
         query = {"transaction": TX, "documents": [exact]}

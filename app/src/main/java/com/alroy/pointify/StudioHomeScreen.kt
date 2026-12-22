@@ -62,12 +62,12 @@ internal fun StudioHomeScreen(
     showReset: () -> Unit,
     accountProfile: (@Composable () -> Unit)? = null
 ) {
-    HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
+    HomePointerStage(images, wide, homeDraft, draft, problem, busy, canApply, apply, edit, openDetail)
     HomeLibraryStage(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign,
         canEditNew, editNew
     )
-    HomeEditorStage(draft, edit, openDetail)
+    HomeEditorStage(draft, openDetail)
     if (COMMUNITY_TABLET_ENABLED) {
         CommunityHomeShowcase { openDetail(Screen.Community, null) }
     }
@@ -78,14 +78,16 @@ internal fun StudioHomeScreen(
 }
 
 @Composable
-private fun HomePointerStage(
+internal fun HomePointerStage(
     images: LocalImages,
     wide: Boolean,
     homeDraft: PointerDesign,
+    draft: PointerDesign,
     problem: StudioPointerMessage?,
     busy: Boolean,
     canApply: Boolean,
     apply: () -> Unit,
+    edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor?) -> Unit
 ) {
     Column(
@@ -93,41 +95,47 @@ private fun HomePointerStage(
         verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
     ) {
         HomePointerHeading(problem)
-        Hero(homeDraft, images, wide, labelTag = "home-preview-label")
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+        Hero(
+            homeDraft, images, wide,
+            labelTag = "home-preview-label",
+            cardModifier = Modifier.testTag("home-preview-card")
         ) {
-            Button(
-                onClick = {
-                    apply()
-                },
-                enabled = canApply,
-                modifier = Modifier.weight(
-                    1f
-                ).heightIn(min = StudioDimensions.PrimaryActionHeight)
+            QuickPointerAdjustments(draft, edit)
+            Row(
+                Modifier.fillMaxWidth().testTag("home-preview-actions"),
+                horizontalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
             ) {
-                ActionGlyph(StudioGlyph.Apply)
-                Spacer(Modifier.width(StudioDimensions.IconGap))
-                Text(
-                    if (busy) {
-                        stringResource(
-                            R.string.ui_working
-                        )
-                    } else {
-                        stringResource(R.string.ui_apply_pointer)
-                    }
-                )
-            }
-            OutlinedButton(
-                onClick = {
-                    openDetail(Screen.Editor, null)
-                },
-                modifier = Modifier.weight(
-                    1f
-                ).heightIn(min = StudioDimensions.PrimaryActionHeight)
-            ) {
-                Text(stringResource(R.string.ui_customize))
+                Button(
+                    onClick = {
+                        apply()
+                    },
+                    enabled = canApply,
+                    modifier = Modifier.weight(
+                        1f
+                    ).heightIn(min = StudioDimensions.PrimaryActionHeight)
+                ) {
+                    ActionGlyph(StudioGlyph.Apply)
+                    Spacer(Modifier.width(StudioDimensions.IconGap))
+                    Text(
+                        if (busy) {
+                            stringResource(
+                                R.string.ui_working
+                            )
+                        } else {
+                            stringResource(R.string.ui_apply_pointer)
+                        }
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        openDetail(Screen.Editor, null)
+                    },
+                    modifier = Modifier.weight(
+                        1f
+                    ).heightIn(min = StudioDimensions.PrimaryActionHeight)
+                ) {
+                    Text(stringResource(R.string.ui_customize))
+                }
             }
         }
     }
@@ -298,7 +306,6 @@ private fun HomeSavedDesigns(
 @Composable
 private fun HomeEditorStage(
     draft: PointerDesign,
-    edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor?) -> Unit
 ) {
     Column(
@@ -314,8 +321,6 @@ private fun HomeEditorStage(
                 openDetail(Screen.Editor, null)
             }
         ) {
-            QuickPointerAdjustments(draft, edit)
-            MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_shape_colors),
                 if (draft.imageId ==
@@ -360,7 +365,10 @@ private fun displayScaleSummary(draft: PointerDesign): String = stringResource(
 
 @Composable
 private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().testTag("home-preview-quick-adjustments"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
             stringResource(R.string.ui_quick_adjustments),
             style = MaterialTheme.typography.titleMedium,

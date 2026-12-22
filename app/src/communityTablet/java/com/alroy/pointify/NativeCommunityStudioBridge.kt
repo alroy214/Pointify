@@ -71,7 +71,11 @@ internal class NativeCommunityStudioBridge(
     override suspend fun listAvatarSources(): List<LocalPublicationSource> =
         withContext(Dispatchers.IO) {
             store.states.first().saved.filter { it.isVectorAvatarSource }.map { profile ->
-                LocalPublicationSource(sourceRevision(profile), validateProfileName(profile.name))
+                LocalPublicationSource(
+                    sourceRevision(profile),
+                    validateProfileName(profile.name),
+                    avatarPointer = profile.design.toCommunityPointer()
+                )
             }
         }
 

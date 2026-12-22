@@ -220,6 +220,21 @@ class CommunityTransferController(
         }
     }
 
+    /** Acknowledged create-only Studio upload, never a generic owner hide. */
+    suspend fun cancelConfirmedPublication(
+        publication: PublicationOutcome.Published,
+        generationMs: Long
+    ): Boolean {
+        check(!closed && gallery.canInteract)
+        val incarnation = publication.incarnation ?: return false
+        if (!remote.hideNewPublication(publication.id, incarnation, generationMs)) return false
+        check(!closed)
+        onPublicationsChanged()
+        gallery.refresh()
+        mutable.value = mutable.value.copy(publications = null)
+        return true
+    }
+
     fun refreshPublications() = action {
         mutable.value = mutable.value.copy(publications = null)
         val items = readPublications()

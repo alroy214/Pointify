@@ -57,7 +57,8 @@ internal fun StudioCommunityStatus(
     hasExpertReceipt: Boolean
 ) {
     val uid = state.owner?.expertSubmissionOwner() ?: return
-    if (!canRequestStudioStatus(state, profile, hasExpertReceipt, uid)) return
+    val pending = rememberPendingStudioCancellation(state, profile)
+    if (!canRequestStudioStatus(state, profile, hasExpertReceipt || pending, uid)) return
     key(state.owner, uid, profile) { StudioCommunityStatusControl(state, profile, uid) }
 }
 
@@ -244,6 +245,7 @@ private suspend fun readStudioStatus(
         readLinks(context, uid, listOf(profile), state.bridge)[profile.id]
     }
     return if (link != null) {
+        finishPersistedRegularCancellation(context, state, uid, profile, link)
         readLinkedStudioStatus(state, uid, profile, link)?.let { StudioStatusCheck(it) }
     } else if (profile.canPublishFromStudio) {
         // A missing local link is not an authoritative absence from the server.

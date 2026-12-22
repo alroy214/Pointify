@@ -21,6 +21,7 @@ private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? 
         )
     }
 
+private val ACCOUNT_COPY_KEY = Regex("[0-9a-f]{64}")
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
 data class SavedPointer(
@@ -284,9 +285,7 @@ class StudioStore(context: Context) {
         .put("customColors", JSONArray(s.customColors))
         .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
-        .put("accountDesignCopies", JSONObject(s.accountDesignCopies.filterValues { id ->
-            s.saved.any { it.id == id.substringBefore('|') }
-        }))
+        .put("accountDesignCopies", encodeAccountCopies(s))
         .put(
             "lastPointerRequest",
             s.lastPointerRequest?.let {
@@ -358,15 +357,25 @@ class StudioStore(context: Context) {
             adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true),
             displayScaleOverrides = decodeDisplayScales(o.optJSONObject("displayScaleOverrides")),
             disabledPointerRequest = decodeRequest(o.optJSONObject("disabledPointerRequest")),
-            accountDesignCopies = o.optJSONObject("accountDesignCopies")?.let { copies ->
-                copies.keys().asSequence().filter { key ->
-                    key.length == 64 && (0 until saved.length()).any { i ->
-                        saved.getJSONObject(i).getString("id") == copies.optString(key).substringBefore('|')
-                    }
-                }.associateWith(copies::getString)
-            }.orEmpty()
+            accountDesignCopies = decodeAccountCopies(o.optJSONObject("accountDesignCopies"), saved)
         )
     }.getOrDefault(StudioState())
+
+    private fun encodeAccountCopies(state: StudioState): JSONObject {
+        val ids = state.saved.mapTo(mutableSetOf()) { it.id }
+        val active = state.accountDesignCopies.filterValues { it.substringBefore('|') in ids }
+        return JSONObject(active)
+    }
+
+    private fun decodeAccountCopies(copies: JSONObject?, saved: JSONArray): Map<String, String> {
+        val ids = (0 until saved.length()).mapTo(mutableSetOf()) {
+            saved.getJSONObject(it).getString("id")
+        }
+        val value = copies ?: return emptyMap()
+        return value.keys().asSequence().filter { key ->
+            key.matches(ACCOUNT_COPY_KEY) && value.optString(key).substringBefore('|') in ids
+        }.associateWith(value::getString)
+    }
 
     private fun decodeDisplayScales(json: JSONObject?): Map<String, Float> {
         if (json == null) return emptyMap()

@@ -167,8 +167,11 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-back").assertIsDisplayed()
         compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
 
-        select("Library")
+        // Invoke the single-tap action without mixing it with the preceding double-tap gesture.
+        compose.onNodeWithTag("nav-Library").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
         mainList().assertIsDisplayed()
+        compose.onNodeWithTag("nav-Library").assertIsSelected()
         assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
 
         if (COMMUNITY_TABLET_ENABLED) {

@@ -112,6 +112,41 @@ class StillImageAnimationTest {
     }
 
     @Test
+    fun compactHomeMotionControlShowsOnlyTitleAndCurrentState() {
+        val selected = mutableStateOf(CursorMotionMode.Off)
+        var title = ""
+        var off = ""
+        var moving = ""
+        var always = ""
+        var help = ""
+        var hint = ""
+        compose.setContent {
+            MaterialTheme {
+                title = stringResource(R.string.cursor_motion_control_title)
+                off = stringResource(R.string.cursor_motion_slider_off)
+                moving = stringResource(R.string.cursor_motion_slider_while_moving)
+                always = stringResource(R.string.cursor_motion_slider_always)
+                help = stringResource(R.string.still_image_animate_system_hint)
+                hint = stringResource(R.string.cursor_motion_window_hint)
+                StudioCursorMotionPreviews(
+                    Unit, selected.value, { selected.value = it }, true, 0.5f, 0.5f, compactCard = true
+                ) { Text("Preview") }
+            }
+        }
+        val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
+        compose.onNodeWithText(title).assertIsDisplayed()
+        compose.onNodeWithText(off).assertIsDisplayed()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(1f)) }
+        compose.onNodeWithText(moving).assertIsDisplayed()
+        compose.onNodeWithText(help).assertDoesNotExist()
+        compose.onNodeWithText(hint).assertDoesNotExist()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(2f)) }
+        compose.onNodeWithText(always).assertIsDisplayed()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(0f)) }
+        compose.onNodeWithText(off).assertIsDisplayed()
+    }
+
+    @Test
     fun studioMotionControlStaysCompactAtLogicalEndOfTheOriginalRow() {
         val direction = mutableStateOf(LayoutDirection.Ltr)
         var title = ""

@@ -12,6 +12,8 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.CommunityExpertRecipe
 import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.ExpertDraftPublicationUi
+import com.alroy.pointify.designer.ExpertRasterDraft
 
 internal class NativeHostState(
     val store: StudioStore,
@@ -31,6 +33,42 @@ internal class NativeHostState(
     var expertShareOwner by mutableStateOf<String?>(null)
     var localShareSaveFailed by mutableStateOf(false)
     val studioShares = StudioBackgroundShares()
+    private var designerShare by mutableStateOf<DesignerShare?>(null)
+
+    fun setDesignerShare(
+        request: CommunityExpertRecipe,
+        session: FirebaseCommunityHostSession,
+        uid: String?,
+        profile: SavedPointer? = null,
+        localFailure: Boolean = false
+    ) {
+        val draft = request.localSource ?: return
+        if (uid != null && owner === session && session.expertSubmissionOwner() == uid) {
+            designerShare = DesignerShare(draft, session, uid, profile, localFailure)
+        }
+    }
+
+    fun cancelDesignerShare(request: CommunityExpertRecipe) {
+        if (designerShare?.draft === request.localSource) designerShare = null
+    }
+
+    fun draftPublication(draft: ExpertRasterDraft): ExpertDraftPublicationUi? {
+        val share = designerShare?.takeIf {
+            it.draft === draft && owner === it.session &&
+                it.session.expertSubmissionOwner() == it.uid
+        } ?: return null
+        val profile = share.profile
+        val phase = profile?.let { studioShares.phase(share.uid, it) }
+            ?: if (share.localFailure) StudioSharePhase.Retry else StudioSharePhase.Publishing
+        return ExpertDraftPublicationUi(
+            phase.label,
+            profile,
+            working = phase == StudioSharePhase.Publishing,
+            published = phase == StudioSharePhase.Published,
+            canRetry = phase == StudioSharePhase.Retry,
+            retry = profile?.let { studioShares.retry(share.uid, it) }
+        )
+    }
 
     fun openExpertShare(candidate: CommunityExpertRecipe) {
         if (pendingExpertRecipe != null) return
@@ -69,10 +107,19 @@ internal class NativeHostState(
     fun clearGallery() {
         controllers = null
         candidate = null
+        designerShare = null
         studioShares.cancel()
         failed = false
     }
 }
+
+private data class DesignerShare(
+    val draft: ExpertRasterDraft,
+    val session: FirebaseCommunityHostSession,
+    val uid: String,
+    val profile: SavedPointer?,
+    val localFailure: Boolean
+)
 
 internal data class NativeVectorShare(val profile: SavedPointer, val uid: String?)
 

@@ -40,6 +40,7 @@ import com.alroy.pointify.StudioCursorMotionPreviews
 import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -75,8 +76,14 @@ internal fun ExpertDesignerContent(
     }
     val cursorMotion = LocalStillImageCursorControls.current
     val rememberPublication = LocalRememberExpertEditorPublication.current
+    val adoptSaved = LocalAdoptSavedExpertDesign.current
+    val publicationState = LocalExpertDraftPublication.current
+    val publication = state.draft?.let { publicationState?.invoke(it) }
+    val adoption =
+        ExpertDraftUse(images, cursorMotion, adoptSaved, edit, dismiss, rememberPublication)
     ExpertDesignerSheet(
         state,
+        publication,
         description,
         {
             if (description != it) {
@@ -102,17 +109,8 @@ internal fun ExpertDesignerContent(
             }
         },
         use = { draft ->
-            if (enabled &&
-                !acceptExpertDraft(
-                    draft,
-                    images,
-                    cursorMotion,
-                    state.motionMode,
-                    edit,
-                    dismiss,
-                    rememberPublication
-                )
-            ) {
+            val latest = publicationState?.invoke(draft)
+            if (enabled && !adoption.accept(draft, state.motionMode, latest)) {
                 state = state.copy(failed = true)
             }
         },
@@ -121,6 +119,43 @@ internal fun ExpertDesignerContent(
         accepted = accepted,
         vocabulary = { inspection?.let { ExpertVocabularyFeedback(it) } }
     )
+}
+
+private class ExpertDraftUse(
+    private val images: LocalImages,
+    private val motion: StillImageCursorControls?,
+    private val adopt: ((SavedPointer) -> Boolean)?,
+    private val edit: (PointerDesign) -> Unit,
+    private val dismiss: () -> Unit,
+    private val rememberPublication: ((ExpertEditorPublication) -> Unit)?
+) {
+    fun accept(
+        draft: ExpertRasterDraft,
+        mode: CursorMotionMode,
+        publication: ExpertDraftPublicationUi?
+    ): Boolean {
+        val saved = publication?.profile
+        return when {
+            saved != null -> adoptExisting(saved, mode)
+            publication?.working == true -> true
+            else -> acceptExpertDraft(
+                draft,
+                images,
+                motion,
+                mode,
+                edit,
+                dismiss,
+                rememberPublication
+            )
+        }
+    }
+
+    private fun adoptExisting(saved: SavedPointer, mode: CursorMotionMode): Boolean {
+        if (adopt?.invoke(saved) != true) return false
+        motion?.setMode(saved.design, mode)
+        dismiss()
+        return true
+    }
 }
 
 private fun acceptExpertDraft(
@@ -170,6 +205,7 @@ private suspend fun generateExpertDraft(
 @Composable
 private fun ExpertDesignerSheet(
     state: ExpertEditorState,
+    publication: ExpertDraftPublicationUi?,
     description: String,
     changeDescription: (String) -> Unit,
     switchToBasic: (() -> Unit)?,
@@ -211,7 +247,12 @@ private fun ExpertDesignerSheet(
                     vocabulary()
                     state.draft?.let { draft ->
                         ExpertPreview(draft, state.motionMode, changeMotion)
-                        ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
+                        ExpertCommunityReviewButton(
+                            draft,
+                            animated = false,
+                            dismiss = dismiss,
+                            publication = publication
+                        )
                     }
                     DesignerSuggestions(description, changeDescription, enabled = interactive)
                     setup?.content?.invoke()
@@ -221,7 +262,8 @@ private fun ExpertDesignerSheet(
                     state,
                     interactive && accepted && description.isNotBlank() && setup?.ready != false,
                     generate,
-                    use
+                    use,
+                    canUse = publication?.let { !it.working || it.profile != null } ?: true
                 )
             }
         }
@@ -272,9 +314,10 @@ private fun ExpertFooter(
     state: ExpertEditorState,
     hasDescription: Boolean,
     generate: () -> Unit,
-    use: (ExpertRasterDraft) -> Unit
+    use: (ExpertRasterDraft) -> Unit,
+    canUse: Boolean
 ) {
-    val draft = state.draft
+    val draft = state.draft.takeIf { canUse }
     DesignerFooter(
         candidate = draft,
         canGenerate = hasDescription && !state.generating,

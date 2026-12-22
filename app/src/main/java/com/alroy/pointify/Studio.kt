@@ -45,8 +45,10 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
+import com.alroy.pointify.designer.LocalAdoptSavedExpertDesign
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
+import com.alroy.pointify.designer.adopt
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
@@ -465,9 +467,7 @@ private class StudioContent(
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
         val editor = bindings.editor
-        val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
-            runtime.status = it
-        }
+        val gifExport = rememberStudioGifExport(draft, images, runtime.idle) { runtime.status = it }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
         val vectorStatus = savedProfile?.let {
@@ -479,6 +479,8 @@ private class StudioContent(
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val share = expertEditorShare(expertPublication, draft) ?: publishDraft
         CompositionLocalProvider(
+            LocalAdoptSavedExpertDesign provides
+                adopt(editorActions::adoptSavedExpert) { expertPublication = null },
             LocalRememberExpertEditorPublication provides { expertPublication = it },
             LocalMicroPointerProfiles provides state.saved
         ) {
@@ -503,7 +505,7 @@ private class StudioContent(
                 importDesign = { fileActions.importDesign() },
                 shareImage = { fileActions.shareImage(draft) },
                 exportImage = { fileActions.exportImage(draft) },
-                exportAnimation = exportAnimation,
+                exportAnimation = gifExport,
                 publishDraft = share,
                 communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
                 communityStatus = communityStatus,
@@ -1140,6 +1142,14 @@ private class StudioEditorActions(
         navigation.openDetail(Screen.Editor, DetailAnchor.Top)
         val id = profile.id.takeIf { candidate -> profiles().any { it.id == candidate } }
         editor.select(profile.design.validated(), id, id != null && profile.canPublishFromStudio)
+    }
+
+    fun adoptSavedExpert(profile: SavedPointer): Boolean {
+        val current = profiles().firstOrNull {
+            it.id == profile.id && it.design.imageId == profile.design.imageId
+        }?.takeIf { enabled() && profile.design.imageId != null } ?: return false
+        select(current)
+        return true
     }
 
     fun importImage(id: String) {

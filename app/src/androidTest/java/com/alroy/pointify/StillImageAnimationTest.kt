@@ -129,7 +129,13 @@ class StillImageAnimationTest {
                 help = stringResource(R.string.still_image_animate_system_hint)
                 hint = stringResource(R.string.cursor_motion_window_hint)
                 StudioCursorMotionPreviews(
-                    Unit, selected.value, { selected.value = it }, true, 0.5f, 0.5f, compactCard = true
+                    designKey = Unit,
+                    selected = selected.value,
+                    onSelected = { selected.value = it },
+                    appliesToCursor = true,
+                    hotspotX = 0.5f,
+                    hotspotY = 0.5f,
+                    compactCard = true
                 ) { Text("Preview") }
             }
         }

@@ -662,12 +662,23 @@ class FirestoreCommunityRepository internal constructor(
         return true
     }
 
+    override suspend fun changeExactLocalVisibility(
+        id: String, incarnation: String, generationMs: Long, revision: String, restore: Boolean,
+    ) {
+        require(generationMs > 0)
+        changeOwnDesignVisibility(id, restore, incarnation, generationMs, revision)
+    }
+
     private suspend fun changeOwnDesignVisibility(
         id: String, restore: Boolean, expectedIncarnation: String? = null, expectedGeneration: Long? = null,
+        expectedRevision: String? = null,
     ) {
         val viewer = uid()
         val generation = auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 }
-        if (expectedIncarnation != null) check(!restore && expectedGeneration == generation && sessionVerified)
+        if (expectedIncarnation != null) {
+            check(expectedGeneration == generation && sessionVerified)
+            check(!restore || expectedRevision != null)
+        }
         val ref = designs.document(pathSegment(id))
         suspend fun attempt(proofGeneration: Long?): CommittedRegularVisibility? =
             db.runTransaction { tx ->
@@ -681,8 +692,17 @@ class FirestoreCommunityRepository internal constructor(
                     check(auth.currentUser?.isEmailVerified == true)
                     check(current.getLong("version") == 1L && current.getBoolean("hasImage") == false)
                     check(publicationIncarnation(current) == expectedIncarnation && current.contains("publishedAt"))
-                    if (current.getString("status") == "hidden") return@runTransaction null
-                    check(current.getString("status") == "published")
+                    if (expectedRevision == null) {
+                        if (current.getString("status") == "hidden") return@runTransaction null
+                        check(current.getString("status") == "published")
+                    } else {
+                        val actualRevision = current.getTimestamp("updatedAt")?.let {
+                            java.time.Instant.ofEpochSecond(it.seconds, it.nanoseconds.toLong()).toString()
+                        }
+                        check(actualRevision == expectedRevision)
+                        check(current.getString("status") == if (restore) "hidden" else "published")
+                        if (restore) check(manualHidePrior(current, generation) == "published")
+                    }
                 }
                 val snapshot = manualVisibilitySnapshot(current, generation)
                 val mutation = ownerVisibilityWrite(

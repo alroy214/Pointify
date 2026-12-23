@@ -3,6 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import stage_event_cursor_library_workflow as event
+import verify_public_cursor_library_workflow as proof
 
 
 class EventStageTests(TestCase):
@@ -49,4 +50,29 @@ class EventStageTests(TestCase):
                 patch.object(event, "GitHub") as client:
             with self.assertRaises(event.WriterUnavailable):
                 event.stage_event(self.env)
+            client.assert_not_called()
+
+    def test_bundle_failure_phase_survives_event_writer_without_starting_publication(self):
+        # Exercise the actual verification adapter's phase propagation using only synthetic errors.
+        with patch.object(proof, "_mint_job_token", return_value="fixture") as mint, \
+                patch.object(proof, "_checked_get") as get, \
+                patch.object(event, "GitHub") as client:
+            for reason in sorted(proof.BUNDLE_DIAGNOSTICS):
+                get.side_effect = proof._BundleUnavailable(reason)
+                with self.subTest(reason=reason), self.assertRaises(event.WriterUnavailable) as failure:
+                    event.stage_event(self.env)
+                self.assertEqual(reason, failure.exception.phase)
+            self.assertEqual(len(proof.BUNDLE_DIAGNOSTICS), mint.call_count)
+            client.assert_not_called()
+
+    def test_unknown_phase_never_exposes_arbitrary_transport_detail(self):
+        def fail(*args, **kwargs):
+            kwargs["note"]("unknown private fixture text")
+            raise ValueError("private fixture error")
+
+        with patch.object(event, "_open_verified_session", side_effect=fail), \
+                patch.object(event, "GitHub") as client:
+            with self.assertRaises(event.WriterUnavailable) as failure:
+                event.stage_event(self.env)
+            self.assertEqual("unexpected", failure.exception.phase)
             client.assert_not_called()

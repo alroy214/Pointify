@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,10 +50,18 @@ internal fun CommunityTabletPage(
     val host = LocalNativeCommunityHost.current
     if (host != null && !host.failed) {
         val gallery = host.controllers?.gallery
-        val currentOwner = host.owner?.expertSubmissionOwner()
+        val owner = host.owner
+        val account = owner?.account?.state?.collectAsState()?.value
+        val currentOwner = owner?.expertSubmissionOwner().takeIf { account?.busy == false }
+        LaunchedEffect(gallery) {
+            if (!openMyShapes && publication == null) {
+                gallery?.ensureLoaded(refreshOnEntry = true)
+            }
+        }
         LaunchedEffect(openMyShapes, gallery, currentOwner) {
-            if (openMyShapes && gallery != null) {
-                currentOwner?.let(gallery::openMyPublishedShapes)
+            if (openMyShapes && currentOwner != null &&
+                gallery?.openMyPublishedShapes(currentOwner) == true
+            ) {
                 onMyShapesHandled()
             }
         }

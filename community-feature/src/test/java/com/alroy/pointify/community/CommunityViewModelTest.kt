@@ -160,6 +160,40 @@ class CommunityViewModelTest {
         vm.close()
     }
 
+    @Test
+    fun reentryRevalidatesLoadedPagesWithoutCollapsingVisibleRows() = runTest(dispatcher) {
+        val next = object : CatalogCursor {}
+        val fresh = object : CatalogCursor {}
+        val second = design.copy(id = "second")
+        val changed = second.copy(title = "Current title")
+        val calls = mutableListOf<CatalogCursor?>()
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                calls += cursor
+                return when (calls.size) {
+                    1 -> CatalogPage(listOf(design), next)
+                    2 -> CatalogPage(listOf(second), null)
+                    3 -> CatalogPage(listOf(design), fresh)
+                    else -> CatalogPage(listOf(changed), null)
+                }
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.loadMore()
+        runCurrent()
+        vm.ensureLoaded(refreshOnEntry = true)
+        assertTrue(vm.state.value.gallery.refreshing)
+        assertEquals(listOf(design, second), vm.state.value.gallery.designs)
+        runCurrent()
+        assertEquals(listOf(null, next, null, fresh), calls)
+        assertEquals(listOf(design, changed), vm.state.value.gallery.designs)
+        assertFalse(vm.state.value.gallery.refreshing)
+        vm.close()
+    }
+
     @Test fun absentExpertOptInDoesNotReadExpertCatalog() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
         vm.collection(CatalogCollection.EXPERT)

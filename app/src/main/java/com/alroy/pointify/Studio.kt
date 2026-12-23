@@ -472,10 +472,13 @@ private class StudioContent(
         val vectorStatus = editorVectorAction(savedProfile, matchedProfile != null)
         val status = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
         val expertReceipt = hasEditorExpertReceipt(matchedProfile)
-        val generatedLabel = isGeneratedImageLabel(images.source(draft.imageId), expertReceipt)
+        val retainedExpert = rememberRetainedExpertPublication(matchedProfile, images)
+        val generatedLabel = retainedExpert != null ||
+            isGeneratedImageLabel(images.source(draft.imageId), expertReceipt)
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
-        val expert = expertActions(expertPublication, draft, matchedProfile, expertReceipt, status)
+        val shareCandidate = if (matchedProfile != null) retainedExpert else expertPublication
+        val expert = expertActions(shareCandidate, draft, matchedProfile, expertReceipt, status)
         val share = expert.share ?: publishDraft
         CompositionLocalProvider(
             LocalAdoptSavedExpertDesign provides
@@ -506,7 +509,7 @@ private class StudioContent(
                 exportImage = { fileActions.exportImage(draft) },
                 exportAnimation = gifExport,
                 publishDraft = share,
-                communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
+                communityBlocker = editorCommunityBlocker(share, matchedProfile, generatedLabel),
                 communityStatus = status,
                 vectorCommunityState = vectorStatus,
                 verifiedGenerated = generatedLabel,

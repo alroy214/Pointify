@@ -21,6 +21,23 @@ private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? 
         )
     }
 
+private fun parseRetainedExpertRecipe(o: JSONObject): RetainedExpertRecipe? =
+    o.optJSONObject("expertRecipe")?.let { recipe ->
+        runCatching {
+            val tokens = recipe.getJSONArray("tokens")
+            RetainedExpertRecipe(
+                recipe.getString("imageId"),
+                recipe.getString("sha256"),
+                recipe.getLong("seed"),
+                List(tokens.length()) { tokens.getLong(it) }
+            )
+        }.getOrNull()
+    }
+
+private fun RetainedExpertRecipe.encode() = JSONObject()
+    .put("imageId", imageId).put("sha256", rasterSha256).put("seed", seed)
+    .put("tokens", JSONArray(tokens))
+
 private val ACCOUNT_COPY_KEY = Regex("[0-9a-f]{64}")
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
@@ -174,6 +191,7 @@ class StudioStore(context: Context) {
             ).put("defaultScale", d.defaultScale.toDouble())
             .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
             .apply {
+                d.expertRecipe?.let { put("expertRecipe", it.encode()) }
                 if (d.microPointer) put("microPointer", true)
                 if (d.microPointerStyle != MicroPointerStyle.Arrow) {
                     put("microPointerStyle", d.microPointerStyle.name)
@@ -254,7 +272,8 @@ class StudioStore(context: Context) {
                 "microPointerSize",
                 DEFAULT_MICRO_POINTER_SIZE.toDouble()
             ).toFloat(),
-            localMicroPointerImage = parseLocalMicroPointerImage(o)
+            localMicroPointerImage = parseLocalMicroPointerImage(o),
+            expertRecipe = parseRetainedExpertRecipe(o)
         ).validated()
     }
 

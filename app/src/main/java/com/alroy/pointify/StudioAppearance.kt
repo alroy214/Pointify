@@ -429,13 +429,7 @@ private fun AppearanceLayoutPanel(
 ) {
     Panel(stringResource(R.string.ui_app_interface_layout), reset = {
         update {
-            it.copy(
-                uiScale = 1f,
-                textScale = 1f,
-                roundedPanels = true,
-                compact = false,
-                bottomNavigation = false
-            )
+            it.copy(uiScale = 1f, textScale = 1f, roundedPanels = true, compact = false, bottomNavigation = false)
         }
     }) {
         Text(
@@ -479,16 +473,11 @@ private fun AppearanceLayoutPanel(
         ) { value ->
             update { it.copy(bottomNavigation = value) }
         }
-        AppearanceResetFooter(onResetAppearance)
-    }
-}
-
-@Composable
-private fun AppearanceResetFooter(onResetAppearance: () -> Unit) {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        TextButton(onClick = onResetAppearance) {
-            Text(stringResource(R.string.ui_reset_app_appearance))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(onClick = onResetAppearance) {
+                Text(stringResource(R.string.ui_reset_app_appearance))
+            }
         }
     }
 }

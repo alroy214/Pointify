@@ -16,6 +16,9 @@ import org.json.JSONObject
 /** A profile is portable design data only, never an application-state snapshot. */
 internal object ProfileFiles {
     const val MAX_BYTES = 12 * 1024 * 1024
+    private const val RECIPE_PROFILE_VERSION = 3
+    private const val MAX_TOKEN_TEXT_LENGTH = 72
+    private const val HASH_TEXT_LENGTH = 64
     private const val IMAGE_BASE64_LIMIT = ((MAX_POINTER_IMAGE_BYTES + 2) / 3) * 4
     private val versionOneFields = setOf(
         "format", "version", "name", "shape", "fill", "outline", "size",
@@ -42,7 +45,7 @@ internal object ProfileFiles {
         val image = d.imageId?.let(images::exportBytes)
         if (recipe != null) require(recipe.matchesRaster(requireNotNull(image)))
         val version = when {
-            recipe != null -> 3
+            recipe != null -> RECIPE_PROFILE_VERSION
             customScaling -> 2
             else -> 1
         }
@@ -165,8 +168,8 @@ internal object ProfileFiles {
             "format", "name", "shape", "expertTokens", "expertRasterSha256" -> {
                 require(token == JsonToken.STRING) { "Invalid $key type" }
                 reader.nextString().also {
-                    if (key == "expertTokens") require(it.length <= 72)
-                    if (key == "expertRasterSha256") require(it.length == 64)
+                    if (key == "expertTokens") require(it.length <= MAX_TOKEN_TEXT_LENGTH)
+                    if (key == "expertRasterSha256") require(it.length == HASH_TEXT_LENGTH)
                 }
             }
             "image" -> when (token) {
@@ -202,7 +205,7 @@ internal object ProfileFiles {
             require(value != null && value.isFinite() && value in min..max) { "Invalid $key" }
             return value.toFloat()
         }
-        require(string("format") == "pointify-profile" && integer("version") in 1..3) {
+        require(string("format") == "pointify-profile" && integer("version") in 1..RECIPE_PROFILE_VERSION) {
             "Unsupported profile format"
         }
         val name = validateProfileName(string("name"))

@@ -12,7 +12,7 @@ from secrets import token_hex
 from PIL import Image
 
 from expert_same_record_update import _origin_matches, plan_same_record, recipe_digest
-from expert_update_transaction import RECEIPT, STAGE, _context, _patch
+from expert_update_transaction import ADMISSION, RECEIPT, STAGE, _context, _patch
 from firestore_server import Timestamp
 from pointify_recipe_worker import MAX_RESULT
 from publication_gateway import Conflict, _wire_image
@@ -20,7 +20,6 @@ from publication_limits import reserve_render, utc_day
 from render_recipe import render_recipe_v2
 
 
-ADMISSION = "publicationUpdateAdmission"
 LEASE_SECONDS = 180
 REVIEW_SECONDS = 900
 
@@ -152,9 +151,15 @@ def read_update_review(db, uid, binding, clock):
         _base(uid, binding, generation, trusted, review, public)
         admission = trusted.fields.get(ADMISSION) or {}
         stage = review.fields.get(STAGE)
-        if (admission.get("commitment") != binding.commitment(uid) or admission.get("state") != "ready"
-                or type(admission.get("expiresAt")) is not int or admission["expiresAt"] <= int(clock().timestamp())):
+        if (type(admission) is not dict or admission.get("commitment") != binding.commitment(uid)
+                or admission.get("state") not in ("claimed", "ready")
+                or type(admission.get("expiresAt")) is not int or admission["expiresAt"] <= int(clock().timestamp())
+                or recipe_digest(admission.get("recipe")) != binding.recipe_sha256):
             raise Conflict()
+        if admission["state"] == "claimed":
+            if stage is not None:
+                raise Conflict()
+            return {"status": "processing"}, []
         plan_same_record(uid, binding, current_generation=generation, trusted=trusted.fields,
                          current_review=review.fields, public=public.fields, stage=stage, receipt=None, now=clock())
         return {"status": "ready_for_review", **_wire_image(stage["review"])}, []

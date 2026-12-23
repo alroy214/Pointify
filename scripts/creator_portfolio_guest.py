@@ -8,7 +8,10 @@ import logging
 from time import monotonic
 from unicodedata import category
 
-from creator_portfolio_enrollment import ALIAS, CreatorEnrollmentUnavailable, resolve_creator_enrollment
+from creator_portfolio_enrollment import (
+    ALIAS, CreatorEnrollmentUnavailable, resolve_creator_enrollment,
+    resolve_existing_creator_enrollment_for_owner,
+)
 from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_attribution import resolve_expert_owner
 from firebase_gallery_catalog import Unavailable, timestamp
@@ -23,6 +26,7 @@ PAGE = 10
 HEX = re.compile(r"[a-f0-9]{64}")
 ROUTE_PREFIX = "/api/expert/v2/creator/"
 ROUTE = re.compile(ROUTE_PREFIX + r"([a-f0-9]{32})/(regular|expert)/(latest|[a-f0-9]{32})(\.png)?")
+SOURCE_ALIAS_ROUTE = re.compile(ROUTE_PREFIX + r"source/expert/([a-f0-9]{64})/([a-f0-9]{64})")
 EXPERT_FIELDS = ("ownerKey", "status", "publicationVisibility", "publishedAt")
 
 
@@ -218,7 +222,64 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, 
     return result
 
 
-def make_creator_guest_wsgi(db_factory):
+def read_expert_creator_source_alias(db, publication, image_digest, *, clock=monotonic, note=lambda _: None):
+    """Read only an enrolled creator for the exact currently public Expert media.
+
+    Public callers provide a published receipt and digest, never uid, handle or
+    alias. Resolve ownership and the complete public portfolio in one snapshot.
+    """
+    if (type(publication) is not str or HEX.fullmatch(publication) is None
+            or type(image_digest) is not str or HEX.fullmatch(image_digest) is None):
+        raise Unavailable()
+    deadline = clock() + 20
+
+    def check():
+        if clock() >= deadline:
+            raise TimeoutError()
+
+    def read(tx):
+        note("source")
+        check()
+        (source,) = db.read(tx, ("expertV2PublicMedia", publication),
+                            mask=["ownerKey", "status", "publicationVisibility", "sha256"],
+                            require_complete=True)
+        owner_key = source.fields.get("ownerKey") if source else None
+        if (source is None or type(owner_key) is not str or HEX.fullmatch(owner_key) is None
+                or source.fields.get("status") != "published"
+                or source.fields.get("publicationVisibility", "visible") != "visible"
+                or source.fields.get("sha256") != image_digest):
+            raise Unavailable()
+        uid = resolve_expert_owner(db, tx, publication, owner_key, require_complete=True)
+        note("enrollment")
+        scope = resolve_existing_creator_enrollment_for_owner(db, tx, uid)
+        if scope.uid != uid:
+            raise Unavailable()
+        seen, matched = set(), False
+        for kind, loader in (("regular", _regular), ("expert", _experts)):
+            note(kind)
+            for proof in loader(db, tx, scope, check):
+                check()
+                row, _ = _safe_row(scope, kind, proof)
+                if row["id"] in seen:
+                    raise Unavailable()
+                seen.add(row["id"])
+                if kind == "expert" and proof[0] == publication:
+                    if matched or row["imageSha256"] != image_digest:
+                        raise Unavailable()
+                    matched = True
+        if not matched:
+            raise Unavailable()
+        note("projection")
+        check()
+        return {"publicationId": publication, "sha256": image_digest,
+                "alias": scope.alias, "name": scope.public_name}, []
+
+    result = db.transact(read, read_only=True)
+    check()
+    return result
+
+
+def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
     def respond(start, status, data):
         body = json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")
         start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -226,11 +287,13 @@ def make_creator_guest_wsgi(db_factory):
         return [body]
 
     def app(env, start):
-        match = ROUTE.fullmatch(env.get("PATH_INFO", ""))
-        if (match is None or env.get("REQUEST_METHOD") != "GET" or env.get("QUERY_STRING")
+        path = env.get("PATH_INFO", "")
+        match = ROUTE.fullmatch(path)
+        source_match = SOURCE_ALIAS_ROUTE.fullmatch(path) if enable_source_alias is True else None
+        if ((match is None and source_match is None) or env.get("REQUEST_METHOD") != "GET" or env.get("QUERY_STRING")
                 or env.get("CONTENT_LENGTH") not in (None, "", "0") or env.get("HTTP_TRANSFER_ENCODING")):
             return respond(start, "404 Not Found", {"status": "not_found"})
-        alias, kind, cursor, image = match.groups()
+        alias, kind, cursor, image = match.groups() if match else (None, None, None, None)
         phase = "initialize"
 
         def note(value):
@@ -238,8 +301,12 @@ def make_creator_guest_wsgi(db_factory):
             phase = value
 
         try:
-            data = read_creator_page(db_factory(), alias, kind, None if cursor == "latest" else cursor,
-                                     image=image is not None, note=note)
+            if source_match is not None:
+                publication, image_digest = source_match.groups()
+                data = read_expert_creator_source_alias(db_factory(), publication, image_digest, note=note)
+            else:
+                data = read_creator_page(db_factory(), alias, kind, None if cursor == "latest" else cursor,
+                                         image=image is not None, note=note)
         except (Unavailable, CreatorEnrollmentUnavailable):
             return respond(start, "404 Not Found", {"status": "not_found"})
         except Exception as error:

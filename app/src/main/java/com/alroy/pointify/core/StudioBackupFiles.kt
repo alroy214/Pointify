@@ -15,7 +15,7 @@ internal data class StudioBackupArchive(
     val images: Map<String, ByteArray>
 )
 
-/** Bounded .pointify-backup v1. Distinct from the single-design .pointify file. */
+/** Bounded .pointify-backup, with v1 legacy and v2 recipe-bearing designs. */
 internal object StudioBackupFiles {
     const val FILENAME = "Pointify.pointify-backup"
     private const val MAGIC = "PointifyBackup"
@@ -45,14 +45,16 @@ internal object StudioBackupFiles {
                 metadata.favorites.size <= MAX_BACKUP_ENTRIES
         )
         data.writeInt(metadata.saved.size)
-        metadata.saved.forEach { data.writePointer(it) }
+        metadata.saved.forEach { data.writePointer(it, metadata.version) }
         data.writeInt(metadata.favorites.size)
         metadata.favorites.sorted().forEach(data::writeUTF)
         data.writeSettings(metadata.settings)
         data.writeInt(metadata.linkedImageIds.size)
+        val recipes = metadata.saved.recipeRecordsByImage()
         metadata.linkedImageIds.sorted().forEach { id ->
             val bytes = imageBytes(id)
             require(bytes.size in 1..MAX_POINTER_IMAGE_BYTES)
+            require(recipes[id].orEmpty().all { it.matchesArchiveRaster(bytes) })
             data.writeUTF(id)
             data.writeInt(bytes.size)
             data.write(bytes)
@@ -74,8 +76,8 @@ internal object StudioBackupFiles {
         val data = DataInputStream(ByteArrayInputStream(bytes, 0, bodySize))
         require(data.readUTF() == MAGIC)
         val version = data.readInt()
-        require(version == StudioBackups.VERSION)
-        val saved = List(data.readCount()) { data.readPointer() }
+        require(version in StudioBackups.LEGACY_VERSION..StudioBackups.VERSION)
+        val saved = List(data.readCount()) { data.readPointer(version) }
         val favorites = List(data.readCount()) { data.readUTF() }
         require(favorites.distinct().size == favorites.size)
         val settings = data.readSettings()
@@ -84,6 +86,11 @@ internal object StudioBackupFiles {
         val metadata =
             StudioBackup(version, saved, favorites.toSet(), settings, images.keys.toSet())
         validate(metadata, images.keys)
+        require(
+            saved.recipeRecordsByImage().all { (id, records) ->
+                records.all { it.matchesArchiveRaster(images.getValue(id)) }
+            }
+        )
         return StudioBackupArchive(metadata, images)
     }
 
@@ -113,7 +120,7 @@ internal object StudioBackupFiles {
     }
 }
 
-private fun DataOutputStream.writePointer(pointer: SavedPointer) {
+private fun DataOutputStream.writePointer(pointer: SavedPointer, version: Int) {
     writeUTF(pointer.id)
     writeUTF(pointer.name)
     val design = pointer.design
@@ -130,12 +137,13 @@ private fun DataOutputStream.writePointer(pointer: SavedPointer) {
     writeFloat(design.defaultScale)
     writeBoolean(design.externalScaleOverride != null)
     design.externalScaleOverride?.let(::writeFloat)
+    if (version >= StudioBackups.VERSION) writeRecipe(design.expertRecipe)
 }
 
-private fun DataInputStream.readPointer(): SavedPointer = SavedPointer(
-    id = readUTF(),
-    name = readUTF(),
-    design = PointerDesign(
+private fun DataInputStream.readPointer(version: Int): SavedPointer {
+    val id = readUTF()
+    val name = readUTF()
+    val design = PointerDesign(
         shape = Shape.valueOf(readUTF()),
         fill = readInt(),
         outline = readInt(),
@@ -148,7 +156,32 @@ private fun DataInputStream.readPointer(): SavedPointer = SavedPointer(
         defaultScale = readFloat(),
         externalScaleOverride = if (readFlag()) readFloat() else null
     )
-)
+    val recipe = if (version >= StudioBackups.VERSION) readRecipe(design.imageId) else null
+    return SavedPointer(id, name, design.copy(expertRecipe = recipe))
+}
+
+private fun DataOutputStream.writeRecipe(recipe: RetainedExpertRecipe?) {
+    writeBoolean(recipe != null)
+    if (recipe != null) {
+        writeUTF(recipe.rasterSha256)
+        writeLong(recipe.seed)
+        recipe.tokens.forEach(::writeLong)
+    }
+}
+
+private fun DataInputStream.readRecipe(imageId: String?): RetainedExpertRecipe? =
+    if (readFlag()) {
+        RetainedExpertRecipe(requireNotNull(imageId), readUTF(), readLong(), List(12) { readLong() })
+    } else {
+        null
+    }
+
+private fun List<SavedPointer>.recipeRecordsByImage(): Map<String, List<RetainedExpertRecipe>> =
+    mapNotNull { it.design.expertRecipe }.groupBy { it.imageId }
+
+internal fun RetainedExpertRecipe.matchesArchiveRaster(bytes: ByteArray): Boolean =
+    MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) } == rasterSha256
 
 private fun DataOutputStream.writeSettings(settings: StudioBackupSettings) {
     writeUTF(settings.theme.name)

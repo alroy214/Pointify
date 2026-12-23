@@ -781,5 +781,60 @@ class ExactTopTest(unittest.TestCase):
             run(db)
 
 
+    def test_native_replacement_scope_is_singleton_unmasked_exact_only(self):
+        from regular_content_replacement import HEADS, OPERATIONS, WAKE
+
+        head = f"{PREFIX}/{HEADS}/" + "a" * 64
+        operation = f"{PREFIX}/{OPERATIONS}/" + "b" * 64
+        ordinary = f"{PREFIX}/regularGalleryStableSlots/" + "c" * 64
+        for doc in (head, operation):
+            with self.subTest(collection=doc.split("/")[-2]):
+                valid = {"transaction": TX, "documents": [doc]}
+                self.assertTrue(allows_catalog_operation("POST", ":batchGet", valid))
+                self.assertFalse(allows_catalog_operation("POST", ":batchGet", valid | {
+                    "mask": {"fieldPaths": ["status"]}}))
+                self.assertFalse(allows_catalog_operation("GET", ":batchGet", valid))
+                self.assertFalse(allows_catalog_operation("POST", ":commit", valid))
+                self.assertFalse(allows_catalog_operation("POST", ":batchGet", {"documents": [doc]}))
+        for docs in ([head, head], [head, operation], [head, ordinary], [ordinary, operation],
+                     [head[:-1]], [head + "/nested"], [head[:-64] + "A" * 64],
+                     [f"{PREFIX}/{WAKE}/" + "d" * 64]):
+            self.assertFalse(allows_catalog_operation("POST", ":batchGet", {
+                "transaction": TX, "documents": docs}))
+        for collection in (HEADS, OPERATIONS, WAKE):
+            self.assertFalse(allows_catalog_operation("POST", ":runQuery", {
+                "transaction": TX, "structuredQuery": {"from": [{"collectionId": collection}], "limit": 1}}))
+
+    def test_real_current_regular_library_observation_obeys_transport_scope(self):
+        from regular_content_replacement import HEADS, OPERATIONS
+        db, _, _, expected = populated()
+        original = db.read
+        observed = []
+        expected_stable = {row.fields["stableId"] for path, row in db.rows.items()
+                           if path[0] == "regularGalleryStableSlots"}
+
+        def read(tx, *paths, mask=None, require_complete):
+            wire = {"transaction": tx, "documents": [db.path(path) for path in paths]}
+            if mask is not None:
+                wire["mask"] = {"fieldPaths": list(mask)}
+            self.assertTrue(allows_catalog_operation("POST", ":batchGet", wire), paths)
+            if any(path[0] in (HEADS, OPERATIONS) for path in paths):
+                self.assertEqual(1, len(paths))
+                self.assertIsNone(mask)
+                observed.extend(paths)
+            return original(tx, *paths, mask=mask, require_complete=require_complete)
+
+        db.read = read
+        regular, expert, payloads = review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+        self.assertTrue(regular["complete"] and expert["complete"])
+        self.assertEqual(1, db.read_transactions)
+        self.assertEqual({(HEADS, stable) for stable in expected_stable}, set(observed))
+        self.assertEqual(len(expected_stable), len(observed))
+        self.assertEqual(2, len(regular["rows"]))
+        for index, entry in enumerate(regular["rows"]):
+            stem = entry["row"]["stem"]
+            self.assertEqual(expected[index * 2 + 1], payloads[stem + ".png"])
+
+
 if __name__ == "__main__":
     unittest.main()

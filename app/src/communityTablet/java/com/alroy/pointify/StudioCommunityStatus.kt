@@ -1,9 +1,6 @@
 package com.alroy.pointify
 
 import android.content.Context
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.PublicationStatus
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
@@ -33,7 +29,7 @@ internal fun rememberExactExpertStudioReceipt(
     val owner = state.owner
     val uid = owner?.expertSubmissionOwner()
     if (profile.design.imageId == null || owner == null || uid == null) return false
-    val valid by key(owner, uid, profile) {
+    val valid by key(owner, uid, profile, state.studioShares.phase(uid, profile)) {
         produceState(false) {
             value = try {
                 val revision = expertLocalRevision(state, profile)
@@ -48,6 +44,81 @@ internal fun rememberExactExpertStudioReceipt(
         }
     }
     return valid
+}
+
+@Composable
+internal fun editorExpertCommunityState(
+    state: NativeHostState,
+    profile: SavedPointer,
+    exactSavedDesign: Boolean
+): StudioEditorCommunityState? {
+    if (!exactSavedDesign || !state.firestoreExpertVisibilityEnabled ||
+        !rememberExactExpertStudioReceipt(state, profile)
+    ) return null
+    val owner = state.owner ?: return null
+    val uid = owner.expertSubmissionOwner() ?: return null
+    return ExpertEditorVisibilityState(state, profile, owner, uid)
+}
+
+@Composable
+private fun ExpertEditorVisibilityState(
+    state: NativeHostState,
+    profile: SavedPointer,
+    owner: FirebaseCommunityHostSession,
+    uid: String
+): StudioEditorCommunityState {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val online = rememberValidatedNetwork(context)
+    val phase = state.studioShares.phase(uid, profile)
+    var reload by remember(owner, uid, profile) { mutableStateOf(0) }
+    var busy by remember(owner, uid, profile) { mutableStateOf(false) }
+    val result by produceState<StudioStatusCheck?>(null, owner, uid, profile, online, reload, phase) {
+        value = null
+        value = if (!online) {
+            StudioStatusCheck(R.string.studio_community_status_unavailable)
+        } else {
+            try {
+                val reviewed = readFirestoreExpertStudioStatus(context, state, uid, profile)
+                reviewed?.let { StudioStatusCheck(it.label, it) }
+                    ?: StudioStatusCheck(R.string.studio_community_not_verified)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                StudioStatusCheck(R.string.studio_community_status_unavailable)
+            }
+        }
+    }
+    if (busy || phase == StudioSharePhase.Publishing) {
+        return StudioEditorCommunityState(R.string.studio_community_checking)
+    }
+    val checked = result ?: return StudioEditorCommunityState(R.string.studio_community_checking)
+    val reviewed = checked.expert ?: return StudioEditorCommunityState(checked.label, action = { reload++ })
+    return StudioEditorCommunityState(
+        checked.label,
+        action = {
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    try {
+                        updateExpertStudioVisibility(context, state, reviewed)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // The next authenticated read decides the status; never guess success.
+                    } finally {
+                        reload++
+                        busy = false
+                    }
+                }
+            }
+        },
+        actionLabel = if (reviewed.hidden) {
+            R.string.studio_community_restore_action
+        } else {
+            R.string.studio_community_hide_action
+        }
+    )
 }
 
 @Composable
@@ -94,7 +165,14 @@ private fun StudioCommunityStatusControl(
     var unavailable by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
     val active = state.studioShares.phase(uid, profile)
     val community = LocalEditorCommunityIconContext.current
-    val label = studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
+    val shared = community.exactAction
+    val label = if (active != StudioSharePhase.Publishing && shared != null &&
+        profile.design.imageId != null
+    ) {
+        shared.label
+    } else {
+        studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
+    }
     val readStatus: () -> Unit = {
         if (!checking) {
             checking = true
@@ -118,7 +196,7 @@ private fun StudioCommunityStatusControl(
     if (active == StudioSharePhase.Publishing) {
         val cancel = activeShareCancellation(state, owner, uid, profile)
         CommunityPublicationIcon(label, R.string.ui_cancel, cancel)
-    } else if (!checking && reviewed != null) {
+    } else if (shared == null && !checking && reviewed != null) {
         key(state.owner, reviewed.uid, reviewed.profile) {
             ExpertEditAction(state, reviewed, label) { changed ->
                 checked = changed?.let { StudioStatusCheck(it.label, it) }
@@ -225,21 +303,10 @@ private fun ConfirmedCommunityActionIcon(label: Int, actionLabel: Int, action: (
     var confirm by remember(label, actionLabel) { mutableStateOf(false) }
     CommunityPublicationIcon(label, actionLabel, action?.let { { confirm = true } })
     if (confirm && action != null) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(actionLabel)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    action()
-                }) { Text(stringResource(actionLabel)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = false }) {
-                    Text(stringResource(R.string.ui_cancel))
-                }
-            }
-        )
+        CommunityEditorConfirmDialog(actionLabel, onDismiss = { confirm = false }, onConfirm = {
+            confirm = false
+            action()
+        })
     }
 }
 

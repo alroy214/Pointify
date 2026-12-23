@@ -22,9 +22,9 @@ internal fun editorExpertCommunityState(
 ): StudioEditorCommunityState? {
     val owner = state.owner
     val uid = owner?.expertSubmissionOwner()
-    return if (exactSavedDesign && state.firestoreExpertVisibilityEnabled &&
-        owner != null && uid != null && rememberExactExpertStudioReceipt(state, profile)
-    ) {
+    val eligible = exactSavedDesign && state.firestoreExpertVisibilityEnabled &&
+        rememberExactExpertStudioReceipt(state, profile)
+    return if (owner != null && uid != null && eligible) {
         ExpertEditorVisibilityState(state, profile, owner, uid)
     } else {
         null
@@ -115,4 +115,3 @@ private fun expertVisibilityAction(
         R.string.studio_community_hide_action
     }
 )
-

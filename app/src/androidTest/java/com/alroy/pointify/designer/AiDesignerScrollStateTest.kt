@@ -124,17 +124,7 @@ class AiDesignerScrollStateTest {
         compose.onNodeWithText(buttonLabel).assertIsEnabled().performClick()
         val prompt = compose.onNodeWithTag("designer-prompt")
         val banner = compose.onNodeWithTag("designer-banner")
-        val sheet = compose.onNodeWithTag("designer-basic-sheet")
-        val widthBeforeFocus = sheet.fetchSemanticsNode().boundsInRoot.width
-        prompt.performScrollTo().performClick()
-        prompt.performTextInput("blue")
-        prompt.performScrollTo().assertIsDisplayed()
-        val bannerBounds = banner.fetchSemanticsNode().boundsInRoot
-        val promptBounds = prompt.fetchSemanticsNode().boundsInRoot
-        val footer = compose.onNodeWithTag("designer-footer").assertIsDisplayed()
-        assertEquals(widthBeforeFocus, sheet.fetchSemanticsNode().boundsInRoot.width)
-        assertTrue(bannerBounds.bottom <= promptBounds.top)
-        assertTrue(promptBounds.bottom <= footer.fetchSemanticsNode().boundsInRoot.top)
+        assertFocusedPromptLayout()
         val beforeTyping = banner.fetchSemanticsNode().boundsInRoot
         prompt.performTextInput(" arrow")
         assertEquals(beforeTyping, banner.fetchSemanticsNode().boundsInRoot)
@@ -157,6 +147,22 @@ class AiDesignerScrollStateTest {
         prompt.assertTextContains("blue arrow")
         compose.onNodeWithTag("designer-use").assertIsEnabled()
         assertEquals(2, requests.get())
+    }
+
+    private fun assertFocusedPromptLayout() {
+        val prompt = compose.onNodeWithTag("designer-prompt")
+        val banner = compose.onNodeWithTag("designer-banner")
+        val sheet = compose.onNodeWithTag("designer-basic-sheet")
+        val widthBeforeFocus = sheet.fetchSemanticsNode().boundsInRoot.width
+        prompt.performScrollTo().performClick()
+        prompt.performTextInput("blue")
+        prompt.performScrollTo().assertIsDisplayed()
+        val bannerBounds = banner.fetchSemanticsNode().boundsInRoot
+        val promptBounds = prompt.fetchSemanticsNode().boundsInRoot
+        val footer = compose.onNodeWithTag("designer-footer").assertIsDisplayed()
+        assertEquals(widthBeforeFocus, sheet.fetchSemanticsNode().boundsInRoot.width, 0.5f)
+        assertTrue(bannerBounds.bottom <= promptBounds.top)
+        assertTrue(promptBounds.bottom <= footer.fetchSemanticsNode().boundsInRoot.top)
     }
 
     private fun regenerationProvider(

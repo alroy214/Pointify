@@ -151,7 +151,13 @@ data class PointerDesign(
         ).coerceIn(PointerLimits.HOTSPOT)
     )
     fun withShape(value: Shape): PointerDesign =
-        copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY, expertRecipe = null)
+        copy(
+            shape = value,
+            imageId = null,
+            hotspotX = value.tipX,
+            hotspotY = value.tipY,
+            expertRecipe = null
+        )
 
     internal val clickX: Float get() = if (microPointer) {
         MicroPointer.tip(

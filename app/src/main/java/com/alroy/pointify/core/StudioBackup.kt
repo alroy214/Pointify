@@ -41,7 +41,8 @@ internal sealed interface StudioBackupPreflight {
 
 internal object StudioBackups {
     const val LEGACY_VERSION = 1
-    const val VERSION = 2
+    const val RECIPE_VERSION = 2
+    const val VERSION = 3
 
     fun versionFor(saved: List<SavedPointer>): Int =
         if (saved.any { it.design.expertRecipe != null }) VERSION else LEGACY_VERSION
@@ -82,6 +83,9 @@ internal object StudioBackups {
             backup.version !in LEGACY_VERSION..VERSION -> StudioBackupError.UnsupportedVersion
             backup.version == LEGACY_VERSION && saved.any { it.design.expertRecipe != null } ->
                 StudioBackupError.InvalidDesign
+            backup.version == RECIPE_VERSION && saved.any { pointer ->
+                pointer.design.expertRecipe?.let { it.originalRasterSha256 != it.rasterSha256 } == true
+            } -> StudioBackupError.InvalidDesign
             saved.any { !isValid(it) } -> StudioBackupError.InvalidDesign
             saved.size != designIds.size -> StudioBackupError.DuplicateDesign
             favorites.any {

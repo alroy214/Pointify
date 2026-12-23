@@ -104,7 +104,9 @@ internal fun OwnPublicationsSection(
                     Modifier.fillMaxWidth().height(80.dp)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.large)
                 )
-                state.items.isEmpty() -> OwnDesignsEmpty(onPublish, enabled = !state.busy)
+                state.items.isEmpty() && !controller.expertCatalogExpected ->
+                    OwnDesignsEmpty(onPublish, enabled = !state.busy)
+                state.items.isEmpty() -> Text(stringResource(R.string.community_own_regular_empty))
             }
             if (state.items.isNotEmpty()) {
                 OwnDesignsGrid(
@@ -113,7 +115,9 @@ internal fun OwnPublicationsSection(
                     onHide = { pending = it },
                 )
             }
-            OwnExpertPublicationsSection(controller.expertCatalog, preview)
+            OwnExpertPublicationsSection(
+                controller.expertCatalog, preview, controller.expertCatalogExpected,
+            )
         }
     }
     if (pending == null) detailId?.let { id ->

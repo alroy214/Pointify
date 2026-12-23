@@ -14,6 +14,7 @@ import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.Shape
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.saveGeneratedBytes
 import com.alroy.pointify.core.saveProfile
 import com.alroy.pointify.core.validateProfileName
 import com.alroy.pointify.designer.CommunityExpertRecipe
@@ -21,6 +22,8 @@ import com.alroy.pointify.designer.ExpertCommunityCandidate
 import com.alroy.pointify.designer.ExpertCommunityShelf
 import com.alroy.pointify.designer.ExpertLocalName
 import com.alroy.pointify.designer.ExpertRasterDraft
+import com.alroy.pointify.designer.SpriteRecipeV2
+import com.alroy.pointify.designer.retain
 import com.alroy.pointify.engine.CursorGif
 import java.security.MessageDigest
 import java.util.UUID
@@ -160,14 +163,16 @@ internal class NativeCommunityStudioBridge(
         return saveOwnExpertRaster(
             local.previewBytes(),
             PointerDesign(hotspotX = .5f, hotspotY = .5f),
-            localName
+            localName,
+            candidate.recipe
         )
     }
 
     private suspend fun saveOwnExpertRaster(
         source: ByteArray,
         design: PointerDesign,
-        localName: ExpertLocalName? = null
+        localName: ExpertLocalName? = null,
+        recipe: SpriteRecipeV2? = null
     ): SavedPointer = withContext(Dispatchers.IO + NonCancellable) {
         val normalized = images.normalizedPng(source)
         val id = UUID.nameUUIDFromBytes(
@@ -180,25 +185,27 @@ internal class NativeCommunityStudioBridge(
                 val existing = current.saved.firstOrNull { it.id == id }
                 if (existing != null) {
                     val image = checkNotNull(existing.design.imageId)
-                    check(existing.design == design.copy(imageId = image).validated())
+                    check(
+                        existing.design.copy(expertRecipe = null) ==
+                            design.copy(imageId = image).validated()
+                    )
                     check(images.exportBytes(image).contentEquals(normalized))
                     val name = localName?.forExisting(existing.name) ?: existing.name
-                    return@changeAndRead if (name == existing.name) {
-                        current
-                    } else {
-                        current.copy(
-                            saved = current.saved.map {
-                                if (it.id == id) it.copy(name = name) else it
-                            }
-                        )
-                    }
+                    val retained = existing.design.expertRecipe ?: recipe?.retain(image, normalized)
+                    val next = existing.copy(
+                        name = name,
+                        design = existing.design.copy(expertRecipe = retained)
+                    )
+                    return@changeAndRead current.copy(
+                        saved = current.saved.map { if (it.id == id) next else it }
+                    )
                 }
-                val image = images.importBytes(source)
+                val image = images.saveGeneratedBytes(source)
                 createdImage = image
                 current.saveProfile(
                     id,
                     localName?.forNew ?: expertPublicTitle("image/png"),
-                    design.copy(imageId = image)
+                    design.copy(imageId = image, expertRecipe = recipe?.retain(image, normalized))
                 )
             }
             committed = true

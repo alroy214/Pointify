@@ -186,4 +186,3 @@ internal fun PointerDesign.sameRestoredRecipeDesign(
         this == expected
     }
 }
-

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 
 from expert_update_transaction import (
-    PREFIX, RECEIPT, STAGE, commit_staged_update, read_update_receipt,
+    ADMISSION, PREFIX, RECEIPT, STAGE, commit_staged_update, read_update_receipt,
 )
 from firestore_server import Document, native_erasure_operation_path
 from publication_gateway import Conflict, Denied, Unavailable
@@ -73,7 +73,9 @@ def store_fixture(visibility="hidden"):
                                           "individualVisibilityEnabled": True, "sameRecordUpdateEnabled": True},
         ("communityAccountErasureAccountGenerations", UID): {"createdAtMs": GENERATION},
         ("profiles", UID): {"handle": "cosmic_otter_1234", "displayName": "cosmic_otter_1234"},
-        TRUSTED: args["trusted"], REVIEW: args["current_review"] | {STAGE: args["stage"]},
+        TRUSTED: args["trusted"] | {ADMISSION: {"commitment": binding.commitment(UID), "state": "ready",
+                                                "lease": "b" * 64, "expiresAt": int(NOW.timestamp()) + 900,
+                                                "recipe": args["stage"]["recipe"]}}, REVIEW: args["current_review"] | {STAGE: args["stage"]},
         PUBLIC: args["public"], DELIVERY: {"schema": 1, "publication": PUBLICATION,
                                          "visibility": "hidden" if visibility == "hidden" else "current",
                                          "state": "accepted"},
@@ -140,6 +142,25 @@ class ExpertTransactionTest(unittest.TestCase):
             with self.subTest(condition=condition), self.assertRaises(expected):
                 commit_staged_update(SimpleNamespace(client=db), UID, binding, reviewed, lambda: NOW,
                                      projection_plan=projection, dispatch=lambda _: False)
+            self.assertEqual(db.batches, [])
+
+    def test_absent_expired_or_mismatched_ready_lease_never_writes(self):
+        for defect in ("absent", "expired", "claimed", "wrong_commitment", "wrong_recipe"):
+            binding, reviewed, db = store_fixture()
+            admission = db.rows[TRUSTED].fields[ADMISSION]
+            if defect == "absent":
+                del db.rows[TRUSTED].fields[ADMISSION]
+            elif defect == "expired":
+                admission["expiresAt"] = int(NOW.timestamp())
+            elif defect == "claimed":
+                admission["state"] = "claimed"
+            elif defect == "wrong_commitment":
+                admission["commitment"] = "a" * 64
+            else:
+                admission["recipe"] = {}
+            with self.subTest(defect=defect), self.assertRaises(Conflict):
+                commit_staged_update(SimpleNamespace(client=db), UID, binding, reviewed, lambda: NOW,
+                                     projection_plan=lambda *a, **kw: [], dispatch=lambda _: True)
             self.assertEqual(db.batches, [])
 
     def test_unknown_receipt_is_read_only_failure(self):

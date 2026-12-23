@@ -54,11 +54,13 @@ data class RetainedExpertRecipe(
     val imageId: String,
     val rasterSha256: String,
     val seed: Long,
-    val tokens: List<Long>
+    val tokens: List<Long>,
+    val originalRasterSha256: String = rasterSha256
 ) {
     init {
         require(imageId.matches(Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")))
         require(rasterSha256.matches(Regex("[a-f0-9]{64}")))
+        require(originalRasterSha256.matches(Regex("[a-f0-9]{64}")))
         require(seed in 0..MAX_SEED && tokens.size == RETAINED_EXPERT_TOKEN_COUNT)
         val nonZero = tokens.count { it != 0L }
         require(nonZero > 0 && tokens.take(nonZero).all { it in FIRST_TOKEN..LAST_TOKEN })

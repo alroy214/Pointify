@@ -4,7 +4,7 @@ from hashlib import sha256
 import logging
 from time import monotonic
 
-from firebase_gallery_attribution import NO_TRUSTED_JOB, UID, is_match, resolve_expert_owner
+from firebase_gallery_attribution import NO_TRUSTED_JOB, UID, is_match, resolve_expert_owner, resolve_expert_owners_exact
 from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _transaction
@@ -40,7 +40,7 @@ def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
 
 
 def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None,
-                        exact_expert_media_later=False, note=lambda *_: None):
+                        exact_expert_media_later=False, resolved_expert=None, note=lambda *_: None):
     def deny(stage):
         if collection == "designs":
             _note_regular_denial(stage)
@@ -74,8 +74,15 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
         if not is_match(owner_key, ID):
             raise Unavailable()
         use_legacy = expert_owners is not None and source.published_at is None
-        uid = resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, distinguish_absent=use_legacy,
-                                  note=note)
+        if resolved_expert is None:
+            uid = resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, distinguish_absent=use_legacy,
+                                      note=note)
+        else:
+            if ident not in resolved_expert:
+                raise Unavailable()
+            uid = resolved_expert[ident]
+            if uid is NO_TRUSTED_JOB and not use_legacy:
+                raise Unavailable()
         if uid is NO_TRUSTED_JOB:
             uid = expert_owners.get(owner_key)
             if uid is None:
@@ -156,6 +163,20 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
             rows = sorted(rows, key=lambda row: row.published_at is None)
         links = (_catalog_regular_links(db, tx, rows, check)
                  if bracketed and collection == "designs" and legacy_witnesses is not None else None)
+        resolved_expert = None
+        if bracketed and collection == "expertV2PublicMedia":
+            pairs = []
+            for row in rows:
+                check()
+                if not _name(collection, row.name) or row.fields.get("status") != "published":
+                    raise Unavailable()
+                visibility = row.fields.get("publicationVisibility", "visible")
+                if visibility == "hidden":
+                    continue
+                if visibility != "visible" or not is_match(row.fields.get("ownerKey"), ID):
+                    raise Unavailable()
+                pairs.append((row.name.rsplit("/", 1)[-1], row.fields["ownerKey"]))
+            resolved_expert = resolve_expert_owners_exact(db, tx, pairs, check, note=note)
         for row in rows:
             check()
             if collection == "designs" and legacy_witnesses is not None:
@@ -198,7 +219,7 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                     continue
             if _current_public_row(db, tx, collection, row, owners, expert_owners=expert_owners,
                                    legacy_regular_owners=regular_owners if legacy_expert_full else None,
-                                   exact_expert_media_later=bracketed, note=note):
+                                   exact_expert_media_later=bracketed, resolved_expert=resolved_expert, note=note):
                 current.append(row)
             check()
         eligible[collection] = tuple(current)

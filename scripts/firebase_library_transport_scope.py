@@ -51,6 +51,29 @@ def _attribution(body):
         return False
 
 
+def _batched_attribution(body):
+    if set(body) != {"transaction", "structuredQuery"}:
+        return False
+    try:
+        query = body["structuredQuery"]
+        values = query["where"]["fieldFilter"]["value"]["arrayValue"]["values"]
+        if type(values) is not list or not 2 <= len(values) <= 8:
+            return False
+        ids = [item["stringValue"] for item in values]
+        if (not all(type(value) is str and re.fullmatch(HEX, value) for value in ids)
+                or len(set(ids)) != len(ids)):
+            return False
+        return type(query.get("limit")) is int and query == {
+            "from": [{"collectionId": "expertV2TrustedJobs"}],
+            "select": {"fields": [{"fieldPath": k} for k in ("status", "owner", "publicationId")]},
+            "where": {"fieldFilter": {"field": {"fieldPath": "publicationId"}, "op": "IN",
+                                      "value": {"arrayValue": {"values": [{"stringValue": p} for p in ids]}}}},
+            "limit": 2 * len(ids),
+        }
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
 def _document(name):
     if type(name) is not str or not name.startswith(PREFIX + "/"):
         return False
@@ -68,7 +91,7 @@ def allows_catalog_operation(method, suffix, body):
     if suffix == ":rollback":
         return set(body) == {"transaction"}
     if suffix == ":runQuery":
-        return allows_library_query(body) or _attribution(body)
+        return allows_library_query(body) or _attribution(body) or _batched_attribution(body)
     if suffix != ":batchGet" or set(body) not in ({"transaction", "documents"}, {"transaction", "documents", "mask"}):
         return False
     docs = body["documents"]

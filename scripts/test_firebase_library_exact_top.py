@@ -1,6 +1,7 @@
 """Synthetic complete Firestore snapshot, exact artifact and retirement tests."""
 from dataclasses import replace
 import json
+from copy import deepcopy
 from base64 import b64decode
 from hashlib import sha256
 from io import BytesIO
@@ -110,11 +111,13 @@ class Store:
         query = body["structuredQuery"]
         collection = query["from"][0]["collectionId"]
         if collection == "expertV2TrustedJobs":
-            ident = query["where"]["fieldFilter"]["value"]["stringValue"]
-            if ident not in self.jobs:
-                return [{"readTime": CUTOFF}]
-            job, value = self.jobs[ident]
-            return [{"readTime": CUTOFF, "document": {"name": self.path((collection, job)), "fields": fields(value)}}]
+            assert allows_catalog_operation(method, suffix, body)
+            query_filter = query["where"]["fieldFilter"]
+            ids = ([query_filter["value"]["stringValue"]] if query_filter["op"] == "EQUAL"
+                   else [value["stringValue"] for value in query_filter["value"]["arrayValue"]["values"]])
+            result = [{"readTime": CUTOFF, "document": {"name": self.path((collection, job)), "fields": fields(value)}}
+                      for ident in ids if ident in self.jobs for job, value in [self.jobs[ident]]]
+            return result or [{"readTime": CUTOFF}]
         assert allows_library_query(body)
         selected = set(COLLECTIONS[collection][1])
         after = query.get("startAt", {"values": [{"referenceValue": ""}]})["values"][0]["referenceValue"]
@@ -279,6 +282,87 @@ class ExactTopTest(unittest.TestCase):
         self.assertEqual(6, len(next_payloads))
         self.assertEqual(1, len(next_expert["rows"]))
         self.assertNotEqual(regular["revision"], next_regular["revision"])
+
+
+    def test_exact_expert_attribution_batches_reduce_query_and_review_round_trips(self):
+        db, _, _, expected = populated()
+        for index in range(3, 7):
+            db.insert_expert(index, date(12 - index), expected[0])
+        request, read = db.request, db.read
+        query_sizes, review_sizes = [], []
+
+        def request_checked(method, suffix, body):
+            query = body["structuredQuery"]
+            if query["from"][0]["collectionId"] == "expertV2TrustedJobs":
+                self.assertTrue(allows_catalog_operation(method, suffix, body))
+                self.assertEqual(query["where"]["fieldFilter"]["op"], "IN")
+                count = len(query["where"]["fieldFilter"]["value"]["arrayValue"]["values"])
+                query_sizes.append(count)
+                self.assertEqual(query["limit"], 2 * count)
+                for change in ("extra_field", "duplicate", "bad_limit", "wrong_collection", "upper", "without_tx", "too_many"):
+                    candidate = deepcopy(body)
+                    target = candidate["structuredQuery"]
+                    members = target["where"]["fieldFilter"]["value"]["arrayValue"]["values"]
+                    if change == "extra_field":
+                        target["select"]["fields"].append({"fieldPath": "payload"})
+                    elif change == "duplicate":
+                        members[1] = members[0]
+                    elif change == "bad_limit":
+                        target["limit"] += 1
+                    elif change == "wrong_collection":
+                        target["from"][0]["collectionId"] = "users"
+                    elif change == "upper":
+                        members[0] = {"stringValue": "A" * 64}
+                    elif change == "without_tx":
+                        del candidate["transaction"]
+                    else:
+                        members.extend({"stringValue": f"{i:064x}"} for i in range(9))
+                        target["limit"] = 2 * len(members)
+                    self.assertFalse(allows_catalog_operation(method, suffix, candidate))
+            return request(method, suffix, body)
+
+        def read_checked(tx, *paths, mask=None, require_complete):
+            if paths and paths[0][0] == "expertV2PrivateReviews":
+                self.assertEqual(mask, ["ownerUid"])
+                self.assertTrue(require_complete)
+                self.assertTrue(allows_catalog_operation("POST", ":batchGet", {
+                    "transaction": tx, "documents": [db.path(path) for path in paths],
+                    "mask": {"fieldPaths": mask},
+                }))
+                review_sizes.append(len(paths))
+            return read(tx, *paths, mask=mask, require_complete=require_complete)
+
+        db.request, db.read = request_checked, read_checked
+        result = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, discovery_factory=lambda: db,
+        )
+        self.assertEqual(6, len(result[1]["rows"]))
+        self.assertEqual([6], query_sizes)
+        self.assertEqual([6], review_sizes)
+
+    def test_exact_batched_attribution_rejects_duplicate_and_unexpected_results(self):
+        for kind in ("duplicate", "unexpected", "unattested"):
+            db, _, _, _ = populated()
+            request = db.request
+
+            def corrupt(method, suffix, body):
+                rows = request(method, suffix, body)
+                if body["structuredQuery"]["from"][0]["collectionId"] != "expertV2TrustedJobs":
+                    return rows
+                rows = deepcopy(rows)
+                if kind == "duplicate":
+                    return rows + [rows[0]]
+                if kind == "unexpected":
+                    rows[0]["document"]["fields"]["publicationId"] = {"stringValue": "c" * 64}
+                else:
+                    del rows[0]["readTime"]
+                return rows
+
+            db.request = corrupt
+            with self.subTest(kind=kind), self.assertRaises(Unavailable):
+                review_exact_public_library(
+                    db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, discovery_factory=lambda: db,
+                )
 
     def test_full_expert_reads_six_current_rows_in_three_pairs(self):
         from firestore_server import FirestoreError

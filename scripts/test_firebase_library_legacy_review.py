@@ -427,3 +427,27 @@ class ManualOwnerDispatchTest(unittest.TestCase):
                          HTTP_X_POINTIFY_REPAIR_AUTHORIZATION="test")[0:2])
         lane.prepare.assert_called_once()
         lane.apply.assert_called_once()
+
+class RenderOwnerReviewBundleTest(unittest.TestCase):
+    def test_render_curated_copy_stages_exact_review_module_and_imports(self):
+        from pathlib import Path
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+
+        repo = Path(__file__).resolve().parent.parent
+        stage = (repo / "prototypes/expert-community-publisher/hosting/stage-preview.sh").read_text()
+        render_section = stage.split('if [[ "$platform" == render ]]; then\n', 1)[1].split("\nfi\n", 1)[0]
+        command = 'cp "$repo/scripts/firebase_library_legacy_review.py" "$dest/"'
+        self.assertEqual(1, render_section.count(command))
+        with TemporaryDirectory() as directory:
+            target = Path(directory) / "firebase_library_legacy_review.py"
+            subprocess.run(["bash", "-c", 'set -euo pipefail; repo=$1; dest=$2; ' + command,
+                            "fixture", str(repo), directory], check=True)
+            self.assertEqual((repo / "scripts" / target.name).read_bytes(), target.read_bytes())
+            # Inherits the fixture's network namespace and credential-free environment.
+            # Confirm import comes from the exact staged path, not the source tree.
+            subprocess.run([sys.executable, "-c", "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                            "import firebase_library_legacy_review as module; "
+                            "assert Path(module.__file__).resolve() == Path(sys.argv[1]) / 'firebase_library_legacy_review.py'; "
+                            "assert callable(module.make_manual_owner_repair)", directory], check=True)

@@ -208,3 +208,35 @@ class WorkflowBundleTests(unittest.TestCase):
                         proof._open_verified_session(dict(proof._EXPECTED), capture=True, note=notes.append)
                 self.assertEqual("render-manifest-" + reason, notes[-1])
                 self.assertNotIn("sensitive", str(raised.exception))
+
+    def test_read_proof_failure_reports_only_fixed_stage_and_stays_fail_closed(self):
+        fixture = Fixture()
+        wire, manifest = frame(fixture), canonical(fixture.data)
+        good_bundle = lambda: Response(proof._BUNDLE, wire, "application/octet-stream")
+        cases = (
+            ("workflow-identity", {"GITHUB_REF": "private synthetic detail"}, None, []),
+            ("oidc-request", {}, OSError("private synthetic detail"), []),
+            ("render-bundle-token", {}, "invalid token", []),
+            ("render-bundle-timeout", {}, None, [TimeoutError("private synthetic detail")]),
+            ("render-bundle-transport", {}, None, [OSError("private synthetic detail")]),
+            ("render-bundle-url", {}, None, [Response("https://example.invalid", wire, "application/octet-stream")]),
+            ("render-bundle-content-type", {}, None, [Response(proof._BUNDLE, wire, "application/json")]),
+            ("render-bundle-content-length", {}, None, [Response(proof._BUNDLE, wire, "application/octet-stream", length="")]),
+            ("render-bundle-payload", {}, None, [Response(proof._BUNDLE, b"invalid private synthetic detail", "application/octet-stream")]),
+            ("render-manifest-invalid", {}, None, [good_bundle(), Response(proof._MANIFEST, b"{}", "application/json")]),
+        )
+        for stage, override, token, replies in cases:
+            with self.subTest(stage=stage):
+                with patch.object(proof, "build_opener") as opener, patch.object(proof, "_mint_job_token") as mint, patch("builtins.print") as printed:
+                    if isinstance(token, Exception):
+                        mint.side_effect = token
+                    else:
+                        mint.return_value = token or "fixture.signed.jwt"
+                    opener.return_value.open.side_effect = replies
+                    with self.assertRaises(SystemExit) as raised:
+                        proof.main(dict(proof._EXPECTED) | override)
+                    self.assertEqual("Complete cursor-library proof unavailable. No publication or artifact was written.", str(raised.exception))
+                    printed.assert_called_once_with("Cursor-library proof failed at: " + stage)
+                    self.assertEqual(len(replies), opener.return_value.open.call_count)
+                    if stage == "workflow-identity":
+                        mint.assert_not_called()

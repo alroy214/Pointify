@@ -4,7 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -136,21 +143,47 @@ private fun EditorCommunityShareMenu(
     communityStatus: Int?,
     vectorCommunityState: StudioEditorCommunityState?
 ) {
+    val action = communityShareAction(
+        vectorCommunityState, communityStatus, publishDraft, profile, draft, actions
+    )
+    val label = vectorCommunityState?.actionLabel
+    var confirm by remember(profile, communityStatus, label) { mutableStateOf(false) }
+    val menuAction = action?.let {
+        if (communityActionRequiresConfirmation(label)) {
+            { confirm = true }
+        } else {
+            it
+        }
+    }
     EditorShareMenu(
         profile,
         actions,
         shareImage,
-        communityShareAction(
-            vectorCommunityState,
-            communityStatus,
-            publishDraft,
-            profile,
-            draft,
-            actions
-        ),
+        menuAction,
         communityBlocker,
         communityStatus,
-        vectorCommunityState?.actionLabel
+        label
+    )
+    if (confirm && action != null && label != null) {
+        CommunityEditorConfirmDialog(label, onDismiss = { confirm = false }, onConfirm = {
+            confirm = false
+            action()
+        })
+    }
+}
+
+internal fun communityActionRequiresConfirmation(label: Int?): Boolean =
+    label == R.string.studio_community_hide_action ||
+        label == R.string.studio_community_restore_action ||
+        label == R.string.studio_community_update_action
+
+@Composable
+internal fun CommunityEditorConfirmDialog(label: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(label)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(label)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } }
     )
 }
 

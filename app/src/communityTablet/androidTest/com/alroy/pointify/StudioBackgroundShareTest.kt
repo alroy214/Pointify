@@ -37,6 +37,46 @@ class StudioBackgroundShareTest {
     val compose = createComposeRule()
 
     @Test
+    fun publishedShareMenuAndStatusIconUseOneConfirmedAction() {
+        val profile = SavedPointer("fixture", "Test design", PointerDesign())
+        val actions = DesignActions(emptySet(), true, {}, {}, {})
+        var calls = 0
+        val shared = StudioEditorCommunityState(
+            R.string.library_community_published,
+            action = { calls++ },
+            actionLabel = R.string.studio_community_hide_action
+        )
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    EditorCommunityShareMenu(
+                        profile, actions, {}, profile.design, null, null, shared.label, shared
+                    )
+                    ConfirmedCommunityActionIcon(
+                        shared.label, requireNotNull(shared.actionLabel), shared.action
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithTag("publish-saved-design").performClick()
+        compose.onNodeWithTag("studio-community-dismiss").performClick()
+        compose.runOnIdle { assertEquals(0, calls) }
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithTag("publish-saved-design").performClick()
+        compose.onNodeWithTag("studio-community-confirm").performClick()
+        compose.runOnIdle { assertEquals(1, calls) }
+        compose.onNodeWithTag("studio-community-status").performClick()
+        compose.onNodeWithTag("studio-community-hint-action").performClick()
+        compose.onNodeWithTag("studio-community-dismiss").performClick()
+        compose.runOnIdle { assertEquals(1, calls) }
+        compose.onNodeWithTag("studio-community-status").performClick()
+        compose.onNodeWithTag("studio-community-hint-action").performClick()
+        compose.onNodeWithTag("studio-community-confirm").performClick()
+        compose.runOnIdle { assertEquals(2, calls) }
+    }
+
+    @Test
     fun shareMenuLeavesLocalDesignAndEditorAvailableDuringUnknownRemoteWrite() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = StudioStore(context)

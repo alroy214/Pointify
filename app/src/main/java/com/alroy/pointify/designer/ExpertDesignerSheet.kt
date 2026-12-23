@@ -5,14 +5,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -221,13 +225,15 @@ private fun ExpertDesignerSheet(
 ) {
     val interactive = LocalDesignerForeground.current && !state.generating
     BoxWithConstraints(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+            .padding(12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.widthIn(
                 max = 640.dp
-            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp))
+            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)).imePadding()
                 .testTag("designer-expert-sheet"),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow

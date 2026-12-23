@@ -479,11 +479,16 @@ private fun AppearanceLayoutPanel(
         ) { value ->
             update { it.copy(bottomNavigation = value) }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            TextButton(onClick = onResetAppearance) {
-                Text(stringResource(R.string.ui_reset_app_appearance))
-            }
+        AppearanceResetFooter(onResetAppearance)
+    }
+}
+
+@Composable
+private fun AppearanceResetFooter(onResetAppearance: () -> Unit) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        TextButton(onClick = onResetAppearance) {
+            Text(stringResource(R.string.ui_reset_app_appearance))
         }
     }
 }

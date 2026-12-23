@@ -5,7 +5,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.designer.rehydrateSavedExpertPublication
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.security.MessageDigest
+import java.util.zip.CRC32
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,9 +127,52 @@ class ProfileFilesTest {
         }
     }
 
-    private fun syntheticExpertImage(): String {
+    @Test fun losslessPngSanitationPreservesOriginalRecipeButNotChangedPixels() {
+        val source = syntheticExpertImage()
+        val archived = pngWithText(images.exportBytes(source))
+        val originalSha = rasterDigest(archived)
+        val recipe = syntheticRecipe(source).copy(
+            rasterSha256 = originalSha,
+            originalRasterSha256 = originalSha
+        )
+        val restored = images.importUserBytes(archived)
+        val changed = syntheticExpertImage(0xffabcdef.toInt())
+        try {
+            val rebound = images.rebindExpertRecipe(recipe, archived, restored)
+            assertEquals(recipe.originalRasterSha256, rebound.originalRasterSha256)
+            assertEquals(recipe.tokens, rebound.tokens)
+            assertNotEquals(recipe.rasterSha256, rebound.rasterSha256)
+            assertTrue(rebound.matchesArchiveRaster(images.exportBytes(restored)))
+            assertTrue(
+                runCatching { images.rebindExpertRecipe(recipe, archived, changed) }.isFailure
+            )
+        } finally {
+            listOf(source, restored, changed).forEach(images::remove)
+        }
+    }
+
+    private fun pngWithText(bytes: ByteArray): ByteArray {
+        val type = "tEXt".toByteArray(Charsets.US_ASCII)
+        val payload = "Fixture\u0000removed on normalization".toByteArray(Charsets.US_ASCII)
+        val crc = CRC32().apply {
+            update(type)
+            update(payload)
+        }
+        val chunk = ByteArrayOutputStream().also { output ->
+            DataOutputStream(output).use { data ->
+                data.writeInt(payload.size)
+                data.write(type)
+                data.write(payload)
+                data.writeInt(crc.value.toInt())
+            }
+        }.toByteArray()
+        val iend = bytes.size - 12
+        return bytes.copyOfRange(0, iend) + chunk + bytes.copyOfRange(iend, bytes.size)
+    }
+
+    private fun syntheticExpertImage(color: Int = 0xff123456.toInt()): String {
         val bitmap = Bitmap.createBitmap(18, 18, Bitmap.Config.ARGB_8888)
-        for (x in 7..10) for (y in 7..10) bitmap.setPixel(x, y, 0xff123456.toInt())
+        for (x in 7..10) for (y in 7..10) bitmap.setPixel(x, y, color)
         val bytes = ByteArrayOutputStream().also {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             bitmap.recycle()
@@ -136,10 +181,13 @@ class ProfileFilesTest {
     }
 
     private fun syntheticRecipe(imageId: String): RetainedExpertRecipe {
-        val digest = MessageDigest.getInstance("SHA-256").digest(images.exportBytes(imageId))
-            .joinToString("") { "%02x".format(it) }
+        val digest = rasterDigest(images.exportBytes(imageId))
         return RetainedExpertRecipe(imageId, digest, 19L, listOf(3L) + List(11) { 0L })
     }
+
+    private fun rasterDigest(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
 
     @Test fun rejectsInvalidVersionAndOutOfRangeSize() {
         val data = ProfileFiles.encode(SavedPointer("id", "Pointer", PointerDesign()), images)

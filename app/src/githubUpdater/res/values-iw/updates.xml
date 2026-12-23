@@ -60,7 +60,7 @@
     <string name="updates_latest_with_version">עדכני · %1$s</string>
     <string name="updates_installed_newer_with_version">הגרסה העדכנית בערוץ: %1$s (הגרסה המותקנת חדשה יותר)</string>
     <string name="updates_transfer_failed">לא הצלחנו להוריד או לבדוק את העדכון. נסה שוב.</string>
-    <string name="updates_transfer_ready">העדכון מוכן. Android ישאל אם להתקין אותו.</string>
+    <string name="updates_transfer_ready">העדכון מוכן להתקנה</string>
     <string name="updates_install_apk">התקן עדכון</string>
     <string name="updates_install_unavailable">לא הצלחנו לפתוח את מסך ההתקנה של העדכון.</string>
     <string name="updates_transfer_paused">ממתין לחידוש ההורדה…</string>

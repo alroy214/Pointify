@@ -41,7 +41,8 @@ import org.junit.Test
 class NamedCursorSyncTest {
     // Queue IO completions for the Compose test clock running on Android Main.
     @OptIn(ExperimentalTestApi::class)
-    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
+    @get:Rule
+    val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test
     fun offlineSaveReappearsExactlyOnceAfterReloginEvenWhenAcknowledgementIsLost() {

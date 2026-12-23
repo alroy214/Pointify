@@ -21,15 +21,22 @@ private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? 
         )
     }
 
+private fun retainedRecipeInteger(value: Any): Long = when (value) {
+    is Int -> value.toLong()
+    is Long -> value
+    else -> error("Invalid Expert recipe integer")
+}
+
 private fun parseRetainedExpertRecipe(o: JSONObject): RetainedExpertRecipe? =
     o.optJSONObject("expertRecipe")?.let { recipe ->
         runCatching {
             val tokens = recipe.getJSONArray("tokens")
+            require(tokens.length() == 12)
             RetainedExpertRecipe(
-                recipe.getString("imageId"),
-                recipe.getString("sha256"),
-                recipe.getLong("seed"),
-                List(tokens.length()) { tokens.getLong(it) }
+                recipe.get("imageId") as String,
+                recipe.get("sha256") as String,
+                retainedRecipeInteger(recipe.get("seed")),
+                List(tokens.length()) { retainedRecipeInteger(tokens.get(it)) }
             )
         }.getOrNull()
     }

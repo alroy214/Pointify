@@ -177,15 +177,16 @@ internal fun EditorShareMenu(
                 modifier = Modifier.testTag("publish-saved-design")
             )
         }
-        if (secondaryCommunityAction != null && secondaryCommunityActionLabel != null) {
-            EditorMenuItem(
-                secondaryCommunityActionLabel,
-                StudioGlyph.Community.drawable,
-                "editor-secondary-community-action"
-            ) {
-                close()
-                secondaryCommunityAction()
-            }
+        SecondaryCommunityMenuItem(secondaryCommunityActionLabel, secondaryCommunityAction, close)
+    }
+}
+
+@Composable
+private fun SecondaryCommunityMenuItem(label: Int?, action: (() -> Unit)?, close: () -> Unit) {
+    if (action != null && label != null) {
+        EditorMenuItem(label, StudioGlyph.Community.drawable, "editor-secondary-community-action") {
+            close()
+            action()
         }
     }
 }

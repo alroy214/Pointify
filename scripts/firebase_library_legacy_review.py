@@ -5,6 +5,7 @@ must use the existing bounded catalog transport. Repair contract remains dormant
 """
 from dataclasses import dataclass
 import re
+from secrets import token_hex
 from threading import Lock
 from time import monotonic
 
@@ -174,6 +175,7 @@ APPLY_CLAIMS = CLAIMS | {
 _PLAN_SECONDS = 300
 _USED_SECONDS = 900
 _MAX_USED = 8
+_REPAIR_PURPOSE = "pointify-preview-legacy-regular-create-only:v1"
 
 
 def _signed_run(env, keys, *, apply=False):
@@ -214,18 +216,38 @@ class _PrivatePlan:
     identity: tuple
     revisions: tuple
     approved: tuple
+    nonce: str
     expires: float
+
+
+@dataclass(frozen=True, repr=False)
+class VerifiedRepairAuthorization:
+    """Claims returned only by a trusted, independent operator-approval verifier.
+
+    Never deserialize these claims directly from the requesting job. The future
+    issuer must present exact witnessed identities/revisions privately for explicit
+    approval, not infer consent from nonunique public captions or old migration scope.
+    Its signature, purpose and validity must be independently verified.
+    """
+    purpose: str
+    identity: tuple
+    nonce: str
+    revisions: tuple
 
 
 class DormantLegacyRepair:
     """One process-local plan; restart or another worker cannot apply it.
 
     No durable storage, external selector, token, or payload retained; consumed
-    attempts are temporarily retained to refuse implicit retries. Requires a
-    separately protected same-run apply identity; not wired to any endpoint.
+    attempts are temporarily retained within this worker, not a durable replay
+    guarantee. A fresh random nonce invalidates approval after restart/reprepare.
+    Requires independently verified exact operator authorization and a separately
+    protected same-run apply identity; not wired to any endpoint. Expiry checks
+    gate admission and precommit only, not network commit completion.
     """
-    def __init__(self, *, clock=monotonic):
+    def __init__(self, *, clock=monotonic, verify_authorization=None):
         self._clock = clock
+        self._verify_authorization = verify_authorization
         self._lock = Lock()
         self._plan = None
         self._used = {}
@@ -252,19 +274,19 @@ class DormantLegacyRepair:
         identity = _signed_run(env, keys)
         result, missing = self._current_review(db_factory, approved)
         revisions = _exact_revisions(missing)
-        if result["missing"] != len(revisions):
+        if result["missing"] != len(revisions) or len(revisions) > BATCH_SIZE:
             raise Unavailable()
         with self._lock:
             self._prune()
             if self._plan is not None or identity in self._used or len(self._used) >= _MAX_USED:
                 raise Unavailable()
             now = self._clock()
-            self._plan = _PrivatePlan(identity, revisions, approved, now + _PLAN_SECONDS)
+            self._plan = _PrivatePlan(identity, revisions, approved, token_hex(32), now + _PLAN_SECONDS)
             self._used[identity] = now + _USED_SECONDS
         return result
 
     def apply(self, env, keys, db_factory, approved, writer_factory, native_pin, *,
-              read_witness=read_legacy_public_regular_witness, render_png=None):
+              authorization=None, read_witness=read_legacy_public_regular_witness, render_png=None):
         identity = _signed_run(env, keys, apply=True)
         with self._lock:
             self._prune()
@@ -280,6 +302,18 @@ class DormantLegacyRepair:
         check()
         if approved != plan.approved:
             raise Unavailable()
+        # The old approved batch is read-only classification context, never a grant
+        # for newly discovered selectors. No issuer/verifier is wired by this draft.
+        if authorization is None or not callable(self._verify_authorization):
+            raise Unavailable()
+        try:
+            claims = self._verify_authorization(authorization)
+        except Exception:
+            raise Unavailable() from None
+        expected = VerifiedRepairAuthorization(_REPAIR_PURPOSE, identity, plan.nonce, plan.revisions)
+        if type(claims) is not VerifiedRepairAuthorization or claims != expected:
+            raise Unavailable()
+        check()
         result, missing = self._current_review(db_factory, approved)
         if result["missing"] != len(plan.revisions) or _exact_revisions(missing) != plan.revisions:
             raise Unavailable()
@@ -315,4 +349,3 @@ class DormantLegacyRepair:
             return len(paths), [db.write(path, row, exists=False) for path, row in zip(paths, rows, strict=True)]
 
         return db.transact(create)
-

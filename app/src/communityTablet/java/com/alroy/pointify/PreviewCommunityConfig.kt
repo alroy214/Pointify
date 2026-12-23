@@ -23,7 +23,8 @@ internal class PreviewCommunityConfig(
     val regularDurableWakeEnabled: Boolean = false,
     val ownerExpertCatalogEnabled: Boolean = false,
     val ownerExpertReadOrigin: String? = null,
-    val publicExpertAvatarEnabled: Boolean = false
+    val publicExpertAvatarEnabled: Boolean = false,
+    val expertCreatorSourceAliasEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -77,7 +78,11 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         ownerExpertReadOrigin = publicationOrigin.takeIf { ownerCatalogReady },
         publicExpertAvatarEnabled =
         ownerCatalogReady &&
-            json.opt("enablePublicExpertAvatar") == true
+            json.opt("enablePublicExpertAvatar") == true,
+        expertCreatorSourceAliasEnabled =
+        json.opt("enableExpertMedia") == true &&
+            publicationOrigin == "https://pointify-expert-preview-backup.onrender.com" &&
+            json.opt("enableExpertCreatorSourceAlias") == true
     )
 }.getOrNull()
 

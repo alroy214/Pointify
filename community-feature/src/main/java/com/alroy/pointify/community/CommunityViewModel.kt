@@ -81,8 +81,8 @@ class CommunityViewModel(
 
     val canBrowseOwnDesigns: Boolean get() = canInteract && catalog.supportsOwnerExpertCatalog
 
-    fun openMyPublishedShapes(authenticatedOwner: String) {
-        if (closed || !canBrowseOwnDesigns || authenticatedOwner.isBlank()) return
+    fun openMyPublishedShapes(authenticatedOwner: String): Boolean {
+        if (closed || !canBrowseOwnDesigns || authenticatedOwner.isBlank()) return false
         val old = mutable.value
         mutable.value = old.copy(
             collection = CatalogCollection.DESIGNS,
@@ -91,6 +91,7 @@ class CommunityViewModel(
             gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = null, search = "")),
         )
         refresh()
+        return true
     }
 
     fun clearMyPublishedShapes() {
@@ -103,8 +104,9 @@ class CommunityViewModel(
         refresh()
     }
 
-    fun ensureLoaded() {
-        if (!galleryInitialized && galleryJob?.isActive != true) refresh()
+    fun ensureLoaded(refreshOnEntry: Boolean = false) {
+        val reopenGallery = refreshOnEntry && mutable.value.screen == CommunityScreen.GALLERY
+        if ((!galleryInitialized || reopenGallery) && galleryJob?.isActive != true) refresh()
     }
 
     fun refresh() {

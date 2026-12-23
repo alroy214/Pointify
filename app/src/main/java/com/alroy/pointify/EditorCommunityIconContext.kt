@@ -7,6 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -17,6 +19,9 @@ import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
+import com.alroy.pointify.designer.rehydrateSavedExpertPublication
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class EditorCommunityIconContext(
     val label: Int? = null,
@@ -32,6 +37,20 @@ internal fun savedExpertShareReview(
     knownStatus: Int?
 ): (() -> Unit)? = expertShare.takeIf {
     exactSaved?.design?.imageId != null && !hasReceipt && knownStatus == null
+}
+
+@Composable
+internal fun rememberRetainedExpertPublication(
+    profile: SavedPointer?,
+    images: LocalImages
+): ExpertEditorPublication? {
+    val candidate by produceState<ExpertEditorPublication?>(null, profile, images) {
+        value = null
+        if (profile?.design?.expertRecipe != null) {
+            value = withContext(Dispatchers.IO) { rehydrateSavedExpertPublication(profile, images) }
+        }
+    }
+    return candidate?.takeIf { it.candidate.savedSource == profile }
 }
 
 internal data class ExpertShareActions(val share: (() -> Unit)?, val review: (() -> Unit)?)
@@ -65,7 +84,8 @@ internal fun studioStatusHistory(
     idle: Boolean,
     images: LocalImages
 ): @Composable () -> Unit = {
-    val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported
+    val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported &&
+        community.reviewExpert == null && community.publish == null && !expertReceipt
     StudioEditorHistory(
         profile,
         expertReceipt,

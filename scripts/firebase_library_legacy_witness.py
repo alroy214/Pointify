@@ -10,7 +10,7 @@ from firebase_gallery_attribution import UID, is_match
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, PrivateCatalogRow, _name, _page, _transaction
-from firestore_server import Timestamp, decode_fields, native_erasure_operation_path
+from firestore_server import Timestamp, decode_fields, gallery_read_deadline, native_erasure_operation_path
 
 MAX_LEGACY_CURRENT = 6
 MAX_REPLY = 16_384

@@ -3,11 +3,14 @@ package com.alroy.pointify.core
 import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.designer.rehydrateSavedExpertPublication
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,6 +73,72 @@ class ProfileFilesTest {
             images.remove(id)
             imported?.let { images.remove(it) }
         }
+    }
+
+    @Test fun exactExpertRecipeSurvivesPortableV3AndKeepsLegacyFingerprints() {
+        val source = syntheticExpertImage()
+        var restoredImage: String? = null
+        try {
+            val recipe = syntheticRecipe(source)
+            val original = SavedPointer(
+                "local-id",
+                "Expert",
+                PointerDesign(imageId = source, expertRecipe = recipe)
+            )
+            val encoded = ProfileFiles.encode(original, images)
+            val metadata = JSONObject(encoded.toString(Charsets.UTF_8))
+            assertEquals(3, metadata.getInt("version"))
+            assertFalse(metadata.has("imageId"))
+            val restored = ProfileFiles.decode(encoded, images)
+            restoredImage = restored.design.imageId
+            assertEquals(
+                recipe.copy(imageId = requireNotNull(restoredImage)),
+                restored.design.expertRecipe
+            )
+            val candidate = requireNotNull(rehydrateSavedExpertPublication(restored, images))
+            assertEquals(restored, candidate.candidate.savedSource)
+            assertEquals(recipe.tokens, candidate.candidate.recipe.tokens().toList())
+            val legacy = ProfileFiles.encode(original, images, includeExpertRecipe = false)
+            assertEquals(1, JSONObject(legacy.toString(Charsets.UTF_8)).getInt("version"))
+            assertFalse(JSONObject(legacy.toString(Charsets.UTF_8)).has("expertSeed"))
+        } finally {
+            images.remove(source)
+            restoredImage?.let(images::remove)
+        }
+    }
+
+    @Test fun studioSnapshotRetainsOnlyExactTypedRecipeMetadata() {
+        val source = syntheticExpertImage()
+        try {
+            val recipe = syntheticRecipe(source)
+            val design = PointerDesign(imageId = source, expertRecipe = recipe)
+            val store = StudioStore(InstrumentationRegistry.getInstrumentation().targetContext)
+            val snapshot = store.encodeDraftSnapshot(design)
+            assertEquals(design, store.decodeDraftSnapshot(snapshot))
+            val corrupt = JSONObject(snapshot)
+            corrupt.getJSONObject("expertRecipe").getJSONArray("tokens").put(0, 3.5)
+            val rejected = store.decodeDraftSnapshot(corrupt.toString())
+            assertNull(rejected.expertRecipe)
+            assertEquals(source, rejected.imageId)
+        } finally {
+            images.remove(source)
+        }
+    }
+
+    private fun syntheticExpertImage(): String {
+        val bitmap = Bitmap.createBitmap(18, 18, Bitmap.Config.ARGB_8888)
+        for (x in 7..10) for (y in 7..10) bitmap.setPixel(x, y, 0xff123456.toInt())
+        val bytes = ByteArrayOutputStream().also {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            bitmap.recycle()
+        }.toByteArray()
+        return images.saveGeneratedBytes(bytes)
+    }
+
+    private fun syntheticRecipe(imageId: String): RetainedExpertRecipe {
+        val digest = MessageDigest.getInstance("SHA-256").digest(images.exportBytes(imageId))
+            .joinToString("") { "%02x".format(it) }
+        return RetainedExpertRecipe(imageId, digest, 19L, listOf(3L) + List(11) { 0L })
     }
 
     @Test fun rejectsInvalidVersionAndOutOfRangeSize() {

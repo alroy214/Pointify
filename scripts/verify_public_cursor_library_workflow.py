@@ -41,6 +41,23 @@ FRESH_DIAGNOSTICS = frozenset({
 })
 
 
+BUNDLE_DIAGNOSTICS = frozenset({
+    "render-bundle-deadline", "render-bundle-http", "render-bundle-url",
+    "render-bundle-content-type", "render-bundle-content-encoding", "render-bundle-content-length",
+    "render-bundle-trailing-body", "render-bundle-body", "render-bundle-timeout",
+    "render-bundle-transport", "render-bundle-payload", "render-bundle-token",
+})
+PROOF_DIAGNOSTICS = FRESH_DIAGNOSTICS | BUNDLE_DIAGNOSTICS | frozenset({
+    "workflow-identity", "oidc-request", "render-bundle-proof", "render-manifest-freshness",
+})
+
+
+class _BundleUnavailable(Unavailable):
+    def __init__(self, reason):
+        self.reason = reason if reason in BUNDLE_DIAGNOSTICS else "render-bundle-body"
+        super().__init__(self.reason)
+
+
 class _FreshUnavailable(Unavailable):
     def __init__(self, reason):
         self.reason = reason if reason in FRESH_DIAGNOSTICS else "render-manifest-body"
@@ -56,9 +73,11 @@ def _checked_get(endpoint, token, *, bound, deadline, consume):
     def fail(reason):
         if is_manifest:
             raise _FreshUnavailable("render-manifest-" + reason)
-        raise Unavailable()
+        raise _BundleUnavailable("render-bundle-" + reason)
 
     if type(token) is not str or not 1 <= len(token) <= 8192 or not _TOKEN.fullmatch(token):
+        if not is_manifest:
+            raise _BundleUnavailable("render-bundle-token")
         raise Unavailable()
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -121,7 +140,14 @@ def _checked_get(endpoint, token, *, bound, deadline, consume):
                         return bytes(body)
                     body.extend(part)
                 fail("content-length")
-            result = consume(read, advertised)
+            try:
+                result = consume(read, advertised)
+            except _BundleUnavailable:
+                raise
+            except (Unavailable, ValueError, TypeError, KeyError):
+                if not is_manifest:
+                    raise _BundleUnavailable("render-bundle-payload") from None
+                raise
             if read(1):
                 fail("trailing-body")
             return result
@@ -189,6 +215,7 @@ def _bundle(read, advertised, *, capture=False):
 def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUDIENCE, note=lambda _: None,
                            defer_initial_refresh=False):
     if any(env.get(key) != value for key, value in job_identity.items()):
+        note("workflow-identity")
         raise Unavailable()
     deadline = monotonic() + _VERIFY_SECONDS
     try:
@@ -222,13 +249,16 @@ def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUD
         if not defer_initial_refresh:
             assert_fresh()
         return result, assert_fresh
+    except _BundleUnavailable as error:
+        note(error.reason)
+        raise Unavailable() from None
     except Exception:
         raise Unavailable() from None
 
 
-def verify_from_workflow(env):
+def verify_from_workflow(env, *, note=lambda _: None):
     # Ordinary read proof never retains the verified PNG or profile bytes.
-    result, _ = _open_verified_session(env, capture=False)
+    result, _ = _open_verified_session(env, capture=False, note=note)
     return result
 
 
@@ -341,9 +371,12 @@ def main(env):
         return
     if mode != "false" or env.get("POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA"):
         raise SystemExit("Invalid ledger review options. No publication or artifact was written.")
+    notes = []
     try:
-        regular, expert, files = verify_from_workflow(env)
+        regular, expert, files = verify_from_workflow(env, note=notes.append)
     except Unavailable:
+        stage = notes[-1] if notes and notes[-1] in PROOF_DIAGNOSTICS else "proof-unavailable"
+        print("Cursor-library proof failed at: " + stage)
         raise SystemExit("Complete cursor-library proof unavailable. No publication or artifact was written.") from None
     print(f"Verified complete cursor-library snapshot: {regular} Regular, {expert} Expert, {files} files. No writes.")
 

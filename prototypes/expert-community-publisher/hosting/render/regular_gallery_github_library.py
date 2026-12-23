@@ -3,9 +3,11 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import re
+from time import monotonic
 
 from firebase_library_exact_top import MAX_FILE_BYTES, MAX_LIBRARY_BYTES
-from firebase_library_source_snapshot import PREFIX
+from firebase_library_source_snapshot import PREFIX, SECONDS
+from firestore_server import gallery_deadline_scope, gallery_read_deadline
 from public_cursor_library_manifest_wsgi import (
     _manifest, _respond, _unavailable, library_stage_error, make_library_manifest_wsgi,
 )
@@ -148,7 +150,7 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
             return True
         return _verify(auth, jwks, audience=AUDIENCE, required=CLAIMS, allow_github_x5t=True)
 
-    def app(env, start):
+    def dispatch(env, start):
         path = env.get("PATH_INFO")
         if enabled is not True or path not in (MANIFEST_ROUTE, ASSET_ROUTE, CATALOG_ROUTE, BUNDLE_ROUTE):
             return _reply(start, "404 Not Found", {"status": "not_found"})
@@ -189,6 +191,9 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
                 return _reply(start, "400 Bad Request", {"status": "invalid_request"})
             try:
                 size, parts = _bundle(load())
+                if monotonic() >= gallery_read_deadline():
+                    note(None, "library-wall-deadline")
+                    raise ValueError("unavailable")
             except Exception as error:
                 failed_stage()
                 return _unavailable(start, library_stage_error(error))
@@ -213,6 +218,12 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
             failed_stage()
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
         return _binary(start, len(asset), [asset])
+
+    def app(env, start):
+        # One absolute read budget for discovery, both guest barriers and the
+        # authoritative snapshot. A fresh transport cannot reset this budget.
+        with gallery_deadline_scope(monotonic() + SECONDS):
+            return dispatch(env, start)
 
     return app
 

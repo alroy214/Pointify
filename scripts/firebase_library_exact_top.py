@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import BoundedSemaphore
 from time import monotonic
 
 from firebase_gallery_artifacts import _expert_png, profile_artifact
@@ -13,7 +14,7 @@ from firebase_gallery_vector import Unavailable as InvalidAsset
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _scan
 from firebase_library_legacy_witness import read_public_legacy_vector, verify_legacy_public_guest
 from firebase_library_visibility_review import _catalog_regular_links, _review_visible_sources
-from firestore_server import FirestoreError
+from firestore_server import FirestoreError, gallery_deadline_scope, gallery_read_deadline
 from regular_firestore_contract import read_current_regular_catalog_assets
 
 TOP = 3
@@ -27,6 +28,10 @@ HEX = re.compile(r"[a-f0-9]{64}")
 LEGACY_EXPERT_MAX = 6  # Align eligible rows with the existing six-candidate discovery ceiling.
 LEGACY_REGULAR_GUEST_MAX = 6  # Preserve the already deployed discovery / network ceiling.
 GUEST_PROOF_WORKERS = 6
+# A timed-out worker retains capacity until it actually exits. Never create an
+# unbounded replacement pool while a previous read is still completing.
+_GUEST_POOL = ThreadPoolExecutor(max_workers=GUEST_PROOF_WORKERS, thread_name_prefix="pointify-guest-proof")
+_GUEST_CAPACITY = BoundedSemaphore(LEGACY_EXPERT_MAX + LEGACY_REGULAR_GUEST_MAX)
 REGULAR_NUMBERED_CAPTION = re.compile(r"Pointer (?:[1-9]|10)")
 
 
@@ -236,34 +241,55 @@ def _library_evidence(items):
     return regular, expert, payloads
 
 
-def _guest_barrier(regular, expert, guest_read, expert_guest_read, check):
+def _guest_barrier(regular, expert, guest_read, expert_guest_read, check, *, deadline, clock=monotonic):
     """Independent guest lookups only; no authoritative transport reaches workers."""
     def attempt(kind, ident):
         try:
             check()
-            if kind == "vector":
-                return (read_public_legacy_vector if guest_read is None else guest_read)(ident)
-            if callable(expert_guest_read):
-                png = expert_guest_read(ident)
-                return png if type(png) is bytes and 1 <= len(png) <= MAX_FILE_BYTES else None
+            with gallery_deadline_scope(deadline):
+                if kind == "vector":
+                    return (read_public_legacy_vector if guest_read is None else guest_read)(ident)
+                if callable(expert_guest_read):
+                    png = expert_guest_read(ident)
+                    return png if type(png) is bytes and 1 <= len(png) <= MAX_FILE_BYTES else None
         except (Unavailable, InvalidAsset, OSError, KeyError, TypeError, ValueError):
             return None
         return None
 
-    if not regular and not expert:
-        return {}, {}
+    submitted = []
+    slots = _GUEST_CAPACITY
+
+    def submit(kind, key):
+        check()
+        if not slots.acquire(blocking=False):
+            raise _LibraryGuestWorkerFailure()
+        try:
+            future = _GUEST_POOL.submit(attempt, kind, key)
+        except BaseException:
+            slots.release()
+            raise
+        # A canceled pending task or a finished running task frees its slot.
+        future.add_done_callback(lambda _future: slots.release())
+        submitted.append(future)
+        return future
+
     try:
-        with ThreadPoolExecutor(max_workers=GUEST_PROOF_WORKERS, thread_name_prefix="pointify-guest-proof") as workers:
-            first = {key: workers.submit(attempt, "vector", key) for key in regular}
-            second = {key: workers.submit(attempt, "expert", key) for key in expert}
-            result = ({key: task.result() for key, task in first.items()},
-                      {key: task.result() for key, task in second.items()})
+        first = {key: submit("vector", key) for key in regular}
+        second = {key: submit("expert", key) for key in expert}
+        if submitted:
+            _, pending = wait(submitted, timeout=max(0, deadline - clock()))
+            if pending:
+                raise _LibraryWallDeadline()
+        check()
+        return ({key: task.result() for key, task in first.items()},
+                {key: task.result() for key, task in second.items()})
+    except (_LibraryWallDeadline, _LibraryGuestWorkerFailure):
+        raise
     except Exception:
-        # A broken worker/executor is distinct from expected guest denial and
-        # the outer wall deadline. Never print exception text or selectors.
         raise _LibraryGuestWorkerFailure() from None
-    check()
-    return result
+    finally:
+        for future in submitted:
+            future.cancel()  # Running workers keep capacity until their bounded read exits.
 
 
 def _discover_guest_scope(db, check, *, include_regular):
@@ -298,6 +324,9 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             or (discovery_factory is not None and (not whole or not callable(discovery_factory)))):
         raise Unavailable()
     deadline = clock() + SECONDS
+    shared = gallery_read_deadline()
+    if shared is not None:
+        deadline = min(deadline, shared)
     bracketed = discovery_factory is not None
     pre_regular, pre_expert, discovered_experts = {}, {}, {}
 
@@ -418,6 +447,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             note("guest-before")
             pre_regular, pre_expert = _guest_barrier(
                 regular_scope, discovered_experts, guest_read, expert_guest_read, check,
+                deadline=deadline, clock=clock,
             )
             # Only the authoritative transaction gets this fresh transport.
             db = discovery_factory()
@@ -430,7 +460,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             note("guest-after")
             post_regular, post_expert = _guest_barrier(
                 (witness.source_id for _, witness in legacy), (ident for ident, _ in legacy_expert),
-                guest_read, expert_guest_read, check,
+                guest_read, expert_guest_read, check, deadline=deadline, clock=clock,
             )
         # No staged bytes leave the process until guest rules still attest the
         # exact same versions after the privileged transaction is closed.

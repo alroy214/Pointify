@@ -176,6 +176,50 @@ class LibraryRoutesTest(unittest.TestCase):
         self.assertEqual(offset, len(body))
         self.stage.assert_called_once_with()
 
+    def test_bundle_fails_closed_if_complete_bytes_arrive_after_shared_deadline(self):
+        from firestore_server import gallery_read_deadline
+        with patch.object(library, "monotonic", side_effect=[100, 146]):
+            status, headers, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("503 Service Unavailable", status)
+        self.assertEqual("application/json", headers["Content-Type"])
+        self.assertNotIn(library.BUNDLE_MAGIC, body)
+        self.assertIsNone(gallery_read_deadline())
+
+    def test_render_discovery_and_fresh_transport_share_one_privileged_cutoff(self):
+        import os
+        import render_wsgi as runtime
+        from firestore_server import gallery_read_deadline
+        config = runtime._PREVIEW_RENDER | {"POINTIFY_V2_PUBLICATION_API": "1",
+                                           "GOOGLE_CLOUD_PROJECT": "pointify-community-preview",
+                                           runtime._LIBRARY_RUNTIME: "1"}
+
+        def worker(_, start):
+            start("200 OK", [])
+            return [b"ok"]
+
+        def staged(db, *, discovery_factory, **_kwargs):
+            self.assertEqual(145, gallery_read_deadline())
+            self.assertEqual(140, db.read_deadline)
+            fresh = discovery_factory()
+            self.assertIsNot(db, fresh)
+            self.assertEqual(db.read_deadline, fresh.read_deadline)
+            self.assertTrue(db.catalog_snapshot and fresh.catalog_snapshot)
+            return self.stage.return_value
+
+        with patch.dict(os.environ, config, clear=True), \
+                patch("render_wsgi.staged_worker", return_value=worker), \
+                patch("preview_mount.adc_supplier") as adc, \
+                patch.object(library, "_FixedGithubKeys", return_value=self.jwks), \
+                patch.object(library, "monotonic", side_effect=[100, 101]), \
+                patch("stage_public_cursor_library.stage_cursor_library", side_effect=staged) as stage:
+            mount = runtime.create_app()
+            status, _, body = self.request(library.BUNDLE_ROUTE, mount=mount)
+        self.assertEqual("200 OK", status)
+        self.assertTrue(body.startswith(library.BUNDLE_MAGIC))
+        stage.assert_called_once()
+        adc.assert_not_called()
+        self.assertIsNone(gallery_read_deadline())
+
     def test_bundle_rejects_non_bodyless_and_wrong_identity_before_any_stage(self):
         for envelope in ({"QUERY_STRING": "x=1"}, {"HTTP_TRANSFER_ENCODING": "chunked"},
                          {"HTTP_CONTENT_ENCODING": "gzip"}, {"CONTENT_LENGTH": "1"}):

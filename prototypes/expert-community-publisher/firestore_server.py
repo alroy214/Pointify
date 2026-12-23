@@ -1,5 +1,7 @@
 """Small Firestore v1 server transport; local magic bearer exists only on demo loopback."""
 from base64 import b64decode, b64encode
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -63,6 +65,42 @@ class FirestoreError(RuntimeError):
     def __init__(self, code):
         super().__init__(code)
         self.code = code
+
+
+_gallery_deadline = ContextVar("gallery_read_deadline", default=None)
+
+
+def gallery_read_deadline():
+    return _gallery_deadline.get()
+
+
+@contextmanager
+def gallery_deadline_scope(deadline):
+    previous = gallery_read_deadline()
+    token = _gallery_deadline.set(deadline if previous is None else min(previous, deadline))
+    try:
+        yield
+    finally:
+        _gallery_deadline.reset(token)
+
+
+def _remaining_read_time(deadline):
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise FirestoreError("DEADLINE_EXCEEDED")
+    return remaining
+
+
+def _bounded_reply(reply, size, deadline):
+    result = bytearray()
+    while len(result) < size:
+        _remaining_read_time(deadline)
+        chunk = reply.read1(min(65536, size - len(result)))
+        _remaining_read_time(deadline)
+        if not chunk:
+            break
+        result.extend(chunk)
+    return bytes(result)
 
 
 def encode(value):
@@ -135,7 +173,11 @@ class Firestore:
             self.token = oauth_token
 
     def request(self, method, suffix, body=None):
-        if self.read_deadline is not None:
+        ambient = gallery_read_deadline()
+        deadline = self.read_deadline
+        if ambient is not None:
+            deadline = ambient if deadline is None else min(ambient, deadline)
+        if deadline is not None:
             if self.catalog_snapshot:
                 from firebase_library_transport_scope import allows_catalog_operation
                 permitted = allows_catalog_operation(method, suffix, body)
@@ -146,8 +188,7 @@ class Firestore:
                                   else bool(body.get("transaction"))))
             if not permitted:
                 raise FirestoreError("READ_SCOPE")
-            if monotonic() >= self.read_deadline:
-                raise FirestoreError("DEADLINE_EXCEEDED")
+            _remaining_read_time(deadline)
         token = self.token()
         require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
                 "invalid server bearer")
@@ -158,20 +199,24 @@ class Firestore:
                           headers=headers,
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
-            timeout = 20 if self.read_deadline is None else min(4, self.read_deadline - monotonic())
-            if timeout <= 0:
-                raise FirestoreError("DEADLINE_EXCEEDED")
+            timeout = 20 if deadline is None else min(4, _remaining_read_time(deadline))
+            size = 12_000_000 if self.read_deadline is None else 1_048_577
             with urlopen(request, timeout=timeout) as reply:
-                data = reply.read(12_000_000 if self.read_deadline is None else 1_048_577)
+                data = reply.read(size) if ambient is None else _bounded_reply(reply, size, deadline)
+            if deadline is not None:
+                _remaining_read_time(deadline)
             if self.read_deadline is not None:
-                if monotonic() >= self.read_deadline:
-                    raise FirestoreError("DEADLINE_EXCEEDED")
                 if len(data) > 1_048_576:
                     raise FirestoreError("READ_CAP")
             return json.loads(data)
         except HTTPError as err:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
-            response = json.loads(err.read(8192))
+            if deadline is not None:
+                _remaining_read_time(deadline)
+            raw = err.read(8192) if ambient is None else _bounded_reply(err, 8192, deadline)
+            if deadline is not None:
+                _remaining_read_time(deadline)
+            response = json.loads(raw)
             raise FirestoreError(response.get("error", {}).get("status", str(err.code))) from None
 
     def path(self, segments):

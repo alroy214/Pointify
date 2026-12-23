@@ -87,7 +87,7 @@ class CommunityViewModelTest {
             }
         }
         val vm = CommunityViewModel(repo, social, canBrowseExpert = true)
-        vm.openMyPublishedShapes(design.creatorId)
+        assertTrue(vm.openMyPublishedShapes(design.creatorId))
         runCurrent()
         assertEquals(listOf(design, expert), vm.state.value.gallery.designs)
         vm.category(CommunityCategory.CLASSIC)
@@ -111,7 +111,7 @@ class CommunityViewModelTest {
     @Test
     fun guestCannotOpenMyPublishedShapes() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social, canInteract = false)
-        vm.openMyPublishedShapes(design.creatorId)
+        assertFalse(vm.openMyPublishedShapes(design.creatorId))
         runCurrent()
         assertEquals(CommunityUiState(), vm.state.value)
         vm.close()
@@ -120,10 +120,43 @@ class CommunityViewModelTest {
     @Test
     fun verifiedOwnerCannotOpenPartialRegularOnlyDiscover() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
-        vm.openMyPublishedShapes(design.creatorId)
+        assertFalse(vm.openMyPublishedShapes(design.creatorId))
         runCurrent()
         assertNull(vm.state.value.myShapesCreatorId)
         assertEquals(CommunityUiState(), vm.state.value)
+        vm.close()
+    }
+
+    @Test
+    fun galleryReentryRefreshesWithoutDuplicatesOrResettingDetail() = runTest(dispatcher) {
+        val published = design.copy(id = "new")
+        var reads = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                reads++
+                return CatalogPage(if (reads == 1) listOf(design) else listOf(published), null)
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded()
+        vm.ensureLoaded(refreshOnEntry = true)
+        runCurrent()
+        assertEquals(1, reads)
+        assertEquals(listOf(design), vm.state.value.gallery.designs)
+        vm.search("new")
+        vm.ensureLoaded(refreshOnEntry = true)
+        vm.ensureLoaded()
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(listOf(published), vm.state.value.gallery.designs)
+        assertEquals("new", vm.state.value.gallery.filter.search)
+        vm.select(published.id)
+        runCurrent()
+        vm.ensureLoaded(refreshOnEntry = true)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(CommunityScreen.DETAILS, vm.state.value.screen)
         vm.close()
     }
 

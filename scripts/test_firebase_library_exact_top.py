@@ -413,6 +413,59 @@ class ExactTopTest(unittest.TestCase):
                 db.request("POST", ":batchGet", {"transaction": "synthetic"})
             self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
 
+    def test_expert_first_transport_failure_has_fixed_stage_and_reason(self):
+        from urllib.error import URLError
+        for location, error, phase, reason in (
+            ("query", URLError(TimeoutError("synthetic")), "expert-attribution-query", "read-timeout"),
+            ("review", TimeoutError("synthetic"), "expert-private-review", "read-timeout"),
+            ("gate", OSError("synthetic"), "expert-owner-gate", "backend-transport"),
+        ):
+            with self.subTest(location=location):
+                db = Store()
+                db.insert_expert(1, date(30), image(42, 10))
+                request, read = db.request, db.read
+                active, observed = [None], []
+
+                def note(stage, detail=None):
+                    if stage is not None:
+                        active[0] = stage
+                    if detail is not None:
+                        observed.append((active[0], detail))
+
+                def request_failure(method, suffix, body):
+                    if location == "query" and body["structuredQuery"]["from"][0]["collectionId"] == "expertV2TrustedJobs":
+                        raise error
+                    return request(method, suffix, body)
+
+                def read_failure(tx, *paths, **kwargs):
+                    if location == "review" and paths[0][0] == "expertV2PrivateReviews":
+                        raise error
+                    if location == "gate" and paths[0][0] == "communityAccountErasureAccountGenerations":
+                        raise error
+                    return read(tx, *paths, **kwargs)
+
+                db.request, db.read = request_failure, read_failure
+                with self.assertRaises(Unavailable):
+                    review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, note=note)
+                self.assertEqual([(phase, reason)], observed)
+
+    def test_catalog_read_rollback_transport_cannot_mask_first_failure(self):
+        from unittest.mock import patch
+        from firestore_server import FirestoreError
+
+        def fail(_tx):
+            raise FirestoreError("PERMISSION_DENIED")
+
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "synthetic",
+                       read_deadline=100, catalog_snapshot=True)
+        with patch.object(db, "request", side_effect=[{"transaction": "tx"}, OSError("cleanup")]):
+            with self.assertRaises(FirestoreError) as first:
+                db.transact(fail, read_only=True)
+            self.assertEqual("PERMISSION_DENIED", first.exception.code)
+        with patch.object(db, "request", side_effect=[{"transaction": "tx"}, OSError("cleanup")]):
+            with self.assertRaises(OSError):
+                db.transact(fail, read_only=False)
+
     def test_guest_barrier_diagnostics_distinguish_wall_gap_and_bad_public_evidence(self):
         for failure, phase, reason in (
             ("time", "guest-after", "library-wall-deadline"),

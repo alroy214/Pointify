@@ -40,7 +40,7 @@ def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
 
 
 def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None,
-                        exact_expert_media_later=False):
+                        exact_expert_media_later=False, note=lambda *_: None):
     def deny(stage):
         if collection == "designs":
             _note_regular_denial(stage)
@@ -74,7 +74,8 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
         if not is_match(owner_key, ID):
             raise Unavailable()
         use_legacy = expert_owners is not None and source.published_at is None
-        uid = resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, distinguish_absent=use_legacy)
+        uid = resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, distinguish_absent=use_legacy,
+                                  note=note)
         if uid is NO_TRUSTED_JOB:
             uid = expert_owners.get(owner_key)
             if uid is None:
@@ -85,6 +86,8 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
                     and legacy_regular_owners is not None and legacy_regular_owners.get(owner_key) == uid)
     key = uid, owner_key, allow_absent
     if key not in owners:
+        if collection == "expertV2PublicMedia":
+            note("expert-owner-gate")
         try:
             owners[key] = _owner_allowed(db, tx, uid, owner_key, allow_absent_generation=allow_absent)
         except Unavailable:
@@ -195,7 +198,7 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                     continue
             if _current_public_row(db, tx, collection, row, owners, expert_owners=expert_owners,
                                    legacy_regular_owners=regular_owners if legacy_expert_full else None,
-                                   exact_expert_media_later=bracketed):
+                                   exact_expert_media_later=bracketed, note=note):
                 current.append(row)
             check()
         eligible[collection] = tuple(current)

@@ -6,6 +6,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor, wait
 from threading import BoundedSemaphore
 from time import monotonic
+from urllib.error import URLError
 
 from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_catalog import Unavailable, timestamp
@@ -513,8 +514,11 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             "RESOURCE_EXHAUSTED": "backend-quota",
         }.get(error.code, "backend-error"))
         raise Unavailable() from None
-    except OSError:
-        note(None, "backend-transport")
+    except OSError as error:
+        timeout = isinstance(error, TimeoutError) or (
+            isinstance(error, URLError) and isinstance(error.reason, TimeoutError)
+        )
+        note(None, "read-timeout" if timeout else "backend-transport")
         raise Unavailable() from None
     except (InvalidAsset, AttributeError, KeyError, OverflowError, TypeError, ValueError):
         raise Unavailable() from None

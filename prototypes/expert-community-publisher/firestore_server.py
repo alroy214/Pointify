@@ -296,6 +296,10 @@ class Firestore:
                     self.request("POST", ":rollback", {"transaction": tx})
                 except FirestoreError:
                     pass
+                except OSError:
+                    if not (read_only and self.catalog_snapshot):
+                        raise
+                    # Cleanup transport failure must not hide the first catalog read error.
                 if isinstance(error, FirestoreError) and error.code == "ABORTED" and attempt != 3:
                     continue
                 raise

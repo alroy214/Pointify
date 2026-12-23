@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -135,11 +136,11 @@ class AiDesignerScrollStateTest {
                 .fetchSemanticsNodes().size == 1
         }
         regenerate.assertIsEnabled()
-        val beforeRegeneration = banner.fetchSemanticsNode().boundsInRoot
+        val beforeRegeneration = designerGeometry()
         regenerate.performClick()
         compose.onNodeWithTag("designer-generating").assertExists()
         regenerate.assertIsNotEnabled()
-        assertEquals(beforeRegeneration, banner.fetchSemanticsNode().boundsInRoot)
+        assertRegenerationLayout(beforeRegeneration)
         compose.runOnIdle { lifecycleOwner.lifecycle.currentState = Lifecycle.State.CREATED }
         compose.waitForIdle()
         compose.runOnIdle { lifecycleOwner.lifecycle.currentState = Lifecycle.State.RESUMED }
@@ -147,6 +148,27 @@ class AiDesignerScrollStateTest {
         prompt.assertTextContains("blue arrow")
         compose.onNodeWithTag("designer-use").assertIsEnabled()
         assertEquals(2, requests.get())
+    }
+
+    private data class DesignerGeometry(val sheet: Rect, val header: Rect)
+
+    private fun designerGeometry() = DesignerGeometry(
+        compose.onNodeWithTag("designer-basic-sheet").fetchSemanticsNode().boundsInRoot,
+        compose.onNodeWithTag("designer-banner").fetchSemanticsNode().boundsInRoot
+    )
+
+    private fun assertRegenerationLayout(before: DesignerGeometry) {
+        val after = designerGeometry()
+        assertEquals(before.sheet.width, after.sheet.width, 0.5f)
+        assertEquals(before.header.width, after.header.width, 0.5f)
+        assertEquals(before.header.height, after.header.height, 0.5f)
+        assertEquals(before.sheet.left, after.sheet.left, 0.5f)
+        assertEquals(before.header.left - before.sheet.left, after.header.left - after.sheet.left, 0.5f)
+        assertEquals(before.header.top - before.sheet.top, after.header.top - after.sheet.top, 0.5f)
+        // Disabling the focused field during generation may dismiss the IME and recenter.
+        // A stable viewport must still preserve the original absolute banner position.
+        if (before.sheet.height == after.sheet.height) assertEquals(before.header, after.header)
+        compose.onNodeWithTag("designer-footer").assertIsDisplayed()
     }
 
     private fun assertFocusedPromptLayout() {

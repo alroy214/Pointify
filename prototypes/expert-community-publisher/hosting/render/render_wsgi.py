@@ -18,6 +18,10 @@ _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
 _SENDER_SECRET = "POINTIFY_RENDER_POINTIFY_ACTIONS_DISPATCH_TOKEN_V1"
 LEGACY_MIGRATION = "/api/expert/v2/gallery/legacy-regular-migration"
+LEGACY_OWNER_REPAIR_PATHS = ("/api/expert/v2/gallery/legacy-regular-review",
+                             "/api/expert/v2/gallery/legacy-regular-repair")
+_OWNER_REPAIR_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_OWNER_REPAIR_V1"
+_OWNER_REPAIR_WORKFLOW_SHA = "POINTIFY_RENDER_LEGACY_OWNER_WORKFLOW_SHA"
 _LIBRARY_WRITER_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_WRITER_OIDC_V1"
 _LEGACY_MIGRATION_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_MIGRATION_V1"
 _LEGACY_APPROVED_DESIGNS = "POINTIFY_RENDER_LEGACY_REGULAR_APPROVED_DESIGNS"
@@ -117,7 +121,7 @@ def _read_installed_guest_expert(client, ident):
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
                        regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
-                       creator_guest=None):
+                       creator_guest=None, legacy_owner_repair=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
@@ -140,6 +144,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if creator_guest is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
             return bounded(creator_guest, environ, start_response, limit=creator_active)
+        if path in LEGACY_OWNER_REPAIR_PATHS:
+            if legacy_owner_repair is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(legacy_owner_repair, environ, start_response, limit=legacy_migration_active)
         if path == LEGACY_MIGRATION:
             if legacy_migration is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -245,6 +253,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     event_writer_enabled = library_enabled and os.getenv("POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1") == "1"
     migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
+
+    owner_repair_enabled = migrate_enabled and library_enabled and os.getenv(_OWNER_REPAIR_RUNTIME) == "1"
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
     if worker_enabled:
@@ -426,6 +436,32 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         except Exception:
             return reply_library_unavailable(start)
 
+    @lru_cache(maxsize=1)
+    def owner_repair_gateway():
+        from firebase_library_legacy_review import make_manual_owner_repair
+        from firebase_library_source_snapshot import SECONDS
+        from firestore_server import Firestore, gallery_read_deadline
+
+        def read_factory():
+            shared = gallery_read_deadline()
+            if shared is None:
+                raise ValueError("missing library deadline")
+            return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                             read_deadline=shared - (SECONDS - 40), catalog_snapshot=True)
+
+        def writer_factory():
+            return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()())
+
+        return make_manual_owner_repair(read_factory, writer_factory, os.getenv(_LEGACY_APPROVED_DESIGNS),
+                                        os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"),
+                                        os.getenv(_OWNER_REPAIR_WORKFLOW_SHA), enabled=True)
+
+    def owner_repair(env, start):
+        try:
+            return owner_repair_gateway()(env, start)
+        except Exception:
+            return reply_library_unavailable(start)
+
     creator_guest = None
     creator_guest_runtime = (os.getenv(_CREATOR_GUEST_RUNTIME) == "1"
                              and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
@@ -443,7 +479,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             catalog_snapshot=catalog if catalog_enabled else None,
             library_snapshot=library if library_enabled else None,
             creator_guest=creator_guest,
-            legacy_migration=legacy_migration if migrate_enabled else None)
+            legacy_migration=legacy_migration if migrate_enabled else None,
+            legacy_owner_repair=owner_repair if owner_repair_enabled else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

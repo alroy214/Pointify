@@ -1,0 +1,22 @@
+name: Pointify manual legacy owner review only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: pointify-legacy-owner-repair-manual
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.actor_id == '31711733'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment: pointify-preview-legacy-regular-migration
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Review safe bounded receipt, no apply
+        run: python3 scripts/community_legacy_owner_repair.py review

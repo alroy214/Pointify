@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.41",
+      "versionName": "0.2.41-preview-1759",
+      "versionCode": 101759,
+      "title": "Pointify Preview 1759",
+      "notes": "Signed combined tablet Preview from PR #613: gallery captions and creator, account design and backup-first removal controls, RTL updater, animation selector, AI origin and mode-specific inspiration, saved Expert Community status, duplicate publication guard, avatar picker, appearance reset and named-sync regression fixes. Actual live gallery publication and older-device sync remain separate. Preview only.",
+      "published": "2026-12-23T06:07:12Z",
+      "bytes": 6359793,
+      "sha256": "b4014624909e1925af9cd7423ef70e0967a2590c8b7b16e55dd2bf0a58932c80",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51259011596-1/Pointify.0.2.41.Preview.1759.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-51259011596-1"
+    },
+    {
+      "version": "0.2.41",
       "versionName": "0.2.41-preview-1657",
       "versionCode": 101657,
       "title": "Pointify Preview 1657",

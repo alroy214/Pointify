@@ -1,13 +1,16 @@
 name: Pointify gallery read deadline fixtures
 on:
   pull_request:
-    branches: [deploy/pointify-expert-render-v2-preview, review/protected-legacy-source-review, review/protected-legacy-create-only-plan]
+    branches: [deploy/pointify-expert-render-v2-preview, review/protected-legacy-source-review, review/protected-legacy-create-only-plan, review/protected-legacy-signed-commitment]
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/gallery-read-deadline-fixtures.yml'
       - 'scripts/firebase_library_exact_top.py'
       - 'scripts/firebase_library_legacy_witness.py'
       - 'scripts/firebase_library_legacy_review.py'
+      - 'scripts/community_legacy_owner_repair.py'
+      - '.github/workflows/community-legacy-regular-review.yml'
+      - '.github/workflows/community-legacy-regular-repair.yml'
       - 'scripts/test_firebase_library_legacy_review.py'
       - 'scripts/test_firebase_library_exact_top.py'
       - 'scripts/test_firebase_library_legacy_witness.py'

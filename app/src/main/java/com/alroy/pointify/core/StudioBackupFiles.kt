@@ -15,7 +15,7 @@ internal data class StudioBackupArchive(
     val images: Map<String, ByteArray>
 )
 
-/** Bounded .pointify-backup, with v1 legacy and v2 recipe-bearing designs. */
+/** Bounded .pointify-backup: v1 legacy, v2 recipes, v3 stable raster origin. */
 internal object StudioBackupFiles {
     const val FILENAME = "Pointify.pointify-backup"
     private const val MAGIC = "PointifyBackup"
@@ -137,7 +137,7 @@ private fun DataOutputStream.writePointer(pointer: SavedPointer, version: Int) {
     writeFloat(design.defaultScale)
     writeBoolean(design.externalScaleOverride != null)
     design.externalScaleOverride?.let(::writeFloat)
-    if (version >= StudioBackups.VERSION) writeRecipe(design.expertRecipe)
+    if (version >= StudioBackups.RECIPE_VERSION) writeRecipe(design.expertRecipe, version)
 }
 
 private fun DataInputStream.readPointer(version: Int): SavedPointer {
@@ -156,7 +156,11 @@ private fun DataInputStream.readPointer(version: Int): SavedPointer {
         defaultScale = readFloat(),
         externalScaleOverride = if (readFlag()) readFloat() else null
     )
-    val recipe = if (version >= StudioBackups.VERSION) readRecipe(design.imageId) else null
+    val recipe = if (version >= StudioBackups.RECIPE_VERSION) {
+        readRecipe(design.imageId, version)
+    } else {
+        null
+    }
     return SavedPointer(id, name, design.copy(expertRecipe = recipe))
 }
 

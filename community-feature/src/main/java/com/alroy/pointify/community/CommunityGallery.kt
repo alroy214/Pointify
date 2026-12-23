@@ -194,16 +194,15 @@ fun CommunityDiscoverySearchField(
     onSearchChange: (String) -> Unit,
     vectorSection: Boolean = false,
 ) {
+    val searchLabel = if (vectorSection) {
+        R.string.community_motion_editor_search
+    } else {
+        R.string.community_search_loaded
+    }
     OutlinedTextField(
         value = query,
         onValueChange = onSearchChange,
-        label = {
-            Text(
-                stringResource(
-                    if (vectorSection) R.string.community_motion_editor_search else R.string.community_search_loaded,
-                ),
-            )
-        },
+        label = { Text(stringResource(searchLabel)) },
         singleLine = true,
         shape = MaterialTheme.shapes.extraLarge,
         modifier = Modifier.fillMaxWidth(),

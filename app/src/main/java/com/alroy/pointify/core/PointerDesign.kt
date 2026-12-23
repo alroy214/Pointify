@@ -47,6 +47,29 @@ data class LocalMicroPointerImage(
     }
 }
 
+/** The original Expert recipe, tied to a specific generated local raster. */
+data class RetainedExpertRecipe(
+    val imageId: String,
+    val rasterSha256: String,
+    val seed: Long,
+    val tokens: List<Long>
+) {
+    init {
+        require(imageId.matches(Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")))
+        require(rasterSha256.matches(Regex("[a-f0-9]{64}")))
+        require(seed in 0..MAX_SEED && tokens.size == TOKEN_COUNT)
+        val nonZero = tokens.count { it != 0L }
+        require(nonZero > 0 && tokens.take(nonZero).all { it in FIRST_TOKEN..LAST_TOKEN })
+    }
+
+    private companion object {
+        const val MAX_SEED = 0xffff_ffffL
+        const val TOKEN_COUNT = 12
+        const val FIRST_TOKEN = 3L
+        const val LAST_TOKEN = 10_946L
+    }
+}
+
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,
     val fill: Int = 0xff4169e1.toInt(),
@@ -65,7 +88,8 @@ data class PointerDesign(
     val microPointerStyle: MicroPointerStyle = MicroPointerStyle.Arrow,
     val microPointerSavedShape: Shape? = null,
     val microPointerSize: Float = DEFAULT_MICRO_POINTER_SIZE,
-    val localMicroPointerImage: LocalMicroPointerImage? = null
+    val localMicroPointerImage: LocalMicroPointerImage? = null,
+    val expertRecipe: RetainedExpertRecipe? = null
 ) {
     val externalScale: Float get() = externalScaleOverride ?: defaultScale
     internal val baseSizeDp: Float get() = sizeDp * defaultScale
@@ -95,6 +119,7 @@ data class PointerDesign(
     )
 
     fun validated() = copy(
+        expertRecipe = expertRecipe?.takeIf { it.imageId == imageId },
         microPointerStyle = if (microPointerStyle == MicroPointerStyle.Saved &&
             microPointerSavedShape == null && localMicroPointerImage?.validated() == null
         ) {
@@ -126,7 +151,7 @@ data class PointerDesign(
         ).coerceIn(PointerLimits.HOTSPOT)
     )
     fun withShape(value: Shape): PointerDesign =
-        copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY)
+        copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY, expertRecipe = null)
 
     internal val clickX: Float get() = if (microPointer) {
         MicroPointer.tip(

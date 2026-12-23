@@ -90,10 +90,8 @@ internal data class ExpertSearchName(
     val creator: String?,
     val incomplete: Boolean = false
 ) {
-    fun matches(query: String): Boolean {
-        return title?.contains(query, ignoreCase = true) == true ||
-            creator?.contains(query, ignoreCase = true) == true
-    }
+    fun matches(query: String): Boolean = title?.contains(query, ignoreCase = true) == true ||
+        creator?.contains(query, ignoreCase = true) == true
 }
 
 internal class ExpertLoadedSearch(

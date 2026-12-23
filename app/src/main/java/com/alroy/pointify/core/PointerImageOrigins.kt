@@ -46,3 +46,10 @@ private fun LocalImages.saveWithOrigin(bytes: ByteArray, source: PointerImageSou
     }
     return id
 }
+
+/** A descriptive label only. Publication still requires its separately verified receipt. */
+internal fun isGeneratedImageLabel(
+    source: PointerImageSource?,
+    hasExpertReceipt: Boolean
+): Boolean = source != PointerImageSource.Imported &&
+    (hasExpertReceipt || source == PointerImageSource.Generated)

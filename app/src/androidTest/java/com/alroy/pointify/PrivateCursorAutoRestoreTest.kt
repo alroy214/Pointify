@@ -2,9 +2,12 @@ package com.alroy.pointify
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -56,11 +59,14 @@ class PrivateCursorAutoRestoreTest {
         }
         compose.onNodeWithTag("restored-account-designs").performClick()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText("Remote cursor").assertIsDisplayed()
+        compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled()
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
         compose.runOnIdle { gateway.session.value = null }
-        compose.onNodeWithText(label).assertDoesNotExist()
+        compose.onNodeWithContentDescription(label).assertDoesNotExist()
+        compose.onNodeWithText("Remote cursor").assertDoesNotExist()
     }
 
     @Test

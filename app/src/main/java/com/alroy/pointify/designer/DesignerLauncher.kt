@@ -171,6 +171,14 @@ private fun BasicRoute(
         return
     }
     val state by session.state.collectAsState()
+    val openExpertMode: (() -> Unit)? = if (expertAvailable) {
+        {
+            session.clearCandidate()
+            openExpert()
+        }
+    } else {
+        null
+    }
     key(basic.selected) {
         BasicDesignerContent(
             session,
@@ -179,8 +187,13 @@ private fun BasicRoute(
             enabled,
             edit,
             dismiss,
-            openExpert.takeIf { expertAvailable },
-            inputPicker = { DesignerInputPicker(basic.options, basic.selected, choose) }
+            openExpertMode,
+            inputPicker = {
+                DesignerInputPicker(basic.options, basic.selected) { choice ->
+                    if (choice != basic.selected) session.clearCandidate()
+                    choose(choice)
+                }
+            }
         )
     }
 }

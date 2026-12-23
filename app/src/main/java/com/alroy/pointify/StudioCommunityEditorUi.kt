@@ -106,7 +106,7 @@ internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null)
 @Composable
 internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (() -> Unit)?) {
     val state = communityIconState(label)
-    val action = communityHintAction(state, actionLabel, onAction)
+    val action = communityHintAction(state, label, actionLabel, onAction)
     val stateLabel = stringResource(communityHintLabel(state, label))
     var popup by remember { mutableStateOf<CommunityHintSnapshot?>(null) }
     val shown = popup?.takeIf { it.stillRelevant(label, state == CommunityIconState.OnServer) }
@@ -146,13 +146,17 @@ private fun communityHintLabel(state: CommunityIconState, label: Int): Int = whe
 
 private fun communityHintAction(
     state: CommunityIconState,
+    label: Int,
     actionLabel: Int?,
     onAction: (() -> Unit)?
 ): (() -> Unit)? = when (state) {
     CommunityIconState.Checking -> null
     CommunityIconState.Uploading -> onAction.takeIf { actionLabel == R.string.ui_cancel }
     CommunityIconState.Unverified -> onAction.takeIf {
-        actionLabel == null || actionLabel == R.string.studio_community_check_status
+        val freshExpertReview = label == R.string.studio_community_status &&
+            actionLabel == R.string.library_community_publish
+        actionLabel == null || actionLabel == R.string.studio_community_check_status ||
+            freshExpertReview
     }
     else -> onAction
 }

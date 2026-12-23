@@ -8,4 +8,5 @@
     <string name="cursor_motion_slider_off">Off</string>
     <string name="cursor_motion_slider_while_moving">Animated while moving</string>
     <string name="cursor_motion_slider_always">Always animated</string>
+    <string name="cursor_motion_control_title">Animation</string>
 </resources>

@@ -58,7 +58,9 @@ internal fun StudioCommunityStatus(
 ) {
     val uid = state.owner?.expertSubmissionOwner() ?: return
     val pending = rememberPendingStudioCancellation(state, profile)
-    if (!canRequestStudioStatus(state, profile, hasExpertReceipt || pending, uid)) return
+    val review = LocalEditorCommunityIconContext.current.reviewExpert
+    val hasExpertAction = hasExpertReceipt || pending || review != null
+    if (!canRequestStudioStatus(state, profile, hasExpertAction, uid)) return
     key(state.owner, uid, profile) { StudioCommunityStatusControl(state, profile, uid) }
 }
 
@@ -161,6 +163,7 @@ private fun EditorCommunityStatusAction(
     val explicit = community.exactAction?.takeIf {
         it.label == label && it.actionLabel != null && it.action != null
     }
+    val review = community.reviewExpert.takeIf { label == R.string.studio_community_status }
     when {
         publish != null -> CommunityPublicationIcon(
             label,
@@ -171,6 +174,11 @@ private fun EditorCommunityStatusAction(
             label,
             requireNotNull(explicit.actionLabel),
             explicit.action
+        )
+        review != null -> CommunityPublicationIcon(
+            label,
+            R.string.library_community_publish,
+            review
         )
         else -> CommunityPublicationIcon(label, readStatus)
     }

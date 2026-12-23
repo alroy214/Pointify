@@ -6,13 +6,17 @@ import android.net.NetworkCapabilities
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -35,6 +39,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -135,7 +140,7 @@ internal fun BasicDesignerContent(
         description = description,
         changeDescription = {
             if (description != it) {
-                if (session.guided) session.clearCandidate() else session.clearPromptFeedback()
+                session.clearCandidate()
             }
             description = it
         },
@@ -179,13 +184,15 @@ private fun DesignerSheet(
 ) {
     val fields = rememberSaveableStateHolder()
     BoxWithConstraints(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
-        contentAlignment = Alignment.TopCenter
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+            .padding(12.dp),
+        contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.widthIn(
-                max = 640.dp
-            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)),
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                .height(maxHeight.coerceAtMost(720.dp)).imePadding()
+                .testTag("designer-basic-sheet"),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {

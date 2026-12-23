@@ -111,7 +111,8 @@ internal fun HomePointerStage(
             images,
             wide,
             labelTag = "home-preview-label",
-            cardModifier = Modifier.testTag("home-preview-card")
+            cardModifier = Modifier.testTag("home-preview-card"),
+            compactMotionCard = true
         ) {
             QuickPointerAdjustments(draft, edit)
             Row(

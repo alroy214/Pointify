@@ -162,14 +162,7 @@ private fun GalleryFilters(
     showCategories: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = state.filter.search,
-            onValueChange = onSearchChange,
-            label = { Text(stringResource(if (vectorSection) R.string.community_motion_editor_search else R.string.community_search_loaded)) },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        CommunityDiscoverySearchField(state.filter.search, onSearchChange, vectorSection)
         if (showCategories) Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -193,6 +186,28 @@ private fun GalleryFilters(
             }
         }
     }
+}
+
+@Composable
+fun CommunityDiscoverySearchField(
+    query: String,
+    onSearchChange: (String) -> Unit,
+    vectorSection: Boolean = false,
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onSearchChange,
+        label = {
+            Text(
+                stringResource(
+                    if (vectorSection) R.string.community_motion_editor_search else R.string.community_search_loaded,
+                ),
+            )
+        },
+        singleLine = true,
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 val CommunityGalleryTileWidth = 174.dp

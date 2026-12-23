@@ -12,13 +12,14 @@ import json
 import re
 
 from creator_portfolio_enrollment import CreatorEnrollmentUnavailable, _owner
-from expert_same_record_update import UpdateBinding, plan_same_record
+from expert_same_record_update import UpdateBinding, plan_same_record, recipe_digest
 from publication_gateway import (
     BASE, Conflict, Denied, ID, Unavailable, _attempt_expert_delivery,
     _expert_delivery_path, _expert_delivery_row, _policy, _principal,
 )
 
 
+ADMISSION = "publicationUpdateAdmission"
 STAGE = "pendingPublicationUpdate"
 RECEIPT = "lastPublicationUpdate"
 PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
@@ -118,7 +119,16 @@ def commit_staged_update(db, uid, binding, reviewed_sha, clock, *, projection_pl
                 raise Conflict()
             return _result(binding, reviewed_sha, public.fields.get("publicationVisibility", "visible"),
                            receipt["revision"]), []
-        if plan.receipt["sha256"] != reviewed_sha:
+        admission = trusted.fields.get(ADMISSION)
+        stage = review.fields.get(STAGE)
+        if (type(admission) is not dict or set(admission) != {"commitment", "state", "lease", "expiresAt", "recipe"}
+                or admission.get("commitment") != binding.commitment(uid)
+                or admission.get("state") != "ready"
+                or type(admission.get("lease")) is not str or re.fullmatch(ID, admission["lease"]) is None
+                or type(admission.get("expiresAt")) is not int or admission["expiresAt"] <= int(clock().timestamp())
+                or admission.get("recipe") != stage.get("recipe")
+                or recipe_digest(admission["recipe"]) != binding.recipe_sha256
+                or plan.receipt["sha256"] != reviewed_sha):
             raise Conflict()
         before = _expert_delivery_row(delivery, binding.publication)
         desired = "hidden" if plan.visibility == "hidden" else "current"

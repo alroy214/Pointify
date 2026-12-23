@@ -1,7 +1,7 @@
 name: Pointify gallery read deadline fixtures
 on:
   pull_request:
-    branches: [deploy/pointify-expert-render-v2-preview, review/protected-legacy-source-review]
+    branches: [deploy/pointify-expert-render-v2-preview, review/protected-legacy-source-review, review/protected-legacy-create-only-plan]
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/gallery-read-deadline-fixtures.yml'

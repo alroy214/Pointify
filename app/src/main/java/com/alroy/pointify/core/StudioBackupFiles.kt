@@ -160,29 +160,6 @@ private fun DataInputStream.readPointer(version: Int): SavedPointer {
     return SavedPointer(id, name, design.copy(expertRecipe = recipe))
 }
 
-private fun DataOutputStream.writeRecipe(recipe: RetainedExpertRecipe?) {
-    writeBoolean(recipe != null)
-    if (recipe != null) {
-        writeUTF(recipe.rasterSha256)
-        writeLong(recipe.seed)
-        recipe.tokens.forEach(::writeLong)
-    }
-}
-
-private fun DataInputStream.readRecipe(imageId: String?): RetainedExpertRecipe? =
-    if (readFlag()) {
-        RetainedExpertRecipe(requireNotNull(imageId), readUTF(), readLong(), List(12) { readLong() })
-    } else {
-        null
-    }
-
-private fun List<SavedPointer>.recipeRecordsByImage(): Map<String, List<RetainedExpertRecipe>> =
-    mapNotNull { it.design.expertRecipe }.groupBy { it.imageId }
-
-internal fun RetainedExpertRecipe.matchesArchiveRaster(bytes: ByteArray): Boolean =
-    MessageDigest.getInstance("SHA-256").digest(bytes)
-        .joinToString("") { "%02x".format(it) } == rasterSha256
-
 private fun DataOutputStream.writeSettings(settings: StudioBackupSettings) {
     writeUTF(settings.theme.name)
     writeBoolean(settings.dynamic)

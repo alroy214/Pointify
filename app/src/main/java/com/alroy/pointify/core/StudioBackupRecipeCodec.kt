@@ -14,14 +14,12 @@ internal fun DataOutputStream.writeRecipe(recipe: RetainedExpertRecipe?, version
     }
 }
 
-internal fun DataInputStream.readRecipe(
-    imageId: String?,
-    version: Int
-): RetainedExpertRecipe? = when (readUnsignedByte()) {
-    0 -> null
-    1 -> readRecipeBody(requireNotNull(imageId), version)
-    else -> error("Invalid Expert recipe flag")
-}
+internal fun DataInputStream.readRecipe(imageId: String?, version: Int): RetainedExpertRecipe? =
+    when (readUnsignedByte()) {
+        0 -> null
+        1 -> readRecipeBody(requireNotNull(imageId), version)
+        else -> error("Invalid Expert recipe flag")
+    }
 
 private fun DataInputStream.readRecipeBody(imageId: String, version: Int): RetainedExpertRecipe {
     val rasterSha256 = readUTF()

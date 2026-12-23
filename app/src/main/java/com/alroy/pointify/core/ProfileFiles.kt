@@ -27,7 +27,9 @@ internal object ProfileFiles {
 
     private val versionTwoFields = versionOneFields + setOf("defaultScale", "externalScaleOverride")
     private val versionThreeFields =
-        versionTwoFields + setOf("expertSeed", "expertTokens", "expertRasterSha256")
+        versionTwoFields + setOf(
+            "expertSeed", "expertTokens", "expertRasterSha256", "expertOriginalSha256"
+        )
 
     fun filename(profile: SavedPointer): String =
         profile.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim(' ', '.')
@@ -73,6 +75,7 @@ internal object ProfileFiles {
                     put("expertSeed", recipe.seed)
                     put("expertTokens", recipe.tokens.joinToString(","))
                     put("expertRasterSha256", recipe.rasterSha256)
+                    put("expertOriginalSha256", recipe.originalRasterSha256)
                 }
             }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
     }
@@ -114,7 +117,8 @@ internal object ProfileFiles {
                 id,
                 requireNotNull(values["expertRasterSha256"]),
                 requireNotNull(values["expertSeed"]).toLong(),
-                tokens
+                tokens,
+                values["expertOriginalSha256"] ?: requireNotNull(values["expertRasterSha256"])
             ).also { require(it.matchesRaster(requireNotNull(bytesOfImage))) }
         } else {
             null
@@ -124,9 +128,7 @@ internal object ProfileFiles {
         return try {
             val recipe = portableRecipe?.let { original ->
                 val restoredId = requireNotNull(image)
-                original.copy(imageId = restoredId).also {
-                    require(it.matchesRaster(images.exportBytes(restoredId)))
-                }
+                images.rebindExpertRecipe(original, requireNotNull(bytesOfImage), restoredId)
             }
             SavedPointer(id, name, design.copy(imageId = image, expertRecipe = recipe))
                 .also { accepted = true }
@@ -155,7 +157,11 @@ internal object ProfileFiles {
         val expected = when (values["version"]) {
             "1" -> versionOneFields
             "2" -> versionTwoFields
-            "3" -> versionThreeFields
+            "3" -> if (values.containsKey("expertOriginalSha256")) {
+                versionThreeFields
+            } else {
+                versionThreeFields - "expertOriginalSha256"
+            }
             else -> error("Unsupported profile version")
         }
         require(values.keys == expected) { "Incomplete profile or unexpected fields" }
@@ -165,11 +171,14 @@ internal object ProfileFiles {
     private fun readProfileField(reader: JsonReader, key: String): String? {
         val token = reader.peek()
         return when (key) {
-            "format", "name", "shape", "expertTokens", "expertRasterSha256" -> {
+            "format", "name", "shape", "expertTokens", "expertRasterSha256",
+            "expertOriginalSha256" -> {
                 require(token == JsonToken.STRING) { "Invalid $key type" }
                 reader.nextString().also {
                     if (key == "expertTokens") require(it.length <= MAX_TOKEN_TEXT_LENGTH)
-                    if (key == "expertRasterSha256") require(it.length == HASH_TEXT_LENGTH)
+                    if (key == "expertRasterSha256" || key == "expertOriginalSha256") {
+                        require(it.length == HASH_TEXT_LENGTH)
+                    }
                 }
             }
             "image" -> when (token) {

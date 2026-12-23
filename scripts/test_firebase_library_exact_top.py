@@ -973,5 +973,66 @@ class ExactTopTest(unittest.TestCase):
             self.assertEqual(expected[index * 2 + 1], payloads[stem + ".png"])
 
 
+    def test_current_regular_catalog_reuses_exact_binding_without_dropping_final_fences(self):
+        db, _, _, expected = populated()
+        original = db.read
+        bindings = {path for path in db.rows if path[0] == "regularGalleryStableSlots"}
+        single, final, reverse = [], [], []
+
+        def read(tx, *paths, mask=None, require_complete):
+            wire = {"transaction": tx, "documents": [db.path(path) for path in paths]}
+            if mask is not None:
+                wire["mask"] = {"fieldPaths": list(mask)}
+            self.assertTrue(allows_catalog_operation("POST", ":batchGet", wire), paths)
+            if len(paths) == 1 and paths[0] in bindings:
+                single.extend(paths)
+            if len(paths) == 1 and paths[0][0] == "regularGalleryStableReverse":
+                reverse.extend(paths)
+            if (any(path[0] == "designs" for path in paths) and
+                    any(path in bindings for path in paths) and len(paths) > 1):
+                self.assertIn(("communityAccountErasureAccountGenerations", UID), paths)
+                self.assertIn(("communityVectorAccountVisibility", UID), paths)
+                self.assertIn(("communityAccountVisibility", OWNER), paths)
+                final.extend(path for path in paths if path in bindings)
+            return original(tx, *paths, mask=mask, require_complete=require_complete)
+
+        db.read = read
+        regular, expert, payloads = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, discovery_factory=lambda: db,
+            read_legacy_asset_batch=legacy.read_legacy_asset_batch,
+        )
+        self.assertTrue(regular["complete"] and expert["complete"])
+        self.assertEqual(2, db.read_transactions)
+        self.assertCountEqual(single, bindings)  # previously twice per exact native row
+        self.assertCountEqual(final, bindings)
+        self.assertEqual(len(bindings), len(reverse))
+        self.assertEqual({expected[1], expected[3]}, {payloads[entry["row"]["stem"] + ".png"]
+                         for entry in regular["rows"]})
+
+    def test_current_regular_direct_catalog_rejects_bad_reverse_and_final_binding(self):
+        for defect in ("wrong-reverse-key", "wrong-reverse-version", "changed-final-binding"):
+            db, _, _, _ = populated()
+            binding_path = next(path for path in db.rows if path[0] == "regularGalleryStableSlots")
+            binding = db.rows[binding_path]
+            reverse_path = ("regularGalleryStableReverse", binding.fields["stableId"])
+            reverse = db.rows[reverse_path]
+            if defect == "wrong-reverse-key":
+                db.rows[reverse_path] = Document(reverse.version, reverse.fields | {"bindingKey": "f" * 64})
+            elif defect == "wrong-reverse-version":
+                db.rows[reverse_path] = Document(date(57), reverse.fields)
+            else:
+                original = db.read
+                def read(tx, *paths, mask=None, require_complete):
+                    rows = original(tx, *paths, mask=mask, require_complete=require_complete)
+                    if len(paths) > 1 and binding_path in paths and any(path[0] == "designs" for path in paths):
+                        rows[paths.index(binding_path)] = Document(date(57), binding.fields)
+                    return rows
+                db.read = read
+            with self.subTest(defect=defect), self.assertRaises(Unavailable):
+                review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                            discovery_factory=lambda: db,
+                                            read_legacy_asset_batch=legacy.read_legacy_asset_batch)
+
+
 if __name__ == "__main__":
     unittest.main()

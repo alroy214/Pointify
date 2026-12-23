@@ -39,6 +39,9 @@ class StudioBackupFilesTest {
         val recipe = RetainedExpertRecipe(sourceImage, hash, 42L, listOf(3L) + List(11) { 0L })
         val expert = profile.copy(design = profile.design.copy(expertRecipe = recipe))
         val snapshot = StudioBackups.capture(StudioState(saved = listOf(expert)))
+        val legacyV2 = snapshot.copy(version = StudioBackups.RECIPE_VERSION)
+        val migrated = StudioBackupFiles.read(ByteArrayInputStream(encoded(legacyV2)))
+        assertEquals(recipe, migrated.metadata.saved.single().design.expertRecipe)
         val restored = StudioBackupFiles.read(ByteArrayInputStream(encoded(snapshot)))
         assertEquals(StudioBackups.VERSION, restored.metadata.version)
         assertEquals(recipe, restored.metadata.saved.single().design.expertRecipe)
@@ -48,9 +51,14 @@ class StudioBackupFilesTest {
             restoreAppearance = false,
             stageImage = { secondImage },
             discardImage = { error("Successful restore keeps staged image") },
+            rebindRecipe = { record, _, id ->
+                record.copy(imageId = id, rasterSha256 = "b".repeat(64))
+            },
             commit = { state = it(state) }
         )
-        assertEquals(recipe.copy(imageId = secondImage), state.saved.single().design.expertRecipe)
+        val rebound = recipe.copy(imageId = secondImage, rasterSha256 = "b".repeat(64))
+        assertEquals(rebound, state.saved.single().design.expertRecipe)
+        assertEquals(recipe.rasterSha256, rebound.originalRasterSha256)
         assertEquals(expert.id, state.saved.single().id)
     }
 

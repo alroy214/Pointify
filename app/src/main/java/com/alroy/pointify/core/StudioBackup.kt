@@ -41,7 +41,8 @@ internal sealed interface StudioBackupPreflight {
 
 internal object StudioBackups {
     const val LEGACY_VERSION = 1
-    const val VERSION = 2
+    const val RECIPE_VERSION = 2
+    const val VERSION = 3
 
     fun versionFor(saved: List<SavedPointer>): Int =
         if (saved.any { it.design.expertRecipe != null }) VERSION else LEGACY_VERSION
@@ -78,10 +79,7 @@ internal object StudioBackups {
             personalColors = backup.settings.personalColors.toList()
         )
         val favorites = backup.favorites.toSet()
-        val error = when {
-            backup.version !in LEGACY_VERSION..VERSION -> StudioBackupError.UnsupportedVersion
-            backup.version == LEGACY_VERSION && saved.any { it.design.expertRecipe != null } ->
-                StudioBackupError.InvalidDesign
+        val error = archiveVersionError(backup.version, saved) ?: when {
             saved.any { !isValid(it) } -> StudioBackupError.InvalidDesign
             saved.size != designIds.size -> StudioBackupError.DuplicateDesign
             favorites.any {
@@ -97,6 +95,18 @@ internal object StudioBackups {
             StudioBackupPreflight.Rejected(error)
         } else {
             StudioBackupPreflight.Ready(saved, favorites - current.favorites, settings, references)
+        }
+    }
+
+    private fun archiveVersionError(version: Int, saved: List<SavedPointer>): StudioBackupError? {
+        val recipes = saved.mapNotNull { it.design.expertRecipe }
+        return when {
+            version !in LEGACY_VERSION..VERSION -> StudioBackupError.UnsupportedVersion
+            version == LEGACY_VERSION && recipes.isNotEmpty() -> StudioBackupError.InvalidDesign
+            version == RECIPE_VERSION && recipes.any { recipe ->
+                recipe.originalRasterSha256 != recipe.rasterSha256
+            } -> StudioBackupError.InvalidDesign
+            else -> null
         }
     }
 

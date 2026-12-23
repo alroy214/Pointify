@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -32,9 +33,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.community.CommunityCursorActions
+import com.alroy.pointify.community.CommunityDetailCreatorLine
+import com.alroy.pointify.community.CommunityDetailPage
 import com.alroy.pointify.community.CommunityGalleryTileGap
 import com.alroy.pointify.community.CommunityGalleryTileWidth
 import com.alroy.pointify.community.CommunityMotion
+import com.alroy.pointify.community.CommunityPreviewFrame
 import com.alroy.pointify.community.firebase.ExpertGuestCredit
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
@@ -205,8 +210,23 @@ internal fun ExpertGuestGallery(
     var selected by remember(feed, motion, revision) {
         mutableStateOf<ExpertGuestRecipe?>(null)
     }
+    val scroll = rememberLazyGridState()
+    val open = selected
+    if (open != null && client != null && thumbnails != null) {
+        val canUsePngActions = open.mime == "image/png"
+        val capabilities = ExpertDetailCapabilities(
+            favorite = if (canUsePngActions) favorites.action(open, thumbnails) else null,
+            share = if (canUsePngActions) share?.let { action -> { action(open) } } else null,
+            stars = stars.takeIf { canUsePngActions },
+        )
+        ExpertGuestDetail(client, open, thumbnails, capabilities, feed::markInvalidAnimation) {
+            selected = null
+        }
+        return
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(CommunityGalleryTileWidth),
+        state = scroll,
         modifier = Modifier.fillMaxSize().padding(
             horizontal = 16.dp
         ).testTag("community-expert-v2-gallery"),
@@ -238,11 +258,6 @@ internal fun ExpertGuestGallery(
             { selected = it },
             retry = { ExpertGuestRetry(feed, images, revision) }
         )
-    }
-    if (client != null) {
-        selected?.let { current ->
-            GuestRecipeDialog(client, current, feed::markInvalidAnimation) { selected = null }
-        }
     }
 }
 
@@ -392,13 +407,54 @@ private fun GuestPngCard(
     )
 }
 
+private data class ExpertDetailCapabilities(
+    val favorite: ExpertImageFavoriteAction?,
+    val share: (() -> Unit)?,
+    val stars: FirebaseExpertImageStars?,
+)
+
 @Composable
-private fun GuestRecipeDialog(
+private fun ExpertGuestDetail(
+    client: ExpertGuestSource,
+    record: ExpertGuestRecipe,
+    thumbnails: ExpertGuestThumbnails,
+    capabilities: ExpertDetailCapabilities,
+    invalidAnimation: (String) -> Unit,
+    close: () -> Unit,
+) {
+    BackHandler(onBack = close)
+    val result = rememberExpertDetailMedia(client, record, invalidAnimation)
+    val mediaVerified = result?.isSuccess == true
+    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
+        value = null
+        if (mediaVerified && record.mime == "image/png") {
+            value = guestRead { thumbnails.credit(record) }.getOrNull()
+        }
+    }
+    val label = verifiedExpertPngTitle(record.mime, record.digest, mediaVerified, credit?.title ?: record.publicTitle)
+        ?: stringResource(
+            if (record.mime == "image/gif") R.string.expert_v2_preview_gif else R.string.expert_v2_preview_png,
+        )
+    CommunityDetailPage(
+        title = label,
+        onBack = close,
+        artwork = { ExpertDetailArtwork(record, label, result) },
+        creator = credit?.creator?.let { name ->
+            { CommunityDetailCreatorLine(name) }
+        },
+        metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
+        actions = {
+            if (mediaVerified) ExpertDetailActionRow(record, label, capabilities)
+        },
+    )
+}
+
+@Composable
+private fun rememberExpertDetailMedia(
     client: ExpertGuestSource,
     record: ExpertGuestRecipe,
     invalidAnimation: (String) -> Unit,
-    close: () -> Unit
-) {
+): Result<Drawable>? {
     val preview by produceState<Result<Drawable>?>(null, client, record) {
         value = guestRead {
             val bytes = client.guest(record)
@@ -413,42 +469,71 @@ private fun GuestRecipeDialog(
             }
         }
     }
-    val result = preview
-    LaunchedEffect(record.id, result) {
-        if (result?.exceptionOrNull() is InvalidPublishedAnimation) invalidAnimation(record.id)
+    LaunchedEffect(record.id, preview) {
+        if (preview?.exceptionOrNull() is InvalidPublishedAnimation) invalidAnimation(record.id)
     }
-    val label = stringResource(
-        if (record.mime == "image/gif") {
-            R.string.expert_v2_preview_gif
-        } else {
-            R.string.expert_v2_preview_png
+    return preview
+}
+
+@Composable
+private fun ExpertDetailArtwork(record: ExpertGuestRecipe, label: String, result: Result<Drawable>?) {
+    val drawable = result?.getOrNull()
+    if (drawable != null && record.mime == "image/png") {
+        StudioCursorMotionPreviews(
+            designKey = record,
+            selected = null,
+            onSelected = null,
+            appliesToCursor = false,
+            hotspotX = record.hotspotX.toFloat(),
+            hotspotY = record.hotspotY.toFloat(),
+            compactCard = true,
+            cycleLabel = true,
+        ) { motion ->
+            CommunityPreviewFrame(Modifier) {
+                RecipeDrawable(drawable, label, Modifier.testTag("community-expert-v2-media").then(motion))
+            }
         }
-    )
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(label) },
-        text = {
+    } else {
+        CommunityPreviewFrame(Modifier) {
             when {
                 result == null -> CircularProgressIndicator()
-                result.isFailure -> Text(stringResource(R.string.expert_v2_media_unavailable))
-                record.mime == "image/png" -> StillImageAnimation(record.id) { motion ->
-                    RecipeDrawable(
-                        result.getOrThrow(),
-                        label,
-                        Modifier.testTag("community-expert-v2-media").then(motion)
-                    )
-                }
-                else -> RecipeDrawable(
-                    result.getOrThrow(),
-                    label,
-                    Modifier.testTag("community-expert-v2-media")
-                )
+                drawable == null -> Text(stringResource(R.string.expert_v2_media_unavailable))
+                else -> RecipeDrawable(drawable, label, Modifier.testTag("community-expert-v2-media"))
             }
-        },
-        confirmButton = {
-            TextButton(onClick = close) { Text(stringResource(R.string.ui_done)) }
         }
-    )
+    }
+}
+
+@Composable
+private fun ExpertDetailActionRow(
+    record: ExpertGuestRecipe,
+    label: String,
+    capabilities: ExpertDetailCapabilities,
+) {
+    if (capabilities.favorite == null && capabilities.share == null && capabilities.stars == null) return
+    val favorite = capabilities.favorite
+    val share = capabilities.share
+    CommunityCursorActions(
+        favorite = if (favorite != null) {
+            {
+                FavoriteSaveButton(
+                    id = label,
+                    favorite = favorite.label == R.string.expert_image_favorite_remove,
+                    pending = null,
+                    enabled = favorite.canRun(true),
+                ) { favorite.run() }
+            }
+        } else {
+            null
+        },
+        share = if (share != null) {
+            { CommunityShareButton(label, true, "expert-detail-share") { share() } }
+        } else {
+            null
+        },
+    ) {
+        capabilities.stars?.let { ExpertImageStarButton(record, it) }
+    }
 }
 
 private class InvalidPublishedAnimation : IllegalArgumentException()

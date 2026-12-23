@@ -1,0 +1,149 @@
+"""In-memory versioned Firestore contract fixture, never a live service."""
+from copy import deepcopy
+from types import SimpleNamespace
+import unittest
+
+from expert_update_transaction import (
+    PREFIX, RECEIPT, STAGE, commit_staged_update, read_update_receipt,
+)
+from firestore_server import Document, native_erasure_operation_path
+from publication_gateway import Conflict, Denied, Unavailable
+from test_expert_same_record_update import GENERATION, JOB, NOW, OWNER, PUBLICATION, UID, fixture
+
+
+TRUSTED = ("expertV2TrustedJobs", OWNER + "-" + JOB)
+REVIEW = ("expertV2PrivateReviews", OWNER + "-" + JOB)
+PUBLIC = ("expertV2PublicMedia", PUBLICATION)
+DELIVERY = ("expertGalleryDelivery", PUBLICATION)
+
+
+class VersionedStore:
+    prefix = PREFIX
+
+    def __init__(self, values):
+        self.rows = {path: Document("v1", deepcopy(value)) for path, value in values.items()}
+        self.batches = []
+        self.transactions = []
+        self.active = None
+
+    def read(self, tx, *paths, require_complete=False, mask=None):
+        assert tx == self.active and require_complete
+        self.transactions.append((tx, paths))
+        result = []
+        for path in paths:
+            row = self.rows.get(path)
+            if row is not None and mask is not None:
+                row = Document(row.version, {key: v for key, v in row.fields.items() if key in mask})
+            result.append(deepcopy(row))
+        return result
+
+    def write(self, path, values, *, version, exists=None):
+        assert exists is None
+        return {"path": path, "values": deepcopy(values), "version": version}
+
+    def transact(self, fn, *, read_only=False):
+        self.active = "tx-" + str(len(self.transactions))
+        try:
+            result, writes = fn(self.active)
+            assert not read_only or not writes
+            changed = dict(self.rows)
+            for write in writes:
+                path = write["path"]
+                row = changed[path]
+                assert row.version == write["version"]
+                if "updateMask" in write:
+                    assert set(write["updateMask"]["fieldPaths"]) == set(write["values"])
+                    values = row.fields | write["values"]
+                else:
+                    values = write["values"]
+                changed[path] = Document(row.version + "+", values)
+            self.rows = changed
+            if writes:
+                self.batches.append(writes)
+            return result
+        finally:
+            self.active = None
+
+
+def store_fixture(visibility="hidden"):
+    binding, args = fixture(visibility)
+    store = VersionedStore({
+        ("config", "community"): {"enabled": True, "writesEnabled": True, "publicReadEnabled": True},
+        ("config", "expertRecipeQueue"): {"enabled": True, "verifiedUsersEnabled": True,
+                                          "individualVisibilityEnabled": True, "sameRecordUpdateEnabled": True},
+        ("communityAccountErasureAccountGenerations", UID): {"createdAtMs": GENERATION},
+        ("profiles", UID): {"handle": "cosmic_otter_1234", "displayName": "cosmic_otter_1234"},
+        TRUSTED: args["trusted"], REVIEW: args["current_review"] | {STAGE: args["stage"]},
+        PUBLIC: args["public"], DELIVERY: {"schema": 1, "publication": PUBLICATION,
+                                         "visibility": "hidden" if visibility == "hidden" else "current",
+                                         "state": "accepted"},
+    })
+    return binding, args["stage"]["review"]["sha256"], store
+
+
+class ExpertTransactionTest(unittest.TestCase):
+    def test_exact_masked_commit_and_read_only_reconcile(self):
+        for visibility in ("hidden", "visible"):
+            binding, reviewed, db = store_fixture(visibility)
+            old_public = deepcopy(db.rows[PUBLIC])
+            calls = []
+            def projection(client, tx, **kwargs):
+                self.assertIs(client, db)
+                self.assertEqual(tx, db.active)
+                self.assertEqual(kwargs["binding"], binding)
+                self.assertEqual(kwargs["old_public"], old_public.fields)
+                self.assertEqual(kwargs["new_public"]["sha256"], reviewed)
+                calls.append("projection")
+                return []  # fixture isolates canonical CAS, not projection implementation
+            def dispatch(payload):
+                calls.append("wake")
+                self.assertEqual(set(payload), {"kind", "stableId"})
+                return True
+            access = SimpleNamespace(client=db)
+            result = commit_staged_update(access, UID, binding, reviewed, lambda: NOW,
+                                          projection_plan=projection, dispatch=dispatch)
+            self.assertEqual(result["id"], PUBLICATION)
+            self.assertEqual(result["visibility"], visibility)
+            self.assertEqual(calls, ["projection", "wake"])
+            self.assertEqual({w["path"] for w in db.batches[0]}, {TRUSTED, REVIEW, PUBLIC, DELIVERY})
+            self.assertEqual(db.rows[PUBLIC].fields["emojiCount"], old_public.fields["emojiCount"])
+            self.assertEqual(db.rows[PUBLIC].fields["publicationVisibility"], visibility)
+            self.assertIsNone(db.rows[REVIEW].fields[STAGE])
+            self.assertEqual(db.rows[TRUSTED].fields[RECEIPT]["sha256"], reviewed)
+            self.assertEqual(db.rows[DELIVERY].fields["state"], "accepted")
+            count = len(db.batches)
+            self.assertEqual(read_update_receipt(access, UID, binding, reviewed, lambda: NOW), result)
+            self.assertEqual(commit_staged_update(access, UID, binding, reviewed, lambda: NOW,
+                                                  projection_plan=projection, dispatch=dispatch), result)
+            self.assertEqual(len(db.batches), count)
+            self.assertEqual(calls, ["projection", "wake"])
+
+    def test_erasure_generation_gate_and_projection_failure_never_write(self):
+        for condition in ("erasure", "generation", "disabled", "projection", "bad_confirmation", "missing_delivery"):
+            binding, reviewed, db = store_fixture()
+            expected = Unavailable
+            def projection(*args, **kwargs):
+                raise Unavailable()
+            if condition == "erasure":
+                db.rows[native_erasure_operation_path(UID)] = Document("v1", {"state": "pending"})
+                expected = Denied
+            elif condition == "generation":
+                db.rows[("communityAccountErasureAccountGenerations", UID)] = Document("v1", {"createdAtMs": GENERATION + 1})
+                expected = Conflict
+            elif condition == "disabled":
+                db.rows[("config", "expertRecipeQueue")].fields["sameRecordUpdateEnabled"] = False
+            elif condition == "bad_confirmation":
+                reviewed = "c" * 64
+                expected = Conflict
+            elif condition == "missing_delivery":
+                del db.rows[DELIVERY]
+            with self.subTest(condition=condition), self.assertRaises(expected):
+                commit_staged_update(SimpleNamespace(client=db), UID, binding, reviewed, lambda: NOW,
+                                     projection_plan=projection, dispatch=lambda _: False)
+            self.assertEqual(db.batches, [])
+
+    def test_unknown_receipt_is_read_only_failure(self):
+        binding, reviewed, db = store_fixture()
+        with self.assertRaises(Unavailable):
+            read_update_receipt(SimpleNamespace(client=db), UID, binding, reviewed, lambda: NOW)
+        self.assertEqual(db.batches, [])

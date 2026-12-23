@@ -31,7 +31,7 @@ private fun parseRetainedExpertRecipe(o: JSONObject): RetainedExpertRecipe? =
     o.optJSONObject("expertRecipe")?.let { recipe ->
         runCatching {
             val tokens = recipe.getJSONArray("tokens")
-            require(tokens.length() == 12)
+            require(tokens.length() == RETAINED_EXPERT_TOKEN_COUNT)
             RetainedExpertRecipe(
                 recipe.get("imageId") as String,
                 recipe.get("sha256") as String,

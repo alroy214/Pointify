@@ -145,13 +145,22 @@ internal fun EditorCommunityShareMenu(
     vectorCommunityState: StudioEditorCommunityState?
 ) {
     val action = communityShareAction(
-        vectorCommunityState, communityStatus, publishDraft, profile, draft, actions
+        vectorCommunityState,
+        communityStatus,
+        publishDraft,
+        profile,
+        draft,
+        actions
     )
     val label = vectorCommunityState?.actionLabel
-    var confirm by remember(profile, communityStatus, label) { mutableStateOf(false) }
+    val secondary = vectorCommunityState?.secondaryAction
+    val secondaryLabel = vectorCommunityState?.secondaryActionLabel
+    var confirm by remember(profile, communityStatus, label, secondaryLabel) {
+        mutableStateOf<Int?>(null)
+    }
     val menuAction = action?.let {
         if (communityActionRequiresConfirmation(label)) {
-            { confirm = true }
+            { confirm = label }
         } else {
             it
         }
@@ -163,13 +172,21 @@ internal fun EditorCommunityShareMenu(
         menuAction,
         communityBlocker,
         communityStatus,
-        label
+        label,
+        secondaryLabel,
+        secondary?.let { { confirm = secondaryLabel } }
     )
-    if (confirm && action != null && label != null) {
-        CommunityEditorConfirmDialog(label, onDismiss = { confirm = false }, onConfirm = {
-            confirm = false
-            action()
-        })
+    val selectedLabel = confirm
+    val selected = if (selectedLabel == label) action else secondary
+    if (selectedLabel != null && selected != null) {
+        CommunityEditorConfirmDialog(
+            selectedLabel,
+            onDismiss = { confirm = null },
+            onConfirm = {
+                confirm = null
+                selected()
+            }
+        )
     }
 }
 
@@ -179,17 +196,27 @@ internal fun communityActionRequiresConfirmation(label: Int?): Boolean =
         label == R.string.studio_community_update_action
 
 @Composable
-internal fun CommunityEditorConfirmDialog(label: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun CommunityEditorConfirmDialog(
+    label: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(label)) },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag("studio-community-confirm")) {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("studio-community-confirm")
+            ) {
                 Text(stringResource(label))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("studio-community-dismiss")) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("studio-community-dismiss")
+            ) {
                 Text(stringResource(R.string.ui_cancel))
             }
         }

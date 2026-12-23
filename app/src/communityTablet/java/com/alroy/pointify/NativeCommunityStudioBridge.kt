@@ -162,7 +162,13 @@ internal class NativeCommunityStudioBridge(
         val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
         require(local.recipe == candidate.recipe)
         candidate.savedSource?.let { saved ->
-            return verifiedSavedExpert(saved, candidate.recipe, local.previewBytes())
+            return verifySavedExpertSource(
+                store,
+                images,
+                saved,
+                candidate.recipe,
+                local.previewBytes()
+            )
         }
         return saveOwnExpertRaster(
             local.previewBytes(),
@@ -170,20 +176,6 @@ internal class NativeCommunityStudioBridge(
             localName,
             candidate.recipe
         )
-    }
-
-    private suspend fun verifiedSavedExpert(
-        selected: SavedPointer,
-        recipe: SpriteRecipeV2,
-        raster: ByteArray
-    ): SavedPointer = withContext(Dispatchers.IO) {
-        val saved = requireNotNull(store.states.first().saved.singleOrNull { it == selected })
-        val record = requireNotNull(saved.design.expertRecipe)
-        require(saved.design.imageId == record.imageId)
-        require(record.seed == recipe.seed && record.tokens == recipe.tokens().toList())
-        require(record.matchesArchiveRaster(raster))
-        require(images.exportBytes(record.imageId).contentEquals(raster))
-        saved
     }
 
     private suspend fun saveOwnExpertRaster(
@@ -269,11 +261,26 @@ internal class NativeCommunityStudioBridge(
         )
     }
 
-    fun sourceRevision(profile: SavedPointer): String =
-        reviewedSourceId(
-            profile.id,
-            ProfileFiles.encode(profile, images, includeExpertRecipe = false)
-        )
+    fun sourceRevision(profile: SavedPointer): String = reviewedSourceId(
+        profile.id,
+        ProfileFiles.encode(profile, images, includeExpertRecipe = false)
+    )
+}
+
+private suspend fun verifySavedExpertSource(
+    store: StudioStore,
+    images: LocalImages,
+    selected: SavedPointer,
+    recipe: SpriteRecipeV2,
+    raster: ByteArray
+): SavedPointer = withContext(Dispatchers.IO) {
+    val saved = requireNotNull(store.states.first().saved.singleOrNull { it == selected })
+    val record = requireNotNull(saved.design.expertRecipe)
+    require(saved.design.imageId == record.imageId)
+    require(record.seed == recipe.seed && record.tokens == recipe.tokens().toList())
+    require(record.matchesArchiveRaster(raster))
+    require(images.exportBytes(record.imageId).contentEquals(raster))
+    saved
 }
 
 /** Validate actual media; preserve the exact bytes and timing, never fall back on malformed data. */

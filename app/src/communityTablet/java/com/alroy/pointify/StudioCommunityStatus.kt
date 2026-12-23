@@ -299,7 +299,7 @@ private fun ExpertEditAction(
 }
 
 @Composable
-private fun ConfirmedCommunityActionIcon(label: Int, actionLabel: Int, action: (() -> Unit)?) {
+internal fun ConfirmedCommunityActionIcon(label: Int, actionLabel: Int, action: (() -> Unit)?) {
     var confirm by remember(label, actionLabel) { mutableStateOf(false) }
     CommunityPublicationIcon(label, actionLabel, action?.let { { confirm = true } })
     if (confirm && action != null) {

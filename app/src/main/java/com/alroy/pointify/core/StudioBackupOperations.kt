@@ -166,6 +166,6 @@ internal fun StudioState.verifiedAccountCopy(key: String, source: SavedPointer):
         reference == local.id + "|" + image.orEmpty() &&
             (source.design.imageId == null) == (image == null) &&
             local.name == source.name &&
-            local.design == source.design.copy(imageId = image).validated()
+            local.design == source.design.withRestoredImageId(image).validated()
     }
 }

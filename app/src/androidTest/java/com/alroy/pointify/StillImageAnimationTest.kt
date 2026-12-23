@@ -1,9 +1,13 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -150,6 +154,46 @@ class StillImageAnimationTest {
         compose.onNodeWithText(always).assertIsDisplayed()
         slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(0f)) }
         compose.onNodeWithText(off).assertIsDisplayed()
+    }
+
+    @Test
+    fun previewLabelCyclesThreeModesBelowPreviewInBothDirections() {
+        val selected = mutableStateOf(CursorMotionMode.Off)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        var title = ""
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                MaterialTheme {
+                    title = stringResource(R.string.cursor_motion_control_title)
+                    StudioCursorMotionPreviews(
+                        designKey = Unit,
+                        selected = selected.value,
+                        onSelected = { selected.value = it },
+                        appliesToCursor = false,
+                        hotspotX = 0.5f,
+                        hotspotY = 0.5f,
+                        compactCard = true,
+                        cycleLabel = true
+                    ) { motion ->
+                        Box(Modifier.fillMaxWidth().height(128.dp).then(motion).testTag("preview"))
+                    }
+                }
+            }
+        }
+        val slider = compose.onNodeWithTag("studio-cursor-motion-control")
+        val preview = compose.onNodeWithTag("preview")
+        assertTrue(slider.getUnclippedBoundsInRoot().top >= preview.getUnclippedBoundsInRoot().bottom)
+        val label = compose.onNodeWithText(title)
+        label.performClick()
+        compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, selected.value) }
+        label.performClick()
+        compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, selected.value) }
+        label.performClick()
+        compose.runOnIdle {
+            assertEquals(CursorMotionMode.Off, selected.value)
+            direction.value = LayoutDirection.Rtl
+        }
+        assertTrue(slider.getUnclippedBoundsInRoot().top >= preview.getUnclippedBoundsInRoot().bottom)
     }
 
     @Test

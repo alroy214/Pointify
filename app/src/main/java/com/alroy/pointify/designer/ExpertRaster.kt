@@ -5,8 +5,10 @@ import android.graphics.ImageDecoder
 import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.RetainedExpertRecipe
 import com.alroy.pointify.core.saveGeneratedBytes
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -22,6 +24,12 @@ internal fun interface ExpertRasterBackend {
     suspend fun generate(description: String): ByteArray?
 
     suspend fun generateWithRecipe(description: String): ExpertRecipeRender? = null
+}
+
+internal fun SpriteRecipeV2.retain(imageId: String, raster: ByteArray): RetainedExpertRecipe {
+    val hash = MessageDigest.getInstance("SHA-256").digest(raster)
+        .joinToString("") { "%02x".format(it) }
+    return RetainedExpertRecipe(imageId, hash, seed, tokens().toList())
 }
 
 /** Provenance comes from the rendering backend, never by parsing a file or a profile. */
@@ -50,11 +58,18 @@ internal class ExpertRasterDraft private constructor(
         hotspotY: Float
     ): PointerDesign {
         require(hotspotX in 0f..1f && hotspotY in 0f..1f)
-        return existing.copy(
-            imageId = images.saveGeneratedBytes(png),
-            hotspotX = hotspotX,
-            hotspotY = hotspotY
-        )
+        val imageId = images.saveGeneratedBytes(png)
+        return try {
+            existing.copy(
+                imageId = imageId,
+                hotspotX = hotspotX,
+                hotspotY = hotspotY,
+                expertRecipe = recipe?.retain(imageId, images.exportBytes(imageId))
+            )
+        } catch (error: Exception) {
+            images.remove(imageId)
+            throw error
+        }
     }
 
     companion object {

@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
@@ -133,7 +134,7 @@ private fun StudioCustomizeHeader(reset: () -> Unit) {
 }
 
 @Composable
-private fun EditorCommunityShareMenu(
+internal fun EditorCommunityShareMenu(
     profile: SavedPointer?,
     actions: DesignActions,
     shareImage: () -> Unit,
@@ -182,8 +183,16 @@ internal fun CommunityEditorConfirmDialog(label: Int, onDismiss: () -> Unit, onC
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(label)) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(label)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } }
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("studio-community-confirm")) {
+                Text(stringResource(label))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("studio-community-dismiss")) {
+                Text(stringResource(R.string.ui_cancel))
+            }
+        }
     )
 }
 

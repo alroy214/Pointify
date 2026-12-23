@@ -24,7 +24,11 @@ internal class StudioBackgroundShares {
     private val jobs = mutableMapOf<Key, Job>()
     private val attempts = mutableStateMapOf<Key, StudioShareAttempt>()
 
-    fun phase(uid: String?, profile: SavedPointer): StudioSharePhase? = phases[key(uid, profile)]
+    fun phase(uid: String?, profile: SavedPointer): StudioSharePhase? =
+        phases.entries.firstOrNull { (other, phase) ->
+            other.uid == uid && other.profile.id == profile.id &&
+                phase == StudioSharePhase.Publishing
+        }?.value ?: phases[key(uid, profile)]
 
     fun retry(uid: String?, profile: SavedPointer): (() -> Unit)? =
         retries[key(uid, profile)].takeIf { phase(uid, profile) == StudioSharePhase.Retry }
@@ -61,7 +65,8 @@ internal class StudioBackgroundShares {
         send: suspend (() -> Unit) -> Unit
     ) {
         val key = key(uid, profile)
-        if (phases[key] != null && phases[key] != StudioSharePhase.Retry) return
+        val current = phase(uid, profile)
+        if (current != null && current != StudioSharePhase.Retry) return
         phases[key] = StudioSharePhase.Publishing
         retries.remove(key)
         val attempt = StudioShareAttempt(scope, onRemoteCancel, finishRemoteCancel)

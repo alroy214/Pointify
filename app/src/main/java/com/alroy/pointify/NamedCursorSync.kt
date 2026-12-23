@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.alroy.pointify.core.AccountCopyBackup
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.SavedPointer
@@ -231,6 +232,27 @@ internal class NamedCursorSync(
         persistSelection(id, next)
     }
 
+    val copyScope: (UUID) -> String = { accountDesignScope(bound.account, it.toString()) }
+
+    val backUpDeviceCopy: suspend (UUID, AccountCopyBackup) -> Boolean = { profileId, snapshot ->
+        serial.withLock {
+            val captured = choice.get()
+            fun authorized() = networkAllowed() && choice.get() === captured && allows(profileId)
+            if (captured == null || captured.scope.profileId != profileId || !authorized()) {
+                false
+            } else {
+                val backup = DeviceCopyBackup(
+                    repository,
+                    outbox,
+                    images,
+                    captured.scope,
+                    ::authorized
+                )
+                backup.save(snapshot)
+            }
+        }
+    }
+
     /** Stage exactly what the original Save persisted before starting an independent network task. */
     fun captureSave(): (suspend (SavedPointer) -> Unit)? {
         val captured = choice.get()?.takeIf { active() } ?: return null
@@ -345,6 +367,65 @@ private class NamedCursorDrain(
                     repository.write(revision, it, authorized)
                 }
             }
+        }
+    }
+}
+
+private class DeviceCopyBackup(
+    private val repository: NamedCursorRepository,
+    private val outbox: NamedCursorOutbox,
+    private val images: LocalImages,
+    private val scope: PrivateCursorScope,
+    private val authorized: () -> Boolean
+) {
+    private data class Witness(val local: String, val remote: String?)
+
+    suspend fun save(copy: AccountCopyBackup): Boolean {
+        val (revision, list) = repository.read()
+        val profile = list.singleOrNull { it.id == scope.profileId }
+        val witness = if (revision != null && profile != null) witness(profile, copy) else null
+        val stillAuthorized = witness != null && authorized()
+        return if (revision != null && profile != null && stillAuthorized) {
+            saveAndReadBack(revision, list, profile, copy, checkNotNull(witness))
+        } else {
+            false
+        }
+    }
+
+    private suspend fun witness(profile: NamedCursorProfile, copy: AccountCopyBackup): Witness? =
+        withContext(Dispatchers.IO) {
+            val id = copy.source.id
+            val original = packNamedCursor(copy.source, copy.sourceImages::getValue)
+            val source = digestNamedPayload(original)
+            val local = digestNamedPayload(packNamedCursor(copy.current, images::exportBytes))
+            val remote = namedCursorFingerprint(profile, id)
+            Witness(local, remote).takeIf {
+                outbox.pending(scope).none { pending -> pending.cursorId == id } &&
+                    (remote == source || remote == local)
+            }
+        }
+
+    private suspend fun saveAndReadBack(
+        revision: CloudBackupRevision,
+        list: List<NamedCursorProfile>,
+        profile: NamedCursorProfile,
+        copy: AccountCopyBackup,
+        witness: Witness
+    ): Boolean {
+        if (witness.remote != witness.local) {
+            val updated = withContext(Dispatchers.IO) {
+                updateNamedCursor(profile, copy.current, images::exportBytes)
+            }
+            val next = list.map { if (it.id == scope.profileId) updated else it }
+            repository.write(revision, next, authorized)
+        }
+        val (confirmedRevision, confirmed) = repository.read()
+        return withContext(Dispatchers.IO) {
+            val id = copy.source.id
+            val actual = confirmed.singleOrNull { it.id == scope.profileId }
+            authorized() && confirmedRevision != null &&
+                outbox.pending(scope).none { it.cursorId == id } &&
+                namedCursorFingerprint(actual, id) == witness.local
         }
     }
 }

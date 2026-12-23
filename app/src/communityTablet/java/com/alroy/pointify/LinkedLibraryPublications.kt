@@ -141,11 +141,13 @@ internal fun readStoredPublicationLink(
 }
 
 internal fun markStudioPublicationPending(context: Context, uid: String, localId: String) {
-    // Persist before beginning any potentially committed network mutation.
-    check(
-        context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE).edit()
-            .putString(linkKey(uid, localId), "pending").commit()
-    )
+    // Check and reserve atomically by stable saved ID before any possible network mutation.
+    synchronized(publicationPendingLock) {
+        val prefs = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)
+        val key = linkKey(uid, localId)
+        check(!prefs.contains(key)) { "Verify the existing publication first" }
+        check(prefs.edit().putString(key, "pending").commit())
+    }
 }
 
 internal fun hasStoredPublicationLink(context: Context, uid: String, localId: String): Boolean =

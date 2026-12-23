@@ -153,15 +153,16 @@ class ExpertRasterTest {
                 Column { DesignerSuggestions(typed, changeDescription = { changes += it }) }
             }
         }
-        val first = context.getString(R.string.designer_suggestion_minimal)
-        val retro = context.getString(R.string.designer_suggestion_retro)
-        val cute = context.getString(R.string.designer_suggestion_cute)
+        val labels = context.resources.getStringArray(R.array.regular_inspiration_labels)
+        val first = labels[0]
+        val third = labels[2]
+        val fourth = labels[3]
         compose.onNodeWithText(first).assertIsDisplayed()
-        compose.onNodeWithText(retro).assertExists()
-        compose.onNodeWithText(cute).assertDoesNotExist()
+        compose.onNodeWithText(third).assertExists()
+        compose.onNodeWithText(fourth).assertDoesNotExist()
         compose.onNodeWithTag("designer-refresh-suggestions").assertIsDisplayed().performClick()
-        compose.onNodeWithText(retro).assertDoesNotExist()
-        compose.onNodeWithText(cute).assertIsDisplayed()
+        compose.onNodeWithText(third).assertDoesNotExist()
+        compose.onNodeWithText(fourth).assertIsDisplayed()
         compose.runOnIdle { assertTrue(changes.isEmpty()) }
     }
 

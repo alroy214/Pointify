@@ -1,13 +1,7 @@
 package com.alroy.pointify
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -20,22 +14,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.alroy.pointify.core.AccountCopyBackup
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioBackupArchive
 import com.alroy.pointify.core.StudioBackupFiles
 import com.alroy.pointify.core.StudioBackupOperations
+import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.linkedAccountCopy
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.core.verifiedAccountCopy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Verified, in-memory only archive; it is never installed into the global Studio automatically. */
 internal class PrivateCursorAutoRestore(
     val archive: StudioBackupArchive,
+    val scope: String,
+    val backUpForRemoval: (suspend (AccountCopyBackup) -> Boolean)? = null,
     val authorized: () -> Boolean
 )
 
@@ -66,7 +66,9 @@ internal suspend fun readDefaultPrivateCursorDesigns(
     return snapshot?.let {
         withContext(Dispatchers.IO) {
             val archive = it.bytes.inputStream().use(StudioBackupFiles::read)
-            PrivateCursorAutoRestore(archive, ::authorized).takeIf { authorized() }
+            val scope = accountDesignScope(identity.account, "default")
+            val restored = PrivateCursorAutoRestore(archive, scope, authorized = ::authorized)
+            restored.takeIf { authorized() }
         }
     }
 }
@@ -110,60 +112,138 @@ internal fun RestoredAccountDesigns(
     feedback: AccountBackupFeedback
 ) {
     val restored = LocalAutomaticallyRestoredDesigns.current ?: return
-    val designs = restored.archive.metadata.saved
-    if (designs.isEmpty()) return
+    if (restored.archive.metadata.saved.isEmpty()) return
     var showing by remember(restored) { mutableStateOf(false) }
-    OutlinedButton(onClick = {
-        showing = true
-    }, modifier = Modifier.testTag("restored-account-designs")) {
-        Text(stringResource(R.string.backup_recent_account_designs))
-    }
+    OutlinedButton(
+        onClick = { showing = true },
+        modifier = Modifier.testTag("restored-account-designs")
+    ) { Text(stringResource(R.string.backup_recent_account_designs)) }
     if (showing) {
-        RestoredDesignList(
-            designs,
-            canCopy = canStart(),
-            onDismiss = { showing = false }
-        ) { pointer ->
-            executor.run(R.string.backup_restore_failed) {
-                operations.restore(
-                    restored.archive.only(pointer),
-                    restoreAppearance = false,
-                    authorized = restored.authorized
-                ) { }
-                feedback.message = R.string.backup_restored
-                showing = false
+        AccountCopyChooser(restored, operations, executor, canStart(), feedback) {
+            showing = false
+        }
+    }
+}
+
+internal data class AccountCopyRow(val pointer: SavedPointer, val key: String)
+
+internal class AccountCopyActions(
+    val selected: Set<String>,
+    val local: Set<String>,
+    val exact: Set<String>,
+    val enabled: Boolean,
+    val select: (String) -> Unit,
+    val download: (List<AccountCopyRow>) -> Unit,
+    val remove: (List<AccountCopyRow>) -> Unit
+)
+
+@Composable
+private fun AccountCopyChooser(
+    restored: PrivateCursorAutoRestore,
+    operations: StudioBackupOperations,
+    executor: BackupActionRunner,
+    enabled: Boolean,
+    feedback: AccountBackupFeedback,
+    dismiss: () -> Unit
+) {
+    val store = rememberAccountCopyStore()
+    val state by store.states.collectAsStateWithLifecycle(StudioState())
+    val rows = remember(restored) {
+        restored.archive.metadata.saved.map { pointer ->
+            AccountCopyRow(pointer, accountCopyKey(restored.scope, pointer.id))
+        }
+    }
+    var selected by remember(restored) { mutableStateOf(emptySet<String>()) }
+    var removal by remember(restored) { mutableStateOf<List<AccountCopyRow>>(emptyList()) }
+    val local = rows.mapNotNull { row ->
+        row.key.takeIf { state.linkedAccountCopy(it) != null }
+    }.toSet()
+    val exact = rows.mapNotNull { row ->
+        row.key.takeIf { state.verifiedAccountCopy(it, row.pointer) != null }
+    }.toSet()
+    val work = AccountCopyWork(restored, operations, executor, feedback)
+    val actions = AccountCopyActions(
+        selected,
+        local,
+        exact,
+        enabled,
+        select = { key -> selected = if (key in selected) selected - key else selected + key },
+        download = { rowsToCopy -> work.download(rowsToCopy) { selected = selected - it } },
+        remove = { removal = it }
+    )
+    AccountDesignList(restored.archive, rows, actions, dismiss)
+    if (removal.isNotEmpty()) {
+        AccountRemovalDialog(
+            removal,
+            local,
+            enabled && restored.backUpForRemoval != null,
+            dismiss = { removal = emptyList() }
+        ) { targets ->
+            removal = emptyList()
+            work.remove(targets) { selected = selected - it }
+        }
+    }
+}
+
+private class AccountCopyWork(
+    private val restored: PrivateCursorAutoRestore,
+    private val operations: StudioBackupOperations,
+    private val executor: BackupActionRunner,
+    private val feedback: AccountBackupFeedback
+) {
+    fun download(rows: List<AccountCopyRow>, done: (Set<String>) -> Unit) {
+        executor.run(R.string.backup_restore_failed) {
+            val keys = rows.mapNotNull { row ->
+                val copied = recoverOperation(onFailure = { false }) {
+                    val archive = restored.archive.only(row.pointer)
+                    operations.copyAccountDesign(archive, row.key, restored.authorized)
+                }
+                row.key.takeIf { copied }
+            }.toSet()
+            feedback.message = if (keys.size == rows.size) {
+                R.string.backup_restored
+            } else {
+                R.string.backup_restore_failed
             }
+            done(keys)
+        }
+    }
+
+    fun remove(rows: List<AccountCopyRow>, done: (Set<String>) -> Unit) {
+        val backup = restored.backUpForRemoval ?: return
+        executor.run(R.string.backup_restore_failed) {
+            val keys = rows.mapNotNull { row ->
+                val removed = recoverOperation(onFailure = { false }) {
+                    val archive = restored.archive.only(row.pointer)
+                    operations.backUpAndRemoveAccountDesign(
+                        archive,
+                        row.key,
+                        restored.authorized,
+                        backup
+                    )
+                }
+                row.key.takeIf { removed }
+            }.toSet()
+            feedback.message = if (keys.size == rows.size) null else R.string.backup_restore_failed
+            done(keys)
         }
     }
 }
 
 @Composable
-private fun RestoredDesignList(
-    designs: List<SavedPointer>,
-    canCopy: Boolean,
-    onDismiss: () -> Unit,
-    copyToDevice: (SavedPointer) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.backup_recent_account_designs)) },
-        text = {
-            Column {
-                Text(stringResource(R.string.backup_recent_account_designs_hint))
-                LazyColumn(Modifier.heightIn(max = 220.dp)) {
-                    items(designs, key = { it.id }) { pointer ->
-                        TextButton(onClick = { copyToDevice(pointer) }, enabled = canCopy) {
-                            Text(stringResource(R.string.backup_copy_account_design, pointer.name))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
-        }
-    )
+private fun rememberAccountCopyStore(): StudioStore {
+    val context = LocalContext.current.applicationContext
+    return remember(context) { StudioStore(context) }
 }
+
+internal fun accountDesignScope(account: PrivateCursorAccount, profile: String): String =
+    accountCopyDigest(listOf(account.uid, account.createdAtMillis.toString(), profile))
+
+private fun accountCopyKey(scope: String, designId: String): String =
+    accountCopyDigest(listOf(scope, designId))
+
+private fun accountCopyDigest(fields: List<String>): String =
+    digestNamedPayload(fields.joinToString("") { "${it.length}:$it" }.toByteArray(Charsets.UTF_8))
 
 private fun StudioBackupArchive.only(pointer: SavedPointer): StudioBackupArchive {
     val ids = setOfNotNull(pointer.design.imageId)

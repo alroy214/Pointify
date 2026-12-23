@@ -238,7 +238,7 @@ root = wait_for("Describe your cursor", "Generate", "Free text")
 assert not matches(root, "Choose shape"), "Preview opened manual tools instead of Basic text"
 # Use the built-in vector prompt to exercise the same editable field without
 # coupling lifecycle testing to whichever soft keyboard the emulator supplied.
-prompt = "Minimal white arrow"
+prompt = "Red arrow"
 root = scroll_editor_to(root, prompt)
 tap(root, prompt)
 root = wait_for("Generate", prompt)

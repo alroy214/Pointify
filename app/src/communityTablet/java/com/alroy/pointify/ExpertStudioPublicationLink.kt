@@ -10,6 +10,7 @@ import org.json.JSONObject
 
 private const val MAX_EXPERT_SLOT = 10
 private const val EXPERT_LINK_PREFS = "owned_publication_links"
+private val expertReservationLock = Any()
 private val expertLinkHash = Regex("[0-9a-f]{64}")
 
 internal data class ExpertStudioReceipt(
@@ -42,6 +43,24 @@ internal suspend fun expertLocalRevision(state: NativeHostState, profile: SavedP
 
 private fun expertLinkKey(uid: String, id: String) = "$uid:$id:expert-receipt-v1"
 
+/** Refuse any established or uncertain publication of this stable saved design. */
+internal fun reserveExpertStudioPublication(
+    context: Context,
+    uid: String,
+    id: String,
+    revision: String,
+    generation: Long
+) {
+    synchronized(expertReservationLock) {
+        val prefs = context.getSharedPreferences(EXPERT_LINK_PREFS, Context.MODE_PRIVATE)
+        val key = expertLinkKey(uid, id)
+        check(!prefs.contains(key)) { "Verify the prior Expert publication first" }
+        val pending = JSONObject().put("revision", revision).put("generation", generation)
+            .put("state", "pending")
+        check(prefs.edit().putString(key, pending.toString()).commit())
+    }
+}
+
 internal fun saveExpertStudioLink(
     context: Context,
     uid: String,
@@ -55,8 +74,12 @@ internal fun saveExpertStudioLink(
         .put("job", receipt.jobId)
         .put("public", receipt.publicId)
         .put("digest", receipt.digest)
-    context.getSharedPreferences(EXPERT_LINK_PREFS, Context.MODE_PRIVATE)
-        .edit().putString(expertLinkKey(uid, id), raw.toString()).apply()
+    synchronized(expertReservationLock) {
+        check(
+            context.getSharedPreferences(EXPERT_LINK_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(expertLinkKey(uid, id), raw.toString()).commit()
+        )
+    }
 }
 
 internal fun readExpertStudioLink(

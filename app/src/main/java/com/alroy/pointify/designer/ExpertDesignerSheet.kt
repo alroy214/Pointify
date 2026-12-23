@@ -3,17 +3,20 @@ package com.alroy.pointify.designer
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -88,7 +91,7 @@ internal fun ExpertDesignerContent(
         description,
         {
             if (description != it) {
-                state = state.copy(failed = false, unsupported = false)
+                state = state.copy(draft = null, failed = false, unsupported = false)
             }
             description = it
         },
@@ -222,13 +225,14 @@ private fun ExpertDesignerSheet(
 ) {
     val interactive = LocalDesignerForeground.current && !state.generating
     BoxWithConstraints(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
-        contentAlignment = Alignment.BottomCenter
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+            .padding(12.dp),
+        contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.widthIn(
-                max = 640.dp
-            ).fillMaxWidth().heightIn(max = maxHeight.coerceAtMost(720.dp))
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                .height(maxHeight.coerceAtMost(720.dp)).imePadding()
                 .testTag("designer-expert-sheet"),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
@@ -236,7 +240,7 @@ private fun ExpertDesignerSheet(
             Column {
                 DesignerHeader(dismiss)
                 Column(
-                    Modifier.weight(1f, fill = false).fillMaxWidth()
+                    Modifier.weight(1f).fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -286,15 +290,12 @@ private fun ExpertInspirationSection(
     interactive: Boolean,
     inspiration: ExpertInspiration
 ) {
-    if (!inspiration.pending && inspiration.suggestions.isEmpty()) return
-    Box(Modifier.fillMaxWidth().heightIn(min = 104.dp)) {
-        DesignerSuggestionChips(
-            description,
-            changeDescription,
-            interactive,
-            inspiration.suggestions
-        )
-    }
+    DesignerSuggestionChips(
+        description,
+        changeDescription,
+        interactive,
+        inspiration.suggestions
+    )
 }
 
 @Composable

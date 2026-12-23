@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -137,30 +135,7 @@ internal fun CommunityProfilePanel(
         picker = false; controller.choosePointer()
     }, { picker = false })
     state.sources?.let { sources ->
-        AlertDialog(onDismissRequest = controller::closePicker,
-            title = { Text(stringResource(R.string.community_avatar_pointer)) },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                    items(sources, key = { "local:" + it.id }) { source ->
-                        TextButton(onClick = { controller.pickPointer(source.id) }, enabled = !state.busy) {
-                            Text(source.title)
-                        }
-                    }
-                    items(state.expertSources, key = { "public:" + it.id }) { source ->
-                        TextButton(onClick = { controller.pickExpertAvatar(source.id) }, enabled = !state.busy) {
-                            Text(source.title)
-                        }
-                    }
-                    if (state.expertCursor != null) item {
-                        TextButton(onClick = controller::moreExpertAvatars, enabled = !state.busy) {
-                            Text(stringResource(R.string.community_load_more))
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = controller::closePicker) {
-                Text(stringResource(R.string.community_close))
-            } })
+        CommunityAvatarPointerPicker(state, sources, controller, preview)
     }
 }
 

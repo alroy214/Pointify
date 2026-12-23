@@ -1,0 +1,9 @@
+<resources>
+    <string name="account_design_download_selected">הורד נבחרים</string>
+    <string name="account_design_remove_selected">הסר</string>
+    <string name="account_design_on_device">במכשיר הזה</string>
+    <string name="account_design_close">סגור</string>
+    <string name="account_design_remove_device">גבה והסר מהמכשיר</string>
+    <string name="account_design_remove_device_confirm">עותקים במכשיר: %1$d. ההסרה תתבצע רק אחרי שהגיבוי יאושר.</string>
+    <string name="account_design_server_unavailable">מחק מהחשבון (לא זמין)</string>
+</resources>

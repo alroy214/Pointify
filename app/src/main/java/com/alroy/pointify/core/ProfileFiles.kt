@@ -28,7 +28,10 @@ internal object ProfileFiles {
     private val versionTwoFields = versionOneFields + setOf("defaultScale", "externalScaleOverride")
     private val versionThreeFields =
         versionTwoFields + setOf(
-            "expertSeed", "expertTokens", "expertRasterSha256", "expertOriginalSha256"
+            "expertSeed",
+            "expertTokens",
+            "expertRasterSha256",
+            "expertOriginalSha256"
         )
 
     fun filename(profile: SavedPointer): String =

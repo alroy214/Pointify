@@ -22,7 +22,9 @@ internal data class StudioEditorCommunityState(
     val label: Int,
     val allowNew: Boolean = false,
     val action: (() -> Unit)? = null,
-    val actionLabel: Int? = null
+    val actionLabel: Int? = null,
+    val secondaryAction: (() -> Unit)? = null,
+    val secondaryActionLabel: Int? = null
 )
 
 internal val LocalStudioEditorCommunityState =

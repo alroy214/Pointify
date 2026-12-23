@@ -281,7 +281,7 @@ class DormantLegacyRepair:
     def _receipt(self, plan, result):
         return result
 
-    def _authorize(self, authorization, keys, plan):
+    def _authorize(self, authorization, keys, plan, identity):
         if authorization is None or not callable(self._verify_authorization):
             raise Unavailable()
         try:
@@ -291,6 +291,9 @@ class DormantLegacyRepair:
         expected = VerifiedRepairAuthorization(_REPAIR_PURPOSE, plan.identity, plan.nonce, plan.revisions)
         if type(claims) is not VerifiedRepairAuthorization or claims != expected:
             raise Unavailable()
+
+    def _matches_identity(self, plan, identity):
+        return plan.identity == identity
 
     def prepare(self, env, keys, db_factory, approved):
         identity = self._identity(env, keys)
@@ -316,7 +319,7 @@ class DormantLegacyRepair:
         with self._lock:
             self._prune()
             plan = self._plan
-            if plan is None or plan.identity != identity:
+            if plan is None or not self._matches_identity(plan, identity):
                 raise Unavailable()
             self._plan = None  # Consume before any read/render/write; never retry implicitly.
 
@@ -329,7 +332,7 @@ class DormantLegacyRepair:
             raise Unavailable()
         # The old approved batch is read-only classification context, never a grant
         # for newly discovered selectors.
-        self._authorize(authorization, keys, plan)
+        self._authorize(authorization, keys, plan, identity)
         check()
         result, missing = self._current_review(db_factory, approved)
         if _summary(_safe_result(result)) != plan.summary or _exact_revisions(missing) != plan.revisions:
@@ -406,7 +409,7 @@ class PinnedGithubLegacyRepair(DormantLegacyRepair):
         return result | {"purpose": _REPAIR_PURPOSE, "commitment": _commitment(plan, self._workflow_sha),
                          "expiresInSeconds": _PLAN_SECONDS}
 
-    def _authorize(self, authorization, keys, plan):
+    def _authorize(self, authorization, keys, plan, identity):
         if not self._ready or type(authorization) is not str:
             raise Unavailable()
         run, attempt = plan.identity[-2:]
@@ -417,3 +420,88 @@ class PinnedGithubLegacyRepair(DormantLegacyRepair):
         # same-run apply job. The client-provided digest is never used to select rows.
         if not _verify(authorization, keys, audience=audience, required=required, allow_github_x5t=True):
             raise Unavailable()
+
+MANUAL_APPLY_ROUTE = "/api/expert/v2/gallery/legacy-regular-repair"
+MANUAL_APPLY_AUDIENCE = "urn:pointify:render:preview:legacy-regular-owner-repair:v1"
+MANUAL_APPLY_WORKFLOW = WORKFLOW.replace("community-legacy-regular-review.yml", "community-legacy-regular-repair.yml")
+MANUAL_APPLY_CLAIMS = CLAIMS | {"workflow_ref": MANUAL_APPLY_WORKFLOW}
+
+
+class ManualOwnerLegacyRepair(PinnedGithubLegacyRepair):
+    """Second explicit owner-authorized dispatch, not independent reviewer proof."""
+    def _identity(self, env, keys, *, apply=False):
+        if not apply:
+            return super()._identity(env, keys, apply=False)
+        run, attempt = env.get("HTTP_X_POINTIFY_RUN_ID"), env.get("HTTP_X_POINTIFY_RUN_ATTEMPT")
+        if (not self._ready or type(run) is not str or _RUN.fullmatch(run) is None or attempt != "1"
+                or not _verify(env.get("HTTP_AUTHORIZATION"), keys, audience=MANUAL_APPLY_AUDIENCE,
+                               required=self._manual_claims(run), allow_github_x5t=True)):
+            raise Unavailable()
+        return (CLAIMS["repository_id"], CLAIMS["actor_id"], MANUAL_APPLY_WORKFLOW, run, attempt)
+
+    def _manual_claims(self, run):
+        return MANUAL_APPLY_CLAIMS | {"workflow_sha": self._workflow_sha, "sha": self._workflow_sha,
+                                     "event_name": "workflow_dispatch", "run_id": run, "run_attempt": "1"}
+
+    def _matches_identity(self, plan, identity):
+        return (plan.identity[:2] == identity[:2] and plan.identity[2] == WORKFLOW
+                and identity[2] == MANUAL_APPLY_WORKFLOW and plan.identity[3] != identity[3]
+                and plan.identity[4] == identity[4] == "1")
+
+    def _authorize(self, authorization, keys, plan, identity):
+        if not self._ready or type(authorization) is not str:
+            raise Unavailable()
+        audience = MANUAL_APPLY_AUDIENCE + ":commitment:" + _commitment(plan, self._workflow_sha)
+        if not _verify(authorization, keys, audience=audience, required=self._manual_claims(identity[3]),
+                       allow_github_x5t=True):
+            raise Unavailable()
+
+
+def make_manual_owner_repair(db_factory, writer_factory, raw, native_pin, workflow_sha, *,
+                             enabled=False, jwks=None, lane=None):
+    """Default-off exact route pair; no user-supplied selectors or bodies.
+
+    The second manual workflow dispatch represents explicit owner authorization
+    of the entire safe reviewed receipt. No automatic apply, reviewer assertion,
+    retry, private payload/identifier output or arbitrary audience is supported.
+    """
+    approved = approved_selectors(raw) if enabled is True else None
+    ready = (enabled is True and approved is not None and type(native_pin) is str
+             and re.fullmatch(r"[0-9a-f]{64}", native_pin) is not None
+             and type(workflow_sha) is str and re.fullmatch(r"[0-9a-f]{40}", workflow_sha) is not None
+             and workflow_sha != "0" * 40 and callable(db_factory) and callable(writer_factory))
+    if ready:
+        repair = lane if lane is not None else ManualOwnerLegacyRepair(workflow_sha, enabled=True)
+        keys = jwks if jwks is not None else _FixedGithubKeys()
+    else:
+        repair = keys = None
+
+    def app(env, start):
+        path = env.get("PATH_INFO")
+        if not ready or path not in (ROUTE, MANUAL_APPLY_ROUTE):
+            return _reply(start, "404 Not Found", {"status": "not_found"})
+        approval = env.get("HTTP_X_POINTIFY_REPAIR_AUTHORIZATION")
+        try:
+            if (env.get("REQUEST_METHOD") != "POST" or env.get("CONTENT_TYPE") != "application/json"
+                    or env.get("CONTENT_LENGTH") != "2" or env.get("QUERY_STRING", "")
+                    or env.get("HTTP_TRANSFER_ENCODING") or env.get("HTTP_CONTENT_ENCODING")
+                    or (path == ROUTE and approval is not None)
+                    or (path == MANUAL_APPLY_ROUTE and type(approval) is not str)
+                    or env["wsgi.input"].read(2) != b"{}"):
+                raise ValueError("invalid")
+        except Exception:
+            return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        try:
+            if path == ROUTE:
+                result = repair.prepare(env, keys, db_factory, approved)
+            else:
+                count = repair.apply(env, keys, db_factory, approved, writer_factory, native_pin,
+                                     authorization=approval)
+                if type(count) is not int or not 1 <= count <= BATCH_SIZE:
+                    raise Unavailable()
+                result = {"schema": 1, "created": count}
+        except Exception:
+            return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+        return _reply(start, "200 OK", result)
+
+    return app

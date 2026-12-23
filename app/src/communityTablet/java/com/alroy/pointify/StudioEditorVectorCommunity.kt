@@ -168,7 +168,10 @@ private suspend fun updateEditorVisibility(
     state.libraryLinkRevision++
     state.controllers?.gallery?.refresh()
     return vectorEditorPublication(
-        StoredPublicationLink.Known(target.link), row, source.id, true
+        StoredPublicationLink.Known(target.link),
+        row,
+        source.id,
+        true
     ).label()
 }
 
@@ -238,18 +241,48 @@ private fun editorVectorButton(
     val visibility = loaded?.visibility
     val mutation = remember(owner, uid, profile.id) { EditorMutationState() }
     val feedback = mutation.feedbackFor(profile)
-    val current = feedback ?: loaded?.label
-    val ready = feedback == null || feedback == loaded?.label
     val send: () -> Unit = {
-        if (target != null) mutation.run(scope, profile) {
-            replaceEditorVector(context, state, profile, owner, uid, target).also { refresh() }
+        if (target != null) {
+            mutation.run(scope, profile) {
+                replaceEditorVector(context, state, profile, owner, uid, target).also { refresh() }
+            }
         }
     }
     val changeVisibility: () -> Unit = {
-        if (visibility != null) mutation.run(scope, profile) {
-            updateEditorVisibility(state, profile, owner, uid, visibility).also { refresh() }
+        if (visibility != null) {
+            mutation.run(scope, profile) {
+                updateEditorVisibility(state, profile, owner, uid, visibility).also { refresh() }
+            }
         }
     }
+    val readStatus: () -> Unit = {
+        mutation.clear()
+        refresh()
+    }
+    return vectorEditorActionState(
+        feedback,
+        mutation.busy || phase == StudioSharePhase.Publishing,
+        loaded,
+        EditorActionHandlers(send, changeVisibility, readStatus)
+    )
+}
+
+private data class EditorActionHandlers(
+    val send: () -> Unit,
+    val changeVisibility: () -> Unit,
+    val readStatus: () -> Unit
+)
+
+private fun vectorEditorActionState(
+    feedback: Int?,
+    busy: Boolean,
+    loaded: EditorVectorServerState?,
+    handlers: EditorActionHandlers
+): StudioEditorCommunityState {
+    val current = feedback ?: loaded?.label
+    val ready = feedback == null || feedback == loaded?.label
+    val target = loaded?.update
+    val visibility = loaded?.visibility
     val visibilityLabel = if (visibility?.restore == true) {
         R.string.studio_community_restore_action
     } else {
@@ -257,27 +290,24 @@ private fun editorVectorButton(
     }
     val visibilityReady = visibility != null && ready
     return when {
-        mutation.busy || phase == StudioSharePhase.Publishing ->
+        busy ->
             StudioEditorCommunityState(R.string.library_community_publishing)
         current == null -> StudioEditorCommunityState(R.string.studio_community_checking)
         current == R.string.studio_community_not_on_server ->
             StudioEditorCommunityState(current, allowNew = true)
         target != null && ready -> StudioEditorCommunityState(
             current,
-            action = send,
+            action = handlers.send,
             actionLabel = R.string.studio_community_update_action,
-            secondaryAction = changeVisibility.takeIf { visibilityReady },
+            secondaryAction = handlers.changeVisibility.takeIf { visibilityReady },
             secondaryActionLabel = visibilityLabel.takeIf { visibilityReady }
         )
         visibilityReady -> StudioEditorCommunityState(
             current,
-            action = changeVisibility,
+            action = handlers.changeVisibility,
             actionLabel = visibilityLabel
         )
-        else -> StudioEditorCommunityState(current, action = {
-            mutation.clear()
-            refresh()
-        })
+        else -> StudioEditorCommunityState(current, action = handlers.readStatus)
     }
 }
 

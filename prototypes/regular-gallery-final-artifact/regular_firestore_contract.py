@@ -612,9 +612,22 @@ def read_current_regular_catalog_assets(db, txn, design, *, source_version, publ
     stable_id = binding.fields.get("stableId") if binding else None
     if not _hex(stable_id):
         raise Unavailable()
-    observed, assets, current_version = _observe_regular_stable(
-        db, txn, stable_id, with_assets=True, with_descriptor=True, expected_binding_key=key,
+    # This catalog path already owns the exact design and slot binding in this
+    # same transaction. Verify the reverse, then use the unchanged complete
+    # visibility/artifact proof with the reverse-attested binding version.
+    # Avoid re-reading an identical binding as a separate RPC.
+    reverse, = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
+    if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
+            or reverse.fields != {"schema": 1, "bindingKey": key}
+            or binding.version != reverse.version or binding.fields.get("designId") != design):
+        raise Unavailable()
+    match = DESIGN.fullmatch(design)
+    observed, assets, current_version = _observe_regular_visibility(
+        db, txn, match[1], int(match[2]), binding_version=reverse.version,
+        with_assets=True, with_descriptor=True,
     )
+    if observed["stableId"] != stable_id:
+        raise Unavailable()
     if _canonical_instant(current_version) != _canonical_instant(source_version):
         raise Unavailable()
     record = {name: value for name, value in observed.items() if name != "stableId"} | assets

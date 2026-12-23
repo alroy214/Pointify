@@ -190,9 +190,11 @@ private fun DesignerSheet(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.widthIn(
-                max = 640.dp
-            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)).imePadding().testTag("designer-basic-sheet"),
+            modifier = Modifier.widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .height(maxHeight.coerceAtMost(720.dp))
+                .imePadding()
+                .testTag("designer-basic-sheet"),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {

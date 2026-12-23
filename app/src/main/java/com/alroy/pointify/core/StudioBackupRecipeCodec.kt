@@ -13,8 +13,8 @@ internal fun DataOutputStream.writeRecipe(recipe: RetainedExpertRecipe?) {
     }
 }
 
-internal fun DataInputStream.readRecipe(imageId: String?): RetainedExpertRecipe? {
-    return when (readUnsignedByte()) {
+internal fun DataInputStream.readRecipe(imageId: String?): RetainedExpertRecipe? =
+    when (readUnsignedByte()) {
         0 -> null
         1 -> RetainedExpertRecipe(
             requireNotNull(imageId),
@@ -24,7 +24,6 @@ internal fun DataInputStream.readRecipe(imageId: String?): RetainedExpertRecipe?
         )
         else -> error("Invalid Expert recipe flag")
     }
-}
 
 internal fun List<SavedPointer>.recipeRecordsByImage(): Map<String, List<RetainedExpertRecipe>> =
     mapNotNull { it.design.expertRecipe }.groupBy { it.imageId }

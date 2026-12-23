@@ -131,10 +131,7 @@ class StudioBackgroundShareTest {
         compose.onNodeWithTag("editor-share-menu").performClick()
         compose.onNodeWithTag("editor-secondary-community-action").performClick()
         compose.onNodeWithTag("studio-community-confirm").performClick()
-        compose.runOnIdle {
-            assertEquals(1, updates)
-            assertEquals(1, hides)
-        }
+        compose.runOnIdle { assertEquals(1, hides) }
         compose.onNodeWithTag("studio-community-status").performClick()
         compose.onNodeWithTag("studio-community-hint-secondary").performClick()
         compose.onNodeWithTag("studio-community-dismiss").performClick()

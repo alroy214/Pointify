@@ -17,6 +17,7 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.isGeneratedImageLabel
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.rehydrateSavedExpertPublication
@@ -51,6 +52,22 @@ internal fun rememberRetainedExpertPublication(
         }
     }
     return candidate?.takeIf { it.candidate.savedSource == profile }
+}
+
+@Composable
+internal fun editorExpertReview(
+    profile: SavedPointer?,
+    draft: PointerDesign,
+    images: LocalImages,
+    hasReceipt: Boolean,
+    status: Int?,
+    uncommitted: ExpertEditorPublication?
+): Pair<Boolean, ExpertShareActions> {
+    val retained = rememberRetainedExpertPublication(profile, images)
+    val generated = retained != null ||
+        isGeneratedImageLabel(images.source(draft.imageId), hasReceipt)
+    val candidate = if (profile != null) retained else uncommitted
+    return generated to expertActions(candidate, draft, profile, hasReceipt, status)
 }
 
 internal data class ExpertShareActions(val share: (() -> Unit)?, val review: (() -> Unit)?)

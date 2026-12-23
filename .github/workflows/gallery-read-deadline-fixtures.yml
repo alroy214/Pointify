@@ -1,0 +1,50 @@
+name: Pointify gallery read deadline fixtures
+on:
+  pull_request:
+    branches: [deploy/pointify-expert-render-v2-preview]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/gallery-read-deadline-fixtures.yml'
+      - 'scripts/firebase_library_exact_top.py'
+      - 'scripts/firebase_library_legacy_witness.py'
+      - 'scripts/test_firebase_library_exact_top.py'
+      - 'scripts/test_firebase_library_legacy_witness.py'
+      - 'prototypes/expert-community-publisher/firestore_server.py'
+      - 'prototypes/expert-community-publisher/hosting/render/regular_gallery_github_library.py'
+      - 'prototypes/expert-community-publisher/hosting/render/render_wsgi.py'
+      - 'prototypes/expert-community-publisher/hosting/test_regular_gallery_github_library.py'
+      - 'prototypes/expert-community-publisher/requirements.txt'
+      - 'prototypes/expert-community-publisher/hosting/render/requirements-render.txt'
+permissions:
+  contents: read
+jobs:
+  synthetic-gallery-deadline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact review source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned fixture dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: \
+            -r prototypes/expert-community-publisher/requirements.txt PyJWT==2.13.0
+      - name: Exercise synthetic gallery source with no network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_bin="$(command -v python)"
+          source_root="$PWD/prototypes/expert-community-publisher"
+          fixture_path="$PWD/scripts:$source_root:$source_root/recipe-v2:$source_root/hosting:$source_root/hosting/render:$source_root/hosting/vercel:$PWD/prototypes/regular-gallery-final-artifact"
+          fixture_home="$RUNNER_TEMP/pointify-gallery-fixture-home"
+          mkdir -p "$fixture_home"
+          # No fallback to online tests: the network namespace must be isolated.
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
+            "$python_bin" -m unittest -v \
+            test_firebase_library_exact_top test_firebase_library_legacy_witness test_regular_gallery_github_library

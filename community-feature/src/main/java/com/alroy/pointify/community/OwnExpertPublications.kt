@@ -1,0 +1,215 @@
+package com.alroy.pointify.community
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** This existing owner-bound service provides published Expert records only. */
+data class OwnExpertCatalogState(
+    val items: List<GalleryDesign> = emptyList(),
+    val loaded: Boolean = false,
+    val busy: Boolean = false,
+    val canLoadMore: Boolean = false,
+    val failure: CommunityFailure? = null,
+)
+
+class OwnExpertCatalogController(
+    private val repository: CommunityCatalogRepository,
+    private val owner: String,
+) : ViewModel() {
+    private val mutable = MutableStateFlow(OwnExpertCatalogState())
+    val state = mutable.asStateFlow()
+    private var cursor: CatalogCursor? = null
+    private var pending: Job? = null
+    private var closed = false
+
+    fun refresh() = loadPage(reset = true)
+
+    fun loadMore() {
+        if (cursor != null) loadPage(reset = false)
+    }
+
+    private fun loadPage(reset: Boolean) {
+        if (closed || mutable.value.busy) return
+        val old = mutable.value
+        val next = if (reset) null else cursor ?: return
+        mutable.value = old.copy(busy = true, failure = null)
+        pending = viewModelScope.launch {
+            try {
+                val page = repository.loadOwnerExpertPage(owner, next)
+                require(page.designs.all {
+                    it.creatorId == owner && !it.hasImage && it.expertMime != null
+                })
+                if (!closed) {
+                    cursor = page.next
+                    val items = mergeCatalog(if (reset) emptyList() else old.items, page.designs)
+                    mutable.value = OwnExpertCatalogState(
+                        items, loaded = true, canLoadMore = cursor != null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!closed) {
+                    if (reset) cursor = null
+                    mutable.value = if (reset) {
+                        OwnExpertCatalogState(failure = communityFailure(e))
+                    } else {
+                        old.copy(busy = false, failure = communityFailure(e))
+                    }
+                }
+            }
+        }
+    }
+
+    fun close() {
+        closed = true
+        pending?.cancel()
+        cursor = null
+        mutable.value = OwnExpertCatalogState()
+    }
+}
+
+@Composable
+internal fun OwnExpertPublicationsSection(
+    controller: OwnExpertCatalogController?,
+    preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
+    expected: Boolean = true,
+) {
+    if (!expected) return
+    Text(
+        stringResource(R.string.community_own_expert_published),
+        style = MaterialTheme.typography.titleMedium,
+    )
+    if (controller == null) {
+        Text(stringResource(R.string.community_own_expert_unavailable))
+        return
+    }
+    val state by controller.state.collectAsState()
+    var selected by remember(controller) { mutableStateOf<String?>(null) }
+    if (state.items.isNotEmpty()) {
+        OwnExpertGrid(state.items, preview, !state.busy) { selected = it }
+    }
+    when {
+        state.busy -> CircularProgressIndicator()
+        state.failure != null -> {
+            Text(stringResource(R.string.community_own_expert_unavailable))
+            TextButton(onClick = controller::refresh) {
+                Text(stringResource(R.string.community_retry))
+            }
+        }
+        state.loaded && state.items.isEmpty() -> Text(stringResource(R.string.community_no_results))
+        state.canLoadMore -> TextButton(onClick = controller::loadMore) {
+            Text(stringResource(R.string.community_load_more))
+        }
+    }
+    state.items.singleOrNull { it.id == selected }?.let { item ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text(communityDesignTitle(item)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    preview?.invoke(item, Modifier.size(200.dp))
+                    Text(stringResource(R.string.community_status_published))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selected = null }) {
+                    Text(stringResource(R.string.community_close))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun OwnExpertGrid(
+    items: List<GalleryDesign>,
+    preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
+    enabled: Boolean,
+    open: (String) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 460.dp) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { item ->
+                        key(item.id) {
+                            Card(
+                                onClick = { open(item.id) },
+                                enabled = enabled,
+                                modifier = Modifier.weight(1f),
+                                shape = MaterialTheme.shapes.large,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                ),
+                            ) {
+                                OwnExpertTile(item, preview)
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnExpertTile(
+    item: GalleryDesign,
+    preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
+) {
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            modifier = Modifier.size(64.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ) { preview?.invoke(item, Modifier.size(64.dp)) }
+        Column(
+            Modifier.weight(1f).padding(start = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(communityDesignTitle(item), style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                stringResource(R.string.community_status_published),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}

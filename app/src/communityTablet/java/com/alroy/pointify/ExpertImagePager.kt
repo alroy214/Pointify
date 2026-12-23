@@ -133,12 +133,12 @@ internal fun ExpertGalleryHeader(showBadge: Boolean, paged: Boolean) {
 internal fun ExpertTrustedAiBadge() {
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.secondaryContainer
     ) {
         Text(
             stringResource(R.string.expert_v2_ai_badge),
             Modifier.testTag("community-trusted-ai").padding(horizontal = 8.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall
         )
     }
 }

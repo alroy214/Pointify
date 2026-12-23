@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -65,30 +64,15 @@ fun CommunityDesignDetails(
         } else {
             val trial = LocalCommunityCursorTrial.current?.invoke(design)
             val motion = LocalCommunityMotionPreview.current
-            val previewFrame = if (motion ==
-                null
-            ) {
-                Modifier.height(200.dp)
-            } else {
-                Modifier.heightIn(min = 200.dp)
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth().then(previewFrame),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Box(
-                    Modifier.fillMaxSize().then(trial?.hoverModifier ?: Modifier),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (motion == null) {
-                        preview(design, Modifier.fillMaxSize())
-                    } else {
-                        motion(design) { modifier -> preview(design, modifier) }
-                    }
+            val renderPreview: @Composable (Modifier) -> Unit = { previewModifier ->
+                CommunityPreviewFrame(trial?.hoverModifier ?: Modifier) {
+                    preview(design, previewModifier)
                 }
+            }
+            if (motion == null) {
+                renderPreview(Modifier.fillMaxSize())
+            } else {
+                motion(design, renderPreview)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -107,6 +91,22 @@ fun CommunityDesignDetails(
             trial?.controls?.invoke()
             socialContent(design)
         }
+    }
+}
+
+@Composable
+private fun CommunityPreviewFrame(hoverModifier: Modifier, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().height(200.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        )
+    ) {
+        Box(
+            Modifier.fillMaxSize().then(hoverModifier),
+            contentAlignment = Alignment.Center
+        ) { content() }
     }
 }
 

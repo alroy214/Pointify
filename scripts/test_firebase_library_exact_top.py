@@ -333,7 +333,9 @@ class ExactTopTest(unittest.TestCase):
             return read(tx, *paths, mask=mask, require_complete=require_complete)
 
         db.request, db.read = request_checked, read_checked
-        result = review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+        result = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, discovery_factory=lambda: db,
+        )
         self.assertEqual(6, len(result[1]["rows"]))
         self.assertEqual([6], query_sizes)
         self.assertEqual([6], review_sizes)
@@ -358,7 +360,9 @@ class ExactTopTest(unittest.TestCase):
 
             db.request = corrupt
             with self.subTest(kind=kind), self.assertRaises(Unavailable):
-                review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+                review_exact_public_library(
+                    db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, discovery_factory=lambda: db,
+                )
 
     def test_full_expert_reads_six_current_rows_in_three_pairs(self):
         from firestore_server import FirestoreError

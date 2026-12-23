@@ -1,17 +1,24 @@
 """Dormant operator-only read review of exact current missing legacy sidecars.
 
-No runtime mount, apply entry point, data writer, plan persistence, selector output,
-or publication. The caller must use the existing bounded catalog transport.
+No runtime mount, durable plan storage, selector output or publication. The caller
+must use the existing bounded catalog transport. Repair contract remains dormant.
 """
+from dataclasses import dataclass
 import re
+from secrets import token_hex
+from threading import Lock
 from time import monotonic
 
 from firebase_gallery_catalog import Unavailable
 from firebase_library_exact_top import (
     _discover_guest_scope, _guest_barrier, _regular_public_caption, public_caption_allowed,
 )
-from firebase_library_legacy_assets import BATCH_SIZE, _asset_from_record, _path, _witness
-from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, verify_legacy_public_guest
+from firebase_library_legacy_assets import (
+    BATCH_SIZE, _MAX_TOTAL_BYTES, _asset_from_record, _path, _record, _render_record, _witness,
+)
+from firebase_library_legacy_witness import (
+    MAX_LEGACY_CURRENT, read_legacy_public_regular_witness, verify_legacy_public_guest,
+)
 from firebase_library_source_snapshot import PREFIX, SECONDS
 from firebase_library_visibility_review import _review_visible_sources
 from firestore_server import FirestoreError, gallery_deadline_scope, gallery_read_deadline
@@ -28,7 +35,7 @@ _RUN = re.compile(r"[1-9][0-9]{0,19}")
 _ATTEMPT = re.compile(r"[1-9][0-9]{0,5}")
 
 
-def _review_rows(db, tx, legacy, approved, check):
+def _review_rows(db, tx, legacy, approved, check, *, _missing=None):
     if type(legacy) is not dict or len(legacy) > MAX_LEGACY_CURRENT:
         raise Unavailable()
     items = tuple((source, _witness(witness, ident)) for ident, (source, witness) in legacy.items())
@@ -58,6 +65,8 @@ def _review_rows(db, tx, legacy, approved, check):
             if row is not None:
                 _asset_from_record(item, row)  # Reject mismatch; not a missing asset.
                 continue
+            if _missing is not None:
+                _missing.append(item)
             missing.append(_regular_public_caption(item.source_id, source))
             outside += item.source_id not in approved
     return {"schema": 1, "witnessed": len(items), "missing": len(missing),
@@ -76,7 +85,7 @@ def _safe_result(result):
     return result
 
 
-def review_missing(db_factory, approved, *, guest_read=None):
+def _review_missing(db_factory, approved, *, guest_read=None):
     """Same bounded current proof; counts leave only after independent guest recheck."""
     deadline = gallery_read_deadline()
     if deadline is None or not callable(db_factory):
@@ -106,10 +115,11 @@ def review_missing(db_factory, approved, *, guest_read=None):
         legacy = {}
         _review_visible_sources(db, tx, check, legacy_witnesses=legacy, guest_read=before.get,
                                 legacy_expert_full=True, bracketed=True)
-        result = _review_rows(db, tx, legacy, approved, check)
-        return (result, tuple(legacy.values())), []
+        missing = []
+        result = _review_rows(db, tx, legacy, approved, check, _missing=missing)
+        return (result, tuple(legacy.values()), tuple(missing)), []
 
-    result, legacy = db.transact(read, read_only=True)
+    result, legacy, missing = db.transact(read, read_only=True)
     check()
     after, _ = _guest_barrier(tuple(witness.source_id for _, witness in legacy), (), guest_read, None,
                               check, deadline=deadline)
@@ -118,7 +128,12 @@ def review_missing(db_factory, approved, *, guest_read=None):
         if verify_legacy_public_guest(source, guest_read=after.get) != witness:
             raise Unavailable()
     check()
-    return _safe_result(result)
+    return _safe_result(result), missing
+
+
+def review_missing(db_factory, approved, *, guest_read=None):
+    result, _ = _review_missing(db_factory, approved, guest_read=guest_read)
+    return result
 
 
 def make_review(db_factory, raw, *, enabled=False, jwks=None, review=review_missing):
@@ -149,3 +164,188 @@ def make_review(db_factory, raw, *, enabled=False, jwks=None, review=review_miss
         return _reply(start, "200 OK", result)
 
     return app
+
+# Not mounted or dispatched. A separate protected environment is required for apply.
+APPLY_ENVIRONMENT = "pointify-preview-legacy-regular-repair"
+APPLY_AUDIENCE = "urn:pointify:render:preview:legacy-regular-repair:v1"
+APPLY_CLAIMS = CLAIMS | {
+    "environment": APPLY_ENVIRONMENT,
+    "sub": CLAIMS["sub"].rsplit(":", 1)[0] + ":" + APPLY_ENVIRONMENT,
+}
+_PLAN_SECONDS = 300
+_USED_SECONDS = 900
+_MAX_USED = 8
+_REPAIR_PURPOSE = "pointify-preview-legacy-regular-create-only:v1"
+
+
+def _signed_run(env, keys, *, apply=False):
+    run, attempt = env.get("HTTP_X_POINTIFY_RUN_ID"), env.get("HTTP_X_POINTIFY_RUN_ATTEMPT")
+    if (type(run) is not str or _RUN.fullmatch(run) is None
+            or type(attempt) is not str or _ATTEMPT.fullmatch(attempt) is None
+            or not _verify(env.get("HTTP_AUTHORIZATION"), keys, audience=APPLY_AUDIENCE if apply else AUDIENCE,
+                           required=(APPLY_CLAIMS if apply else CLAIMS) | {"run_id": run, "run_attempt": attempt},
+                           allow_github_x5t=True)):
+        raise Unavailable()
+    return (CLAIMS["repository_id"], CLAIMS["actor_id"], WORKFLOW, run, attempt)
+
+
+@dataclass(frozen=True, repr=False)
+class _ExactRevision:
+    source_id: str
+    created: str
+    version: str
+    published: str | None
+    digest: str
+
+
+def _exact_revisions(missing):
+    if type(missing) is not tuple or not 1 <= len(missing) <= MAX_LEGACY_CURRENT:
+        raise Unavailable()
+    values = []
+    for item in missing:
+        current = _witness(item, item.source_id)
+        values.append(_ExactRevision(current.source_id, current.source_create_time, current.source_version,
+                                     current.published_at, current.profile_sha256))
+    if len({item.source_id for item in values}) != len(values):
+        raise Unavailable()
+    return tuple(sorted(values, key=lambda item: item.source_id))
+
+
+@dataclass(frozen=True, repr=False)
+class _PrivatePlan:
+    identity: tuple
+    revisions: tuple
+    approved: tuple
+    nonce: str
+    expires: float
+
+
+@dataclass(frozen=True, repr=False)
+class VerifiedRepairAuthorization:
+    """Claims returned only by a trusted, independent operator-approval verifier.
+
+    Never deserialize these claims directly from the requesting job. The future
+    issuer must present exact witnessed identities/revisions privately for explicit
+    approval, not infer consent from nonunique public captions or old migration scope.
+    Its signature, purpose and validity must be independently verified.
+    """
+    purpose: str
+    identity: tuple
+    nonce: str
+    revisions: tuple
+
+
+class DormantLegacyRepair:
+    """One process-local plan; restart or another worker cannot apply it.
+
+    No durable storage, external selector, token, or payload retained; consumed
+    attempts are temporarily retained within this worker, not a durable replay
+    guarantee. A fresh random nonce invalidates approval after restart/reprepare.
+    Requires independently verified exact operator authorization and a separately
+    protected same-run apply identity; not wired to any endpoint. Expiry checks
+    gate admission and precommit only, not network commit completion.
+    """
+    def __init__(self, *, clock=monotonic, verify_authorization=None):
+        self._clock = clock
+        self._verify_authorization = verify_authorization
+        self._lock = Lock()
+        self._plan = None
+        self._used = {}
+
+    def _prune(self):
+        now = self._clock()
+        self._used = {identity: deadline for identity, deadline in self._used.items() if deadline > now}
+        if self._plan is not None and self._plan.expires <= now:
+            self._plan = None
+
+    def _current_review(self, db_factory, approved):
+        if type(approved) is not tuple or len(approved) != BATCH_SIZE:
+            raise Unavailable()
+        from regular_firestore_contract import DESIGN
+        if any(type(item) is not str or DESIGN.fullmatch(item) is None for item in approved) or len(set(approved)) != BATCH_SIZE:
+            raise Unavailable()
+        with gallery_deadline_scope(monotonic() + SECONDS):
+            result, missing = _review_missing(db_factory, approved)
+            if monotonic() >= gallery_read_deadline():
+                raise Unavailable()
+        return result, missing
+
+    def prepare(self, env, keys, db_factory, approved):
+        identity = _signed_run(env, keys)
+        result, missing = self._current_review(db_factory, approved)
+        revisions = _exact_revisions(missing)
+        if result["missing"] != len(revisions) or len(revisions) > BATCH_SIZE:
+            raise Unavailable()
+        with self._lock:
+            self._prune()
+            if self._plan is not None or identity in self._used or len(self._used) >= _MAX_USED:
+                raise Unavailable()
+            now = self._clock()
+            self._plan = _PrivatePlan(identity, revisions, approved, token_hex(32), now + _PLAN_SECONDS)
+            self._used[identity] = now + _USED_SECONDS
+        return result
+
+    def apply(self, env, keys, db_factory, approved, writer_factory, native_pin, *,
+              authorization=None, read_witness=read_legacy_public_regular_witness, render_png=None):
+        identity = _signed_run(env, keys, apply=True)
+        with self._lock:
+            self._prune()
+            plan = self._plan
+            if plan is None or plan.identity != identity:
+                raise Unavailable()
+            self._plan = None  # Consume before any read/render/write; never retry implicitly.
+
+        def check():
+            if self._clock() >= plan.expires:
+                raise Unavailable()
+
+        check()
+        if approved != plan.approved:
+            raise Unavailable()
+        # The old approved batch is read-only classification context, never a grant
+        # for newly discovered selectors. No issuer/verifier is wired by this draft.
+        if authorization is None or not callable(self._verify_authorization):
+            raise Unavailable()
+        try:
+            claims = self._verify_authorization(authorization)
+        except Exception:
+            raise Unavailable() from None
+        expected = VerifiedRepairAuthorization(_REPAIR_PURPOSE, identity, plan.nonce, plan.revisions)
+        if type(claims) is not VerifiedRepairAuthorization or claims != expected:
+            raise Unavailable()
+        check()
+        result, missing = self._current_review(db_factory, approved)
+        if result["missing"] != len(plan.revisions) or _exact_revisions(missing) != plan.revisions:
+            raise Unavailable()
+        check()
+        if render_png is None:
+            from regular_publication_mount import staged_renderer
+            render_png = staged_renderer(native_pin)
+        if not callable(render_png):
+            raise Unavailable()
+        by_source = {item.source_id: item for item in missing}
+        exact = tuple(by_source[key.source_id] for key in plan.revisions)
+        rows = tuple(_record(item, render_png(_render_record(item.profile), trusted_revision=_path(item)[1])) for item in exact)
+        if sum(len(row["png"]) + len(row["profile"]) for row in rows) > _MAX_TOTAL_BYTES:
+            raise Unavailable()
+        check()
+        db = writer_factory()
+        if (getattr(db, "prefix", None) != PREFIX or getattr(db, "catalog_snapshot", True) is not False
+                or getattr(db, "read_deadline", None) is not None):
+            raise Unavailable()
+
+        def create(tx):
+            check()
+            # Independent live guest witness and all owner/erasure/visibility gates
+            # are revalidated for every exact source in the atomic write transaction.
+            fresh = tuple(_witness(read_witness(db, tx, item.source_id), item.source_id) for item in exact)
+            if fresh != exact or _exact_revisions(fresh) != plan.revisions:
+                raise Unavailable()
+            paths = tuple(_path(item) for item in fresh)
+            old = db.read(tx, *paths, require_complete=True)
+            if len(old) != len(paths) or any(item is not None for item in old):
+                raise Unavailable()  # Never overwrite or accept a mixed/raced batch.
+            check()
+            return len(paths), [db.write(path, row, exists=False) for path, row in zip(paths, rows, strict=True)]
+
+        return db.transact(create)

@@ -99,3 +99,159 @@ class ProtectedLegacyReviewTest(unittest.TestCase):
             with self.assertRaises(Unavailable):
                 review._review_rows(db, "read", values, IDS, lambda: None)
         self.assertEqual(1, len(db.commits))
+
+class DormantRepairPlanTest(unittest.TestCase):
+    def setUp(self):
+        self.env = {"HTTP_AUTHORIZATION": "synthetic", "HTTP_X_POINTIFY_RUN_ID": "12345",
+                    "HTTP_X_POINTIFY_RUN_ATTEMPT": "1"}
+        self.now = [100.0]
+        self.verifier = Mock()
+        self.lane = self.new_lane()
+        self.db = FakeDB()
+        self.db.tx = "read"
+        self.candidate = review._witness(witness(self.db, "read", "fake_owner_4"), "fake_owner_4")
+        self.counts = {"schema": 1, "witnessed": 1, "missing": 1, "outsideApproved": 1, "captions": ["Pointer 4"]}
+        self.factory = Mock(return_value=self.db)
+        self.catalog = Mock()
+
+    def new_lane(self):
+        return review.DormantLegacyRepair(clock=lambda: self.now[0], verify_authorization=self.verifier)
+
+    def prepare(self):
+        result = self.lane.prepare(self.env, object(), self.catalog, IDS)
+        plan = self.lane._plan  # Synthetic independent issuer fixture only.
+        self.verifier.return_value = review.VerifiedRepairAuthorization(
+            review._REPAIR_PURPOSE, plan.identity, plan.nonce, plan.revisions,
+        )
+        return result
+
+    def apply(self, env=None, reader=witness, authorization="signed synthetic approval"):
+        return self.lane.apply(self.env if env is None else env, object(), self.catalog, IDS,
+                               self.factory, None, authorization=authorization, read_witness=reader, render_png=png)
+
+    def test_exact_create_once_and_wrong_attempt_cannot_consume(self):
+        with patch.object(review, "_verify", return_value=True) as verify, \
+                patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+            self.assertEqual(self.counts, self.prepare())
+            self.assertNotIn(self.candidate.profile.hex(), repr(self.lane._plan))
+            with self.assertRaises(Unavailable):
+                self.apply(dict(self.env, HTTP_X_POINTIFY_RUN_ATTEMPT="2"))
+            self.factory.assert_not_called()
+            self.assertEqual(1, self.apply())
+            self.verifier.assert_called_once_with("signed synthetic approval")
+            self.assertEqual(review.APPLY_AUDIENCE, verify.call_args.kwargs["audience"])
+            self.assertEqual(review.APPLY_ENVIRONMENT, verify.call_args.kwargs["required"]["environment"])
+            self.assertEqual(1, len(self.db.commits))
+            path, fields, exists = self.db.commits[0][0]
+            self.assertEqual(review._path(self.candidate), path)
+            self.assertFalse(exists)
+            self.assertEqual(self.candidate.profile, fields["profile"])
+            with self.assertRaises(Unavailable):
+                self.apply()
+            with self.assertRaises(Unavailable):
+                self.prepare()
+            self.assertEqual(1, len(self.db.commits))
+
+    def test_stale_set_expiry_and_signed_scope_fail_before_writer(self):
+        from dataclasses import replace
+        changed = replace(self.candidate, source_version="2026-01-03T12:01:01Z")
+        for case in ("changed", "expired", "unsigned"):
+            self.lane = self.new_lane()
+            with patch.object(review, "_verify", return_value=True) as verify, \
+                    patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))) as current:
+                self.prepare()
+                if case == "changed":
+                    current.return_value = self.counts, (changed,)
+                elif case == "expired":
+                    self.now[0] += 301
+                else:
+                    verify.return_value = False
+                with self.assertRaises(Unavailable):
+                    self.apply()
+                self.factory.assert_not_called()
+                self.assertEqual([], self.db.commits)
+
+    def test_last_transaction_visibility_or_existing_sidecar_aborts_without_overwrite(self):
+        for case in ("hidden", "revision", "existing"):
+            self.lane = self.new_lane()
+            self.db = FakeDB()
+            self.factory = Mock(return_value=self.db)
+            def changed(db, tx, selector):
+                if case == "hidden":
+                    raise Unavailable()
+                value = witness(db, tx, selector)
+                if case == "revision":
+                    value.source_version = "2026-01-03T12:01:01Z"
+                return value
+            if case == "existing":
+                self.db.docs[review._path(self.candidate)] = SimpleNamespace(fields={"sentinel": 1})
+            with patch.object(review, "_verify", return_value=True), \
+                    patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                self.prepare()
+                snapshot = dict(self.db.docs)
+                with self.assertRaises((Unavailable, InvalidAsset)):
+                    self.apply(reader=changed)
+                self.assertEqual(snapshot, self.db.docs)
+                self.assertEqual([], self.db.commits)
+                with self.assertRaises(Unavailable):
+                    self.apply()
+    def test_new_set_requires_its_own_verified_exact_authorization(self):
+        from dataclasses import replace
+        for case in ("missing", "unverified", "old_scope", "wrong_member", "wrong_purpose", "wrong_run", "old_nonce"):
+            self.lane = self.new_lane()
+            self.verifier.reset_mock(side_effect=True, return_value=True)
+            with patch.object(review, "_verify", return_value=True), \
+                    patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                self.prepare()
+                claims = self.verifier.return_value
+                approval = "signed synthetic approval"
+                if case == "missing":
+                    approval = None
+                elif case == "unverified":
+                    self.verifier.return_value = None
+                elif case == "old_scope":
+                    self.verifier.return_value = IDS
+                elif case == "wrong_member":
+                    wrong = replace(claims.revisions[0], source_id=IDS[0])
+                    self.verifier.return_value = replace(claims, revisions=(wrong,))
+                elif case == "wrong_purpose":
+                    self.verifier.return_value = replace(claims, purpose="legacy-old-batch")
+                elif case == "wrong_run":
+                    self.verifier.return_value = replace(claims, identity=(*claims.identity[:-1], "2"))
+                else:
+                    self.verifier.return_value = replace(claims, nonce="0" * 64)
+                with self.assertRaises(Unavailable):
+                    self.apply(authorization=approval)
+                self.factory.assert_not_called()
+                self.assertEqual([], self.db.commits)
+
+    def test_verifier_absence_and_reprepared_nonce_fail_closed(self):
+        with patch.object(review, "_verify", return_value=True):
+            self.lane = review.DormantLegacyRepair(clock=lambda: self.now[0])
+            with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                self.prepare()
+                with self.assertRaises(Unavailable):
+                    self.apply()
+            self.lane = self.new_lane()
+            with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                self.prepare()
+                old = self.verifier.return_value
+            self.lane = self.new_lane()
+            with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                self.prepare()
+                self.assertNotEqual(old.nonce, self.verifier.return_value.nonce)
+                self.verifier.return_value = old
+                with self.assertRaises(Unavailable):
+                    self.apply()
+            self.factory.assert_not_called()
+            self.assertEqual([], self.db.commits)
+
+    def test_new_batch_is_never_larger_than_existing_cap(self):
+        from dataclasses import replace
+        too_many = tuple(review._witness(witness(self.db, "read", key), key) for key in (*IDS, "fake_owner_4"))
+        counts = dict(self.counts, missing=len(too_many))
+        with patch.object(review, "_verify", return_value=True), \
+                patch.object(self.lane, "_current_review", return_value=(counts, too_many)):
+            with self.assertRaises(Unavailable):
+                self.prepare()
+        self.factory.assert_not_called()

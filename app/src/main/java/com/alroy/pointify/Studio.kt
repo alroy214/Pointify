@@ -42,7 +42,6 @@ import com.alroy.pointify.core.PresetStyle
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
-import com.alroy.pointify.core.isGeneratedImageLabel
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
@@ -472,13 +471,11 @@ private class StudioContent(
         val vectorStatus = editorVectorAction(savedProfile, matchedProfile != null)
         val status = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
         val expertReceipt = hasEditorExpertReceipt(matchedProfile)
-        val retainedExpert = rememberRetainedExpertPublication(matchedProfile, images)
-        val generatedLabel = retainedExpert != null ||
-            isGeneratedImageLabel(images.source(draft.imageId), expertReceipt)
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
-        val shareCandidate = if (matchedProfile != null) retainedExpert else expertPublication
-        val expert = expertActions(shareCandidate, draft, matchedProfile, expertReceipt, status)
+        val (generatedLabel, expert) = editorExpertReview(
+            matchedProfile, draft, images, expertReceipt, status, expertPublication
+        )
         val share = expert.share ?: publishDraft
         CompositionLocalProvider(
             LocalAdoptSavedExpertDesign provides

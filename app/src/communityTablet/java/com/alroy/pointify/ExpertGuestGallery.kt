@@ -204,9 +204,8 @@ internal fun ExpertGuestGallery(
     val scroll = rememberLazyGridState()
     val open = selected
     if (open != null && client != null && thumbnails != null) {
-        ExpertSelectedDetail(
-            client, open, thumbnails, favorites, share, stars, feed::markInvalidAnimation
-        ) {
+        val invalidate = feed::markInvalidAnimation
+        ExpertSelectedDetail(client, open, thumbnails, favorites, share, stars, invalidate) {
             selected = null
         }
         return
@@ -393,8 +392,6 @@ private fun GuestPngCard(
         star = { ExpertImageStarButton(item, stars) }
     )
 }
-
-
 
 internal fun hasActualExpertMotion(bytes: ByteArray): Boolean = try {
     val clip = CursorGif.decode(bytes.inputStream())

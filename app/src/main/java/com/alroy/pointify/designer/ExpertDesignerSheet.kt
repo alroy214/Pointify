@@ -227,12 +227,13 @@ private fun ExpertDesignerSheet(
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+            .imePadding()
             .padding(12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                .height(maxHeight.coerceAtMost(720.dp)).imePadding()
+                .height(maxHeight.coerceAtMost(720.dp))
                 .testTag("designer-expert-sheet"),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow

@@ -182,7 +182,10 @@ class StillImageAnimationTest {
         }
         val slider = compose.onNodeWithTag("studio-cursor-motion-control")
         val preview = compose.onNodeWithTag("preview")
-        assertTrue(slider.getUnclippedBoundsInRoot().top >= preview.getUnclippedBoundsInRoot().bottom)
+        assertTrue(
+            slider.getUnclippedBoundsInRoot().top >=
+                preview.getUnclippedBoundsInRoot().bottom
+        )
         val label = compose.onNodeWithText(title)
         label.performClick()
         compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, selected.value) }
@@ -193,7 +196,10 @@ class StillImageAnimationTest {
             assertEquals(CursorMotionMode.Off, selected.value)
             direction.value = LayoutDirection.Rtl
         }
-        assertTrue(slider.getUnclippedBoundsInRoot().top >= preview.getUnclippedBoundsInRoot().bottom)
+        assertTrue(
+            slider.getUnclippedBoundsInRoot().top >=
+                preview.getUnclippedBoundsInRoot().bottom
+        )
     }
 
     @Test

@@ -111,22 +111,29 @@ private fun rememberExpertCreatorOpen(
     val enabled = remember(context) {
         loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
     }
-    if (!enabled || !mediaVerified || record.mime != "image/png" || credit == null) return null
+    val verifiedPng = mediaVerified && record.mime == "image/png"
+    if (!enabled || !verifiedPng || credit == null) return null
     val alias = key(record, credit) {
         val verified by produceState<String?>(null) {
             value = guestRead {
                 withContext(Dispatchers.IO) {
-                    PublicCreatorClient().expertSourceAlias(record.id, record.digest, credit.creator)
+                    PublicCreatorClient().expertSourceAlias(
+                        record.id,
+                        record.digest,
+                        credit.creator
+                    )
                 }
             }.getOrNull()
         }
         verified
-    } ?: return null
-    return {
-        val intent = Intent(context, PublicCreatorLinkActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .setData(Uri.parse(PublicCreatorLink.url(alias)))
-        context.startActivity(intent)
+    }
+    return alias?.let { verifiedAlias ->
+        {
+            val intent = Intent(context, PublicCreatorLinkActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse(PublicCreatorLink.url(verifiedAlias)))
+            context.startActivity(intent)
+        }
     }
 }
 

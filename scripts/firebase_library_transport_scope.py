@@ -81,6 +81,14 @@ def allows_catalog_operation(method, suffix, body):
         return (len(docs) <= 3 and "mask" not in body
                 and all(type(doc) is str and re.fullmatch(re.escape(legacy) + HEX, doc) is not None for doc in docs)
                 and len(set(docs)) == len(docs))
+    # Native Regular assets resolve an optional replacement from the exact
+    # already-reviewed stable binding and immutable operation receipt. Admit
+    # only the two singleton, unmasked, opaque reads used by that proof.
+    replacement = PREFIX + "/regularGalleryReplacement"
+    if any(type(doc) is str and doc.startswith(replacement) for doc in docs):
+        return (len(docs) == 1 and "mask" not in body
+                and type(docs[0]) is str
+                and re.fullmatch(re.escape(replacement) + r"(?:Heads|Operations)/" + HEX, docs[0]) is not None)
     if not all(_document(doc) for doc in docs):
         return False
     if len(set(docs)) != len(docs):

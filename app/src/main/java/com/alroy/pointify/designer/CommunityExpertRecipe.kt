@@ -25,8 +25,8 @@ internal fun rehydrateSavedExpertPublication(
     profile: SavedPointer,
     images: LocalImages
 ): ExpertEditorPublication? {
-    val record = profile.design.expertRecipe ?: return null
-    if (profile.design.imageId != record.imageId) return null
+    val record = profile.design.expertRecipe?.takeIf { profile.design.imageId == it.imageId }
+        ?: return null
     return runCatching {
         val raster = images.exportBytes(record.imageId)
         require(record.matchesArchiveRaster(raster))

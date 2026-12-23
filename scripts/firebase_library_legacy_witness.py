@@ -49,8 +49,16 @@ def read_public_legacy_vector(source_id):
     url = f"{ORIGIN}/v1/{name}?{query}"
     request = Request(url, headers={"Accept": "application/json", "Cache-Control": "no-store"}, method="GET")
     deadline = monotonic() + 4
+    shared = gallery_read_deadline()
+    if shared is not None:
+        deadline = min(deadline, shared)
     try:
-        with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=4) as response:
+        remaining = 4 if shared is None else deadline - monotonic()
+        if remaining <= 0:
+            raise Unavailable()
+        with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=remaining) as response:
+            if monotonic() >= deadline:
+                raise Unavailable()
             length = response.headers.get("Content-Length")
             if (response.status != 200 or response.geturl() != url
                     or response.headers.get_content_type() != "application/json"

@@ -213,6 +213,19 @@ class LegacyWitnessTest(TestCase):
         self.assertEqual(4, guest.call_count)
         self.assertEqual(4, len(json.loads(staged.manifest)["assets"]))
 
+    def test_guest_transport_consumes_existing_shared_budget_before_open(self):
+        from firestore_server import gallery_deadline_scope
+        with patch("firebase_library_legacy_witness.monotonic", return_value=100), \
+                patch("firebase_library_legacy_witness.build_opener") as builder:
+            builder.return_value.open.side_effect = OSError("synthetic transport")
+            with gallery_deadline_scope(102), self.assertRaises(Unavailable):
+                read_public_legacy_vector(self.undated)
+            self.assertEqual(2, builder.return_value.open.call_args.kwargs["timeout"])
+            builder.reset_mock()
+            with gallery_deadline_scope(100), self.assertRaises(Unavailable):
+                read_public_legacy_vector(self.undated)
+            builder.assert_not_called()
+
     def test_guest_transport_fixed_no_secret_query_or_redirect(self):
         class Response(BytesIO):
             status = 200

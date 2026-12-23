@@ -322,6 +322,7 @@ class ExactTopTest(unittest.TestCase):
     def test_guest_barrier_runs_current_scale_in_one_bounded_wave(self):
         from threading import Barrier
         from firebase_library_exact_top import _guest_barrier
+        from time import monotonic
         independent = Barrier(6, timeout=2)
         regular = tuple("regular-" + str(n) for n in range(3))
         expert = tuple("expert-" + str(n) for n in range(3))
@@ -330,9 +331,87 @@ class ExactTopTest(unittest.TestCase):
             independent.wait()
             return ident.encode("ascii")
 
-        first, second = _guest_barrier(regular, expert, guest, guest, lambda: None)
+        first, second = _guest_barrier(regular, expert, guest, guest, lambda: None, deadline=monotonic() + 2)
         self.assertEqual({key: key.encode("ascii") for key in regular}, first)
         self.assertEqual({key: key.encode("ascii") for key in expert}, second)
+
+    def test_guest_read_deadline_does_not_wait_for_running_worker_or_replace_it(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import BoundedSemaphore, Event
+        from time import monotonic
+        from unittest.mock import patch
+        import firebase_library_exact_top as library
+
+        entered, release = Event(), Event()
+        slots = BoundedSemaphore(1)
+
+        def slow_guest(_ident):
+            entered.set()
+            release.wait(2)
+            return b"synthetic"
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with patch.object(library, "_GUEST_POOL", pool), patch.object(library, "_GUEST_CAPACITY", slots):
+                try:
+                    started = monotonic()
+                    with self.assertRaises(library._LibraryWallDeadline):
+                        library._guest_barrier((), ("one",), None, slow_guest, lambda: None,
+                                               deadline=started + 0.1)
+                    self.assertTrue(entered.is_set())
+                    self.assertLess(monotonic() - started, 1)
+                    with self.assertRaises(library._LibraryGuestWorkerFailure):
+                        library._guest_barrier((), ("two",), None, slow_guest, lambda: None,
+                                               deadline=monotonic() + 1)
+                finally:
+                    release.set()
+                    pool.shutdown(wait=True)
+                self.assertTrue(slots.acquire(blocking=False))
+                slots.release()
+
+    def test_guest_transport_context_never_renews_or_allows_writes(self):
+        from unittest.mock import MagicMock, patch
+        from firestore_server import FirestoreError, gallery_deadline_scope, gallery_read_deadline
+        elapsed = [100]
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "synthetic")
+        reply = MagicMock()
+        reply.__enter__.return_value = reply
+        reply.read1.side_effect = [b"{}", b""]
+        with patch("firestore_server.monotonic", side_effect=lambda: elapsed[0]), \
+                patch("firestore_server.urlopen", return_value=reply) as opener:
+            with gallery_deadline_scope(105):
+                elapsed[0] = 103
+                with gallery_deadline_scope(999):
+                    self.assertEqual(105, gallery_read_deadline())
+                    self.assertEqual({}, db.request("POST", ":beginTransaction", {"options": {"readOnly": {}}}))
+                    self.assertEqual(2, opener.call_args.kwargs["timeout"])
+                    with self.assertRaises(FirestoreError) as denied:
+                        db.request("POST", ":commit", {"writes": []})
+                    self.assertEqual("READ_SCOPE", denied.exception.code)
+                    elapsed[0] = 105
+                    with self.assertRaises(FirestoreError) as expired:
+                        db.request("POST", ":rollback", {"transaction": "synthetic"})
+                    self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
+                self.assertEqual(1, opener.call_count)
+            self.assertIsNone(gallery_read_deadline())
+
+    def test_guest_transport_discards_body_that_arrives_after_deadline(self):
+        from unittest.mock import MagicMock, patch
+        from firestore_server import FirestoreError, gallery_deadline_scope
+        elapsed = [100]
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "synthetic")
+        reply = MagicMock()
+        reply.__enter__.return_value = reply
+
+        def late_chunk(_size):
+            elapsed[0] = 106
+            return b"{}"
+
+        reply.read1.side_effect = late_chunk
+        with patch("firestore_server.monotonic", side_effect=lambda: elapsed[0]), \
+                patch("firestore_server.urlopen", return_value=reply):
+            with gallery_deadline_scope(105), self.assertRaises(FirestoreError) as expired:
+                db.request("POST", ":batchGet", {"transaction": "synthetic"})
+            self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
 
     def test_guest_barrier_diagnostics_distinguish_wall_gap_and_bad_public_evidence(self):
         for failure, phase, reason in (

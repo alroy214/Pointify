@@ -205,7 +205,10 @@ internal object ProfileFiles {
             require(value != null && value.isFinite() && value in min..max) { "Invalid $key" }
             return value.toFloat()
         }
-        require(string("format") == "pointify-profile" && integer("version") in 1..RECIPE_PROFILE_VERSION) {
+        require(
+            string("format") == "pointify-profile" &&
+                integer("version") in 1..RECIPE_PROFILE_VERSION
+        ) {
             "Unsupported profile format"
         }
         val name = validateProfileName(string("name"))

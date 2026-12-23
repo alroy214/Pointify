@@ -467,20 +467,18 @@ private class StudioContent(
         val editor = bindings.editor
         val gifExport = rememberStudioGifExport(draft, images, runtime.idle) { runtime.status = it }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
-        val matchedProfile = savedProfile?.takeIf { it.design == draft }
-        val vectorStatus = editorVectorAction(savedProfile, matchedProfile != null)
-        val status = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
-        val expertReceipt = hasEditorExpertReceipt(matchedProfile)
+        val matched = savedProfile?.takeIf { it.design == draft }
+        val vectorStatus = editorVectorAction(savedProfile, matched != null)
+        val status = vectorStatus?.label ?: libraryCommunityStatus(matched)
+        val receipt = hasEditorExpertReceipt(matched)
         val publishDraft = rememberVectorPublicationAction()
-        var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
-        val (generatedLabel, expert) = editorExpertReview(
-            matchedProfile, draft, images, expertReceipt, status, expertPublication
-        )
+        var proposal by remember { mutableStateOf<ExpertEditorPublication?>(null) }
+        val (isAi, expert) = editorExpertReview(matched, draft, images, receipt, status, proposal)
         val share = expert.share ?: publishDraft
         CompositionLocalProvider(
             LocalAdoptSavedExpertDesign provides
-                adopt(editorActions::adoptSavedExpert) { expertPublication = null },
-            LocalRememberExpertEditorPublication provides { expertPublication = it },
+                adopt(editorActions::adoptSavedExpert) { proposal = null },
+            LocalRememberExpertEditorPublication provides { proposal = it },
             LocalMicroPointerProfiles provides state.saved
         ) {
             StudioCustomizeScreen(
@@ -506,13 +504,13 @@ private class StudioContent(
                 exportImage = { fileActions.exportImage(draft) },
                 exportAnimation = gifExport,
                 publishDraft = share,
-                communityBlocker = editorCommunityBlocker(share, matchedProfile, generatedLabel),
+                communityBlocker = editorCommunityBlocker(share, matched, isAi),
                 communityStatus = status,
                 vectorCommunityState = vectorStatus,
-                verifiedGenerated = generatedLabel,
+                verifiedGenerated = isAi,
                 historyActions = studioStatusHistory(
-                    matchedProfile,
-                    expertReceipt,
+                    matched,
+                    receipt,
                     EditorCommunityIconContext(status, share, vectorStatus, expert.review),
                     editor,
                     runtime.idle,

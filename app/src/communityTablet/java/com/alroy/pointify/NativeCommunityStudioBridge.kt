@@ -14,6 +14,7 @@ import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.Shape
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.matchesArchiveRaster
 import com.alroy.pointify.core.saveGeneratedBytes
 import com.alroy.pointify.core.saveProfile
 import com.alroy.pointify.core.validateProfileName
@@ -160,12 +161,29 @@ internal class NativeCommunityStudioBridge(
         require(!candidate.animated)
         val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
         require(local.recipe == candidate.recipe)
+        candidate.savedSource?.let { saved ->
+            return verifiedSavedExpert(saved, candidate.recipe, local.previewBytes())
+        }
         return saveOwnExpertRaster(
             local.previewBytes(),
             PointerDesign(hotspotX = .5f, hotspotY = .5f),
             localName,
             candidate.recipe
         )
+    }
+
+    private suspend fun verifiedSavedExpert(
+        selected: SavedPointer,
+        recipe: SpriteRecipeV2,
+        raster: ByteArray
+    ): SavedPointer = withContext(Dispatchers.IO) {
+        val saved = requireNotNull(store.states.first().saved.singleOrNull { it == selected })
+        val record = requireNotNull(saved.design.expertRecipe)
+        require(saved.design.imageId == record.imageId)
+        require(record.seed == recipe.seed && record.tokens == recipe.tokens().toList())
+        require(record.matchesArchiveRaster(raster))
+        require(images.exportBytes(record.imageId).contentEquals(raster))
+        saved
     }
 
     private suspend fun saveOwnExpertRaster(

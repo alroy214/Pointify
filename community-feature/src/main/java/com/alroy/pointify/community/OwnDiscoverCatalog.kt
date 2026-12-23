@@ -28,3 +28,29 @@ internal suspend fun CommunityCatalogRepository.loadOwnDiscover(
     } else null
     return CatalogPage(items, next)
 }
+
+/** Re-read exactly the previously loaded page count using the new snapshot's cursors. */
+internal data class ReloadedDiscoverPages(
+    val firstPage: List<GalleryDesign>,
+    val designs: List<GalleryDesign>,
+    val next: CatalogCursor?,
+    val pages: Int,
+)
+
+internal suspend fun CommunityCatalogRepository.loadDiscoverPages(
+    query: CatalogQuery,
+    count: Int,
+): ReloadedDiscoverPages {
+    require(count > 0)
+    val first = loadOwnDiscover(query, null)
+    var next = first.next
+    var designs = first.designs
+    var pages = 1
+    while (pages < count && next != null) {
+        val page = loadOwnDiscover(query, next)
+        designs = mergeCatalog(designs, page.designs)
+        next = page.next
+        pages++
+    }
+    return ReloadedDiscoverPages(first.designs, designs, next, pages)
+}

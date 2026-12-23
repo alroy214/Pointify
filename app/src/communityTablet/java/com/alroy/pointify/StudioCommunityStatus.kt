@@ -29,7 +29,8 @@ internal fun rememberExactExpertStudioReceipt(
     val owner = state.owner
     val uid = owner?.expertSubmissionOwner()
     if (profile.design.imageId == null || owner == null || uid == null) return false
-    val valid by key(owner, uid, profile, state.studioShares.phase(uid, profile)) {
+    val phase = state.studioShares.phase(uid, profile)
+    val valid by key(owner, uid, profile, phase) {
         produceState(false) {
             value = try {
                 val revision = expertLocalRevision(state, profile)
@@ -44,81 +45,6 @@ internal fun rememberExactExpertStudioReceipt(
         }
     }
     return valid
-}
-
-@Composable
-internal fun editorExpertCommunityState(
-    state: NativeHostState,
-    profile: SavedPointer,
-    exactSavedDesign: Boolean
-): StudioEditorCommunityState? {
-    if (!exactSavedDesign || !state.firestoreExpertVisibilityEnabled ||
-        !rememberExactExpertStudioReceipt(state, profile)
-    ) return null
-    val owner = state.owner ?: return null
-    val uid = owner.expertSubmissionOwner() ?: return null
-    return ExpertEditorVisibilityState(state, profile, owner, uid)
-}
-
-@Composable
-private fun ExpertEditorVisibilityState(
-    state: NativeHostState,
-    profile: SavedPointer,
-    owner: FirebaseCommunityHostSession,
-    uid: String
-): StudioEditorCommunityState {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val online = rememberValidatedNetwork(context)
-    val phase = state.studioShares.phase(uid, profile)
-    var reload by remember(owner, uid, profile) { mutableStateOf(0) }
-    var busy by remember(owner, uid, profile) { mutableStateOf(false) }
-    val result by produceState<StudioStatusCheck?>(null, owner, uid, profile, online, reload, phase) {
-        value = null
-        value = if (!online) {
-            StudioStatusCheck(R.string.studio_community_status_unavailable)
-        } else {
-            try {
-                val reviewed = readFirestoreExpertStudioStatus(context, state, uid, profile)
-                reviewed?.let { StudioStatusCheck(it.label, it) }
-                    ?: StudioStatusCheck(R.string.studio_community_not_verified)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                StudioStatusCheck(R.string.studio_community_status_unavailable)
-            }
-        }
-    }
-    if (busy || phase == StudioSharePhase.Publishing) {
-        return StudioEditorCommunityState(R.string.studio_community_checking)
-    }
-    val checked = result ?: return StudioEditorCommunityState(R.string.studio_community_checking)
-    val reviewed = checked.expert ?: return StudioEditorCommunityState(checked.label, action = { reload++ })
-    return StudioEditorCommunityState(
-        checked.label,
-        action = {
-            if (!busy) {
-                busy = true
-                scope.launch {
-                    try {
-                        updateExpertStudioVisibility(context, state, reviewed)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // The next authenticated read decides the status; never guess success.
-                    } finally {
-                        reload++
-                        busy = false
-                    }
-                }
-            }
-        },
-        actionLabel = if (reviewed.hidden) {
-            R.string.studio_community_restore_action
-        } else {
-            R.string.studio_community_hide_action
-        }
-    )
 }
 
 @Composable

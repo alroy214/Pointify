@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -37,7 +39,9 @@ import org.junit.Rule
 import org.junit.Test
 
 class NamedCursorSyncTest {
-    @get:Rule val compose = createComposeRule()
+    // Queue IO completions for the Compose test clock running on Android Main.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test
     fun offlineSaveReappearsExactlyOnceAfterReloginEvenWhenAcknowledgementIsLost() {

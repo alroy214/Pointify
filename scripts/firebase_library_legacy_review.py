@@ -4,6 +4,8 @@ No runtime mount, durable plan storage, selector output or publication. The call
 must use the existing bounded catalog transport. Repair contract remains dormant.
 """
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 import re
 from secrets import token_hex
 from threading import Lock
@@ -178,12 +180,14 @@ _MAX_USED = 8
 _REPAIR_PURPOSE = "pointify-preview-legacy-regular-create-only:v1"
 
 
-def _signed_run(env, keys, *, apply=False):
+def _signed_run(env, keys, *, apply=False, workflow_sha=None):
     run, attempt = env.get("HTTP_X_POINTIFY_RUN_ID"), env.get("HTTP_X_POINTIFY_RUN_ATTEMPT")
+    pinned = {} if workflow_sha is None else {"workflow_sha": workflow_sha, "sha": workflow_sha, "event_name": "workflow_dispatch"}
     if (type(run) is not str or _RUN.fullmatch(run) is None
             or type(attempt) is not str or _ATTEMPT.fullmatch(attempt) is None
+            or (workflow_sha is not None and attempt != "1")
             or not _verify(env.get("HTTP_AUTHORIZATION"), keys, audience=APPLY_AUDIENCE if apply else AUDIENCE,
-                           required=(APPLY_CLAIMS if apply else CLAIMS) | {"run_id": run, "run_attempt": attempt},
+                           required=(APPLY_CLAIMS if apply else CLAIMS) | pinned | {"run_id": run, "run_attempt": attempt},
                            allow_github_x5t=True)):
         raise Unavailable()
     return (CLAIMS["repository_id"], CLAIMS["actor_id"], WORKFLOW, run, attempt)
@@ -218,6 +222,7 @@ class _PrivatePlan:
     approved: tuple
     nonce: str
     expires: float
+    summary: tuple
 
 
 @dataclass(frozen=True, repr=False)
@@ -270,9 +275,27 @@ class DormantLegacyRepair:
                 raise Unavailable()
         return result, missing
 
+    def _identity(self, env, keys, *, apply=False):
+        return _signed_run(env, keys, apply=apply)
+
+    def _receipt(self, plan, result):
+        return result
+
+    def _authorize(self, authorization, keys, plan):
+        if authorization is None or not callable(self._verify_authorization):
+            raise Unavailable()
+        try:
+            claims = self._verify_authorization(authorization)
+        except Exception:
+            raise Unavailable() from None
+        expected = VerifiedRepairAuthorization(_REPAIR_PURPOSE, plan.identity, plan.nonce, plan.revisions)
+        if type(claims) is not VerifiedRepairAuthorization or claims != expected:
+            raise Unavailable()
+
     def prepare(self, env, keys, db_factory, approved):
-        identity = _signed_run(env, keys)
+        identity = self._identity(env, keys)
         result, missing = self._current_review(db_factory, approved)
+        result = _safe_result(result)
         revisions = _exact_revisions(missing)
         if result["missing"] != len(revisions) or len(revisions) > BATCH_SIZE:
             raise Unavailable()
@@ -281,13 +304,15 @@ class DormantLegacyRepair:
             if self._plan is not None or identity in self._used or len(self._used) >= _MAX_USED:
                 raise Unavailable()
             now = self._clock()
-            self._plan = _PrivatePlan(identity, revisions, approved, token_hex(32), now + _PLAN_SECONDS)
+            plan = _PrivatePlan(identity, revisions, approved, token_hex(32), now + _PLAN_SECONDS, _summary(result))
+            receipt = self._receipt(plan, result)
+            self._plan = plan
             self._used[identity] = now + _USED_SECONDS
-        return result
+        return receipt
 
     def apply(self, env, keys, db_factory, approved, writer_factory, native_pin, *,
               authorization=None, read_witness=read_legacy_public_regular_witness, render_png=None):
-        identity = _signed_run(env, keys, apply=True)
+        identity = self._identity(env, keys, apply=True)
         with self._lock:
             self._prune()
             plan = self._plan
@@ -303,19 +328,11 @@ class DormantLegacyRepair:
         if approved != plan.approved:
             raise Unavailable()
         # The old approved batch is read-only classification context, never a grant
-        # for newly discovered selectors. No issuer/verifier is wired by this draft.
-        if authorization is None or not callable(self._verify_authorization):
-            raise Unavailable()
-        try:
-            claims = self._verify_authorization(authorization)
-        except Exception:
-            raise Unavailable() from None
-        expected = VerifiedRepairAuthorization(_REPAIR_PURPOSE, identity, plan.nonce, plan.revisions)
-        if type(claims) is not VerifiedRepairAuthorization or claims != expected:
-            raise Unavailable()
+        # for newly discovered selectors.
+        self._authorize(authorization, keys, plan)
         check()
         result, missing = self._current_review(db_factory, approved)
-        if result["missing"] != len(plan.revisions) or _exact_revisions(missing) != plan.revisions:
+        if _summary(_safe_result(result)) != plan.summary or _exact_revisions(missing) != plan.revisions:
             raise Unavailable()
         check()
         if render_png is None:
@@ -349,3 +366,54 @@ class DormantLegacyRepair:
             return len(paths), [db.write(path, row, exists=False) for path, row in zip(paths, rows, strict=True)]
 
         return db.transact(create)
+
+def _summary(result):
+    return (result["witnessed"], result["missing"], result["outsideApproved"], tuple(result["captions"]))
+
+
+def _commitment(plan, workflow_sha):
+    # The secret random salt never leaves process memory. The returned digest is
+    # non-bearer correlation metadata; it reveals no selector, bytes or revision.
+    payload = [_REPAIR_PURPOSE, workflow_sha, plan.identity, plan.nonce, plan.summary,
+               [(item.source_id, item.created, item.version, item.published, item.digest) for item in plan.revisions]]
+    return sha256(json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+class PinnedGithubLegacyRepair(DormantLegacyRepair):
+    """Dormant concrete signer/verifier for a separately reviewed workflow.
+
+    The reviewed, pinned workflow must emit only the safe receipt and pass its
+    exact commitment unchanged to a separate protected owner-approved apply job.
+    GitHub OIDC must sign the audience containing that commitment. A user who can
+    request an arbitrary audience after a bypassed/misconfigured gate is not a
+    reviewer; activation therefore requires actual independently verified gate
+    configuration and a workflow containing no interactive scope substitution.
+    This class does not provision the gate, workflow, service mount or credentials.
+    """
+    def __init__(self, workflow_sha, *, enabled=False, clock=monotonic):
+        super().__init__(clock=clock)
+        self._workflow_sha = workflow_sha
+        self._ready = (enabled is True and type(workflow_sha) is str
+                       and re.fullmatch(r"[0-9a-f]{40}", workflow_sha) is not None
+                       and workflow_sha != "0" * 40)
+
+    def _identity(self, env, keys, *, apply=False):
+        if not self._ready:
+            raise Unavailable()
+        return _signed_run(env, keys, apply=apply, workflow_sha=self._workflow_sha)
+
+    def _receipt(self, plan, result):
+        return result | {"purpose": _REPAIR_PURPOSE, "commitment": _commitment(plan, self._workflow_sha),
+                         "expiresInSeconds": _PLAN_SECONDS}
+
+    def _authorize(self, authorization, keys, plan):
+        if not self._ready or type(authorization) is not str:
+            raise Unavailable()
+        run, attempt = plan.identity[-2:]
+        required = APPLY_CLAIMS | {"workflow_sha": self._workflow_sha, "sha": self._workflow_sha,
+                                   "event_name": "workflow_dispatch", "run_id": run, "run_attempt": attempt}
+        audience = APPLY_AUDIENCE + ":commitment:" + _commitment(plan, self._workflow_sha)
+        # Verify an independently signed scoped OIDC bearer from the approved
+        # same-run apply job. The client-provided digest is never used to select rows.
+        if not _verify(authorization, keys, audience=audience, required=required, allow_github_x5t=True):
+            raise Unavailable()

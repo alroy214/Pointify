@@ -40,7 +40,11 @@ internal sealed interface StudioBackupPreflight {
 }
 
 internal object StudioBackups {
-    const val VERSION = 1
+    const val LEGACY_VERSION = 1
+    const val VERSION = 2
+
+    fun versionFor(saved: List<SavedPointer>): Int =
+        if (saved.any { it.design.expertRecipe != null }) VERSION else LEGACY_VERSION
     private val idPattern = Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
     private val builtInIds = Presets.all.mapTo(mutableSetOf()) { it.id }
 
@@ -48,7 +52,7 @@ internal object StudioBackups {
         val designs = state.saved.toList()
         val eligibleFavorites = designs.mapTo(builtInIds.toMutableSet()) { it.id }
         return StudioBackup(
-            version = VERSION,
+            version = versionFor(designs),
             saved = designs,
             favorites = state.favorites.intersect(eligibleFavorites),
             settings = StudioBackupSettings(
@@ -75,7 +79,9 @@ internal object StudioBackups {
         )
         val favorites = backup.favorites.toSet()
         val error = when {
-            backup.version != VERSION -> StudioBackupError.UnsupportedVersion
+            backup.version !in LEGACY_VERSION..VERSION -> StudioBackupError.UnsupportedVersion
+            backup.version == LEGACY_VERSION && saved.any { it.design.expertRecipe != null } ->
+                StudioBackupError.InvalidDesign
             saved.any { !isValid(it) } -> StudioBackupError.InvalidDesign
             saved.size != designIds.size -> StudioBackupError.DuplicateDesign
             favorites.any {

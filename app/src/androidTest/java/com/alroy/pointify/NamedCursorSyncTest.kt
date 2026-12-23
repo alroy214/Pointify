@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -130,7 +131,15 @@ class NamedCursorSyncTest {
         var mounted: NamedCursorSync? = null
         mount(service, LocalImages(context), mutableStateOf(true)) { mounted = it }
 
-        compose.waitUntil(8_000) { mounted?.failed == true }
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { mounted?.failed == true && mounted?.requiresEnrollment == true } &&
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-details"
+                ).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-start"
+                ).fetchSemanticsNodes().isNotEmpty()
+        }
         val diagnostic = "BANK_CREATE / PERMISSION_DENIED"
         assertEquals(diagnostic, compose.runOnIdle { mounted?.failureDetails })
         assertTrue(compose.onAllNodesWithText(diagnostic).fetchSemanticsNodes().isEmpty())
@@ -144,11 +153,23 @@ class NamedCursorSyncTest {
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
 
         // A trusted external enrollment is modeled here; the app has no issuer or Rules bypass.
+        compose.onNodeWithTag("named-cursor-sync-start").assertIsDisplayed()
         compose.runOnIdle { service.denyNamedCreation = false }
         compose.onNodeWithTag("named-cursor-sync-start").performClick()
-        compose.waitUntil(8_000) { mounted?.selected != null && mounted?.failed == false }
+        // The IO-backed model result and its rendered semantics must both settle.
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { mounted?.selected != null && mounted?.failed == false } &&
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-details"
+                ).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-start"
+                ).fetchSemanticsNodes().isEmpty()
+        }
         assertEquals(null, compose.runOnIdle { mounted?.failureDetails })
         compose.onNodeWithTag("named-cursor-sync-details").assertDoesNotExist()
+        compose.onNodeWithTag("named-cursor-sync-start").assertDoesNotExist()
+        compose.onNodeWithText(diagnostic).assertDoesNotExist()
         val bank = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
         val savedNames = bank.single().archive().metadata.saved.map { it.name }
         assertEquals(listOf("Earlier backup"), savedNames)

@@ -133,8 +133,12 @@ class NamedCursorSyncTest {
 
         compose.waitUntil(8_000) {
             compose.runOnIdle { mounted?.failed == true && mounted?.requiresEnrollment == true } &&
-                compose.onAllNodesWithTag("named-cursor-sync-details").fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodesWithTag("named-cursor-sync-start").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-details"
+                ).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-start"
+                ).fetchSemanticsNodes().isNotEmpty()
         }
         val diagnostic = "BANK_CREATE / PERMISSION_DENIED"
         assertEquals(diagnostic, compose.runOnIdle { mounted?.failureDetails })
@@ -155,8 +159,12 @@ class NamedCursorSyncTest {
         // The IO-backed model result and its rendered semantics must both settle.
         compose.waitUntil(8_000) {
             compose.runOnIdle { mounted?.selected != null && mounted?.failed == false } &&
-                compose.onAllNodesWithTag("named-cursor-sync-details").fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodesWithTag("named-cursor-sync-start").fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-details"
+                ).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag(
+                    "named-cursor-sync-start"
+                ).fetchSemanticsNodes().isEmpty()
         }
         assertEquals(null, compose.runOnIdle { mounted?.failureDetails })
         compose.onNodeWithTag("named-cursor-sync-details").assertDoesNotExist()

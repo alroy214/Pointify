@@ -26,7 +26,8 @@ internal suspend fun restoreStudioBackup(
         ready.linkedImageIds.forEach { id ->
             importedImages[id] = stageImage(archive.images.getValue(id))
         }
-        val recipes = ready.newDesigns.mapNotNull { it.design.expertRecipe }.associateWith { recipe ->
+        val records = ready.newDesigns.mapNotNull { it.design.expertRecipe }
+        val recipes = records.associateWith { recipe ->
             val localId = importedImages.getValue(recipe.imageId)
             requireNotNull(rebindRecipe)(recipe, archive.images.getValue(recipe.imageId), localId)
                 .also {

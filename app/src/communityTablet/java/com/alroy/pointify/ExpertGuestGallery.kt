@@ -198,9 +198,7 @@ internal fun ExpertGuestGallery(
     val share = client?.let { rememberExpertImageShare(it) }.takeIf { client?.canShare == true }
     var query by remember(feed, motion) { mutableStateOf("") }
     val search = rememberExpertLoadedSearch(thumbnails, recent, feed.invalidAnimations, query)
-    var selected by remember(feed, motion, revision) {
-        mutableStateOf<ExpertGuestRecipe?>(null)
-    }
+    var selected by remember(feed, motion, revision) { mutableStateOf<ExpertGuestRecipe?>(null) }
     val scroll = rememberLazyGridState()
     val open = selected
     if (open != null && client != null && thumbnails != null) {

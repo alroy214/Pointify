@@ -93,6 +93,7 @@ internal class NamedCursorSync(
     private val diagnostics = transport as? NamedProfileSyncDiagnostics
     private val repository = NamedCursorRepository(bound, transport, ::active)
     private val serial = Mutex()
+    private val pendingUpdates = NamedCursorPendingUpdates { pending = it }
     private val replay = NamedCursorDrain(repository, outbox)
     private val choice = AtomicReference<PrivateCursorSelection?>()
     var profiles by mutableStateOf<List<NamedCursorProfile>?>(null)
@@ -128,8 +129,7 @@ internal class NamedCursorSync(
                 choice.set(PrivateCursorSelection(remembered))
                 selected = remembered.profileId
             }
-            pending =
-                withContext(Dispatchers.IO) { remembered?.let { outbox.pending(it).size } ?: 0 }
+            refreshPending(remembered)
             if (!networkAllowed()) return@recoverOperation
             phase = NamedProfileSyncPhase.BANK_READ
             val (revision, list) = repository.read { phase = NamedProfileSyncPhase.BANK_DECODE }
@@ -259,17 +259,25 @@ internal class NamedCursorSync(
         val baselineProfile = profiles?.singleOrNull { it.id == captured.scope.profileId }
         return { design ->
             recoverOperation(onFailure = { if (active()) queueFailed = true }) {
-                pending = withContext(Dispatchers.IO) {
-                    val baseline = namedCursorFingerprint(baselineProfile, design.id)
-                    val bytes = packNamedCursor(design, images::exportBytes)
-                    outbox.add(captured.scope, design.id, baseline, bytes) {
-                        choice.get() === captured && allows(captured.scope.profileId)
+                pendingUpdates.update({ choice.get() === captured && active() }) {
+                    withContext(Dispatchers.IO) {
+                        val baseline = namedCursorFingerprint(baselineProfile, design.id)
+                        val bytes = packNamedCursor(design, images::exportBytes)
+                        outbox.add(captured.scope, design.id, baseline, bytes) {
+                            choice.get() === captured && allows(captured.scope.profileId)
+                        }
+                        outbox.pending(captured.scope).size
                     }
-                    outbox.pending(captured.scope).size
                 }
                 queueFailed = false
                 if (networkAllowed()) scope.launch { load() }
             }
+        }
+    }
+
+    private suspend fun refreshPending(scope: PrivateCursorScope?) {
+        pendingUpdates.update({ active() && choice.get()?.scope == scope }) {
+            withContext(Dispatchers.IO) { scope?.let { outbox.pending(it).size } ?: 0 }
         }
     }
 
@@ -284,7 +292,7 @@ internal class NamedCursorSync(
             }
         } finally {
             if (active() && choice.get() === captured) {
-                pending = withContext(Dispatchers.IO) { outbox.pending(captured.scope).size }
+                refreshPending(captured.scope)
             }
         }
     }
@@ -300,11 +308,21 @@ internal class NamedCursorSync(
             choice.set(PrivateCursorSelection(target))
             selected = target.profileId
             pendingConflict = false
-            pending = withContext(Dispatchers.IO) { outbox.pending(target).size }
+            refreshPending(target)
             if (networkAllowed() && pending > 0) choice.get()?.let { awaitOutbox(it) }
             failureDetails = null
             failed = false
         }
+    }
+}
+
+/** Serialize local outbox count reads and publication, never network or replay. */
+internal class NamedCursorPendingUpdates(private val publish: (Int) -> Unit) {
+    private val local = Mutex()
+
+    suspend fun update(current: () -> Boolean, read: suspend () -> Int) = local.withLock {
+        val count = read()
+        if (current()) publish(count)
     }
 }
 

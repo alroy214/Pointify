@@ -51,7 +51,11 @@ class CommunityDetailPageTest {
                     creator = {
                         CommunityDetailCreatorLine(
                             name = "Fixture creator",
-                            onOpen = if (canOpenCreator.value) { { creatorOpens++ } } else null
+                            onOpen = if (canOpenCreator.value) {
+                                { creatorOpens++ }
+                            } else {
+                                null
+                            }
                         )
                     },
                     actions = {

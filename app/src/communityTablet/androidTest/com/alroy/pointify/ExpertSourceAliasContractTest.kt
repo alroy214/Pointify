@@ -38,9 +38,11 @@ class ExpertSourceAliasContractTest {
             wire().apply { remove("alias") }
         )
         invalid.forEach { response ->
-            assertTrue(runCatching {
-                decodeExpertCreatorSourceAlias(response, source, digest, creator)
-            }.isFailure)
+            assertTrue(
+                runCatching {
+                    decodeExpertCreatorSourceAlias(response, source, digest, creator)
+                }.isFailure
+            )
         }
     }
 }

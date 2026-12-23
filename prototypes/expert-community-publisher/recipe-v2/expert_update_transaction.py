@@ -156,7 +156,7 @@ def commit_staged_update(db, uid, binding, reviewed_sha, clock, *, projection_pl
     return result
 
 
-def _request(env):
+def _request(env, action):
     if env.get("CONTENT_TYPE") != "application/json" or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING"):
         raise ValueError()
     length = int(env.get("CONTENT_LENGTH", "0"))
@@ -171,25 +171,48 @@ def _request(env):
     if len(raw) != length:
         raise ValueError()
     value = json.loads(raw, object_pairs_hook=unique)
-    if type(value) is not dict or set(value) != {field.name for field in dataclass_fields(UpdateBinding)} | {"reviewed_sha256"}:
+    extras = {"admit": {"recipe"}, "review": set(), "commit": {"reviewed_sha256", "confirmed"},
+              "receipt": {"reviewed_sha256"}}[action]
+    if type(value) is not dict or set(value) != {field.name for field in dataclass_fields(UpdateBinding)} | extras:
         raise ValueError()
-    reviewed = _confirmed_digest(value.pop("reviewed_sha256"))
-    return UpdateBinding(**value), reviewed
+    if action == "commit" and value.pop("confirmed") is not True:
+        raise ValueError()
+    reviewed = _confirmed_digest(value.pop("reviewed_sha256")) if "reviewed_sha256" in extras else None
+    recipe = value.pop("recipe") if action == "admit" else None
+    return UpdateBinding(**value), reviewed, recipe
 
 
-def make_update_wsgi(db, verify_firebase, *, projection_plan, dispatch,
+def make_update_wsgi(db, verify_firebase, *, projection_plan, dispatch, schedule_render,
                      clock=lambda: datetime.now(timezone.utc)):
     """Review-only factory. Deployment must explicitly register completed rails."""
-    if not callable(projection_plan) or not callable(dispatch):
+    if not all(callable(value) for value in (projection_plan, dispatch, schedule_render)):
         raise ValueError("Trusted update dependencies required")
+    # Local import avoids an import cycle in the trusted renderer module.
+    from expert_update_render import admit_update, read_update_review
     def app(env, start):
         try:
-            if env.get("REQUEST_METHOD") != "POST" or env.get("PATH_INFO") not in (
-                    BASE + "update/commit", BASE + "update/receipt"):
+            paths = {BASE + "update/" + action: action for action in ("admit", "review", "commit", "receipt")}
+            action = paths.get(env.get("PATH_INFO"))
+            if env.get("REQUEST_METHOD") != "POST" or action is None:
                 raise Unavailable()
             uid = _principal(env, verify_firebase)
-            binding, reviewed = _request(env)
-            if env["PATH_INFO"].endswith("/receipt"):
+            binding, reviewed, recipe = _request(env, action)
+            binding.validate(uid)
+            if action == "admit":
+                accepted = admit_update(db, uid, binding, recipe, clock)
+                if accepted == "claimed":
+                    result = {"status": "processing"}
+                elif accepted == "ready":
+                    result = {"status": "ready_for_review"}
+                else:
+                    # The private worker lease is passed only to the trusted scheduler.
+                    # No user receives it, and same-request retries never schedule twice.
+                    if schedule_render(uid, binding, accepted) is not True:
+                        raise RuntimeError("Revision scheduling not confirmed")
+                    result = {"status": "processing"}
+            elif action == "review":
+                result = read_update_review(db, uid, binding, clock)
+            elif action == "receipt":
                 result = read_update_receipt(db, uid, binding, reviewed, clock)
             else:
                 result = commit_staged_update(db, uid, binding, reviewed, clock,

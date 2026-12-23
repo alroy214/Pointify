@@ -79,12 +79,14 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         publicExpertAvatarEnabled =
         ownerCatalogReady &&
             json.opt("enablePublicExpertAvatar") == true,
-        expertCreatorSourceAliasEnabled =
-        json.opt("enableExpertMedia") == true &&
-            publicationOrigin == "https://pointify-expert-preview-backup.onrender.com" &&
-            json.opt("enableExpertCreatorSourceAlias") == true
+        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin)
     )
 }.getOrNull()
+
+private fun expertCreatorSourceAliasRequested(json: JSONObject, origin: String): Boolean =
+    json.opt("enableExpertMedia") == true &&
+        origin == "https://pointify-expert-preview-backup.onrender.com" &&
+        json.opt("enableExpertCreatorSourceAlias") == true
 
 // Intentionally not emitted by current Preview staging; activate only with proven guest rules.
 internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =

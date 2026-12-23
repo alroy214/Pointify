@@ -9,7 +9,7 @@ from refresh_managed_public_cursor_library import ManagedPublicCandidate, Manage
 from publish_github_gallery import GitHub
 from stage_moderated_cursor_library import stage_moderated_library
 from verify_public_cursor_library_workflow import (
-    FRESH_DIAGNOSTICS, _EXPECTED, _captured_snapshot, _open_verified_session,
+    BUNDLE_DIAGNOSTICS, FRESH_DIAGNOSTICS, _EXPECTED, _captured_snapshot, _open_verified_session,
 )
 
 WORKFLOW_REF = "alroy214/Pointify/.github/workflows/community-cursor-library-publish.yml@refs/heads/main"
@@ -26,7 +26,7 @@ _PHASES = frozenset({
     "github-refresh-stale-unledgered", "github-refresh-eligibility", "github-refresh-candidate-preflight",
     "github-refresh-public-assets", "github-refresh-candidate-stage",
     "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "unexpected",
-}) | FRESH_DIAGNOSTICS
+}) | FRESH_DIAGNOSTICS | BUNDLE_DIAGNOSTICS
 
 
 class WriterUnavailable(Unavailable):

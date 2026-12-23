@@ -16,7 +16,8 @@ def is_match(value, pattern):
     return type(value) is str and pattern.fullmatch(value) is not None
 
 
-def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=False, distinguish_absent=False):
+def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=False, distinguish_absent=False,
+                         note=lambda *_: None):
     """Join against precisely one authoritative job and its private review.
 
     No lookup against the users collection and no reversal of owner hashes.
@@ -32,6 +33,7 @@ def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=Fal
                                   "op": "EQUAL", "value": {"stringValue": publication}}},
         "limit": 2,
     }
+    note("expert-attribution-query")
     rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
     if type(rows) is not list or not rows or len(rows) > 3:
         raise Unavailable()
@@ -62,6 +64,7 @@ def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=Fal
             or data != {"status": "published", "owner": owner_key, "publicationId": publication}):
         return None
     options = {"require_complete": True} if require_complete else {}
+    note("expert-private-review")
     review, = db.read(tx, ("expertV2PrivateReviews", job), mask=["ownerUid"], **options)
     uid = review.fields.get("ownerUid") if review else None
     if not is_match(uid, UID) or sha256(uid.encode("ascii")).hexdigest() != owner_key:

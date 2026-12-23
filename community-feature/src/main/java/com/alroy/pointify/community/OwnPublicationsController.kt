@@ -16,7 +16,11 @@ data class OwnPublicationsState(
     val publishingId: String? = null
 )
 
-class OwnPublicationsController(private val repository: OwnPublicationsRepository) : ViewModel() {
+class OwnPublicationsController(
+    private val repository: OwnPublicationsRepository,
+    val expertCatalog: OwnExpertCatalogController? = null,
+    val expertCatalogExpected: Boolean = false,
+) : ViewModel() {
     private val mutable = MutableStateFlow(OwnPublicationsState())
     val state = mutable.asStateFlow()
     private var job: Job? = null
@@ -24,10 +28,14 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
     private var closed = false
     private var refreshPending = false
 
-    fun ensureLoaded() {
-        if (!mutable.value.loaded) refresh()
+    fun ensureLoaded(refreshOnEntry: Boolean = false) {
+        if (!mutable.value.loaded || refreshOnEntry) refresh()
     }
-    fun refresh() = launchAction { repository.loadOwnPublications() }
+
+    fun refresh() {
+        launchAction { repository.loadOwnPublications() }
+        expertCatalog?.refresh()
+    }
 
     /** Explicit read for a revision-bound local label; never reads from a cached controller snapshot. */
     suspend fun readForLocalLink(id: String): OwnPublication? {
@@ -119,6 +127,7 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
         closed = true
         revision++
         refreshPending = false
+        expertCatalog?.close()
         job?.cancel()
         mutable.value = OwnPublicationsState()
     }

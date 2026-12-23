@@ -252,7 +252,10 @@ internal class NativeCommunityStudioBridge(
     }
 
     fun sourceRevision(profile: SavedPointer): String =
-        reviewedSourceId(profile.id, ProfileFiles.encode(profile, images))
+        reviewedSourceId(
+            profile.id,
+            ProfileFiles.encode(profile, images, includeExpertRecipe = false)
+        )
 }
 
 /** Validate actual media; preserve the exact bytes and timing, never fall back on malformed data. */

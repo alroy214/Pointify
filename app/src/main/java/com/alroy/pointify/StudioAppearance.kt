@@ -421,6 +421,16 @@ private fun AppearanceCustomColors(
     }
 }
 
+private val resetLayoutAppearance: (Appearance) -> Appearance = {
+    it.copy(
+        uiScale = 1f,
+        textScale = 1f,
+        roundedPanels = true,
+        compact = false,
+        bottomNavigation = false
+    )
+}
+
 @Composable
 private fun AppearanceLayoutPanel(
     appearance: Appearance,
@@ -428,9 +438,7 @@ private fun AppearanceLayoutPanel(
     onResetAppearance: () -> Unit
 ) {
     Panel(stringResource(R.string.ui_app_interface_layout), reset = {
-        update {
-            it.copy(uiScale = 1f, textScale = 1f, roundedPanels = true, compact = false, bottomNavigation = false)
-        }
+        update(resetLayoutAppearance)
     }) {
         Text(
             stringResource(R.string.ui_changes_pointify_only_not_the_mouse_pointer),

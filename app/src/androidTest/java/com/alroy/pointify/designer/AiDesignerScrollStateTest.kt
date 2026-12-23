@@ -163,7 +163,11 @@ class AiDesignerScrollStateTest {
         assertEquals(before.header.width, after.header.width, 0.5f)
         assertEquals(before.header.height, after.header.height, 0.5f)
         assertEquals(before.sheet.left, after.sheet.left, 0.5f)
-        assertEquals(before.header.left - before.sheet.left, after.header.left - after.sheet.left, 0.5f)
+        assertEquals(
+            before.header.left - before.sheet.left,
+            after.header.left - after.sheet.left,
+            0.5f
+        )
         assertEquals(before.header.top - before.sheet.top, after.header.top - after.sheet.top, 0.5f)
         // Disabling the focused field during generation may dismiss the IME and recenter.
         // A stable viewport must still preserve the original absolute banner position.

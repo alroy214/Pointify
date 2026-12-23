@@ -59,16 +59,16 @@ internal class ExpertRasterDraft private constructor(
     ): PointerDesign {
         require(hotspotX in 0f..1f && hotspotY in 0f..1f)
         val imageId = images.saveGeneratedBytes(png)
+        var accepted = false
         return try {
             existing.copy(
                 imageId = imageId,
                 hotspotX = hotspotX,
                 hotspotY = hotspotY,
                 expertRecipe = recipe?.retain(imageId, images.exportBytes(imageId))
-            )
-        } catch (error: Exception) {
-            images.remove(imageId)
-            throw error
+            ).also { accepted = true }
+        } finally {
+            if (!accepted) images.remove(imageId)
         }
     }
 

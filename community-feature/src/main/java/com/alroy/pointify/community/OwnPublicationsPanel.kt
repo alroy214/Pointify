@@ -69,7 +69,7 @@ internal fun OwnPublicationsSection(
     val state by controller.state.collectAsState()
     var pending by remember(controller) { mutableStateOf<OwnPublication?>(null) }
     var detailId by remember(controller) { mutableStateOf<String?>(null) }
-    LaunchedEffect(controller) { controller.ensureLoaded() }
+    LaunchedEffect(controller) { controller.ensureLoaded(refreshOnEntry = true) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -113,6 +113,7 @@ internal fun OwnPublicationsSection(
                     onHide = { pending = it },
                 )
             }
+            OwnExpertPublicationsSection(controller.expertCatalog, preview)
         }
     }
     if (pending == null) detailId?.let { id ->
@@ -290,7 +291,6 @@ private fun OwnDesignTile(
                     item.title, style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                CommunityOwnDesignBadge()
                 val status = when (item.status) {
                     PublicationStatus.DRAFT -> R.string.community_status_draft
                     PublicationStatus.PUBLISHED -> R.string.community_status_published

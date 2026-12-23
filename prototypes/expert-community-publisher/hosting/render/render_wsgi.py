@@ -51,6 +51,7 @@ _CATALOG_FAILURE_PHASES = frozenset({
     "backend-init", "transaction-open", "configuration", "regular-scan", "expert-scan",
     "guest-discovery", "guest-before", "guest-after",
     "regular-visibility-proof", "expert-visibility-proof", "publication-date",
+    "expert-attribution-query", "expert-private-review", "expert-owner-gate",
     "regular-exact-asset", "regular-legacy-sidecars", "expert-exact-asset", "transaction-close", "output-proof",
 })
 _CATALOG_FAILURE_REASONS = frozenset({

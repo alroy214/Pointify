@@ -275,7 +275,7 @@ internal class NamedCursorSync(
         }
     }
 
-    private suspend fun refreshPending(scope: PrivateCursorScope?) {
+    private val refreshPending: suspend (PrivateCursorScope?) -> Unit = { scope ->
         pendingUpdates.update({ active() && choice.get()?.scope == scope }) {
             withContext(Dispatchers.IO) { scope?.let { outbox.pending(it).size } ?: 0 }
         }

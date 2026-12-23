@@ -249,9 +249,110 @@ class DormantRepairPlanTest(unittest.TestCase):
     def test_new_batch_is_never_larger_than_existing_cap(self):
         from dataclasses import replace
         too_many = tuple(review._witness(witness(self.db, "read", key), key) for key in (*IDS, "fake_owner_4"))
-        counts = dict(self.counts, missing=len(too_many))
+        counts = dict(self.counts, witnessed=len(too_many), missing=len(too_many), captions=["Vector"] * len(too_many))
         with patch.object(review, "_verify", return_value=True), \
                 patch.object(self.lane, "_current_review", return_value=(counts, too_many)):
             with self.assertRaises(Unavailable):
                 self.prepare()
         self.factory.assert_not_called()
+
+class PinnedGithubCommitmentTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Real RS256 verification with ephemeral offline test keys only.
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def setUp(self):
+        self.sha = "a" * 40
+        self.db = FakeDB()
+        self.db.tx = "read"
+        self.candidate = review._witness(witness(self.db, "read", "fake_owner_4"), "fake_owner_4")
+        self.counts = {"schema": 1, "witnessed": 1, "missing": 1, "outsideApproved": 1, "captions": ["Pointer 4"]}
+        self.reader = Mock()
+        self.writer = Mock(return_value=self.db)
+        self.keys = Mock()
+        self.keys.get_signing_key.return_value = SimpleNamespace(key=self.key.public_key())
+        self.lane = review.PinnedGithubLegacyRepair(self.sha, enabled=True)
+
+    def bearer(self, audience, *, apply=False, change=None, key=None):
+        import jwt
+        from time import time
+        now = int(time())
+        claims = (review.APPLY_CLAIMS if apply else review.CLAIMS) | {
+            "iss": "https://token.actions.githubusercontent.com", "aud": audience,
+            "iat": now - 1, "nbf": now - 1, "exp": now + 120,
+            "workflow_sha": self.sha, "sha": self.sha, "event_name": "workflow_dispatch",
+            "run_id": "12345", "run_attempt": "1",
+        } | (change or {})
+        return "Bearer " + jwt.encode(claims, key or self.key, algorithm="RS256", headers={"kid": "synthetic-offline"})
+
+    def env(self, *, apply=False, **kwargs):
+        return {"HTTP_AUTHORIZATION": self.bearer(review.APPLY_AUDIENCE if apply else review.AUDIENCE, apply=apply, **kwargs),
+                "HTTP_X_POINTIFY_RUN_ID": "12345", "HTTP_X_POINTIFY_RUN_ATTEMPT": "1"}
+
+    def prepare(self):
+        return self.lane.prepare(self.env(), self.keys, self.reader, IDS)
+
+    def apply(self, approval):
+        return self.lane.apply(self.env(apply=True), self.keys, self.reader, IDS, self.writer, None,
+                               authorization=approval, read_witness=witness, render_png=png)
+
+    def test_exact_pinned_signed_commitment_and_private_receipt(self):
+        with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+            result = self.prepare()
+            self.assertEqual(set(self.counts) | {"commitment", "purpose", "expiresInSeconds"}, set(result))
+            self.assertEqual(review._REPAIR_PURPOSE, result["purpose"])
+            self.assertRegex(result["commitment"], r"^[a-f0-9]{64}$")
+            serialized = json.dumps(result)
+            self.assertNotIn(self.candidate.source_id, serialized)
+            self.assertNotIn(self.candidate.profile_sha256, serialized)
+            self.assertNotIn(self.lane._plan.nonce, serialized)
+            approval = self.bearer(review.APPLY_AUDIENCE + ":commitment:" + result["commitment"], apply=True)
+            self.assertEqual(1, self.apply(approval))
+            self.assertEqual(1, len(self.db.commits))
+            with self.assertRaises(Unavailable):
+                self.apply(approval)
+
+    def test_wrong_audience_scope_signature_or_nonce_never_writes(self):
+        for case in ("base", "other_commitment", "review_env", "wrong_pin", "wrong_attempt", "other_key", "restart"):
+            self.lane = review.PinnedGithubLegacyRepair(self.sha, enabled=True)
+            with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                result = self.prepare()
+                audience = review.APPLY_AUDIENCE + ":commitment:" + result["commitment"]
+                if case == "base":
+                    approval = self.bearer(review.APPLY_AUDIENCE, apply=True)
+                elif case == "other_commitment":
+                    approval = self.bearer(review.APPLY_AUDIENCE + ":commitment:" + "0" * 64, apply=True)
+                elif case == "review_env":
+                    approval = self.bearer(audience)
+                elif case == "wrong_pin":
+                    approval = self.bearer(audience, apply=True, change={"workflow_sha": "b" * 40})
+                elif case == "wrong_attempt":
+                    approval = self.bearer(audience, apply=True, change={"run_attempt": "2"})
+                elif case == "other_key":
+                    approval = self.bearer(audience, apply=True, key=self.other_key)
+                else:
+                    approval = self.bearer(audience, apply=True)
+                    self.lane = review.PinnedGithubLegacyRepair(self.sha, enabled=True)
+                    with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                        new_result = self.prepare()
+                        self.assertNotEqual(result["commitment"], new_result["commitment"])
+                with self.assertRaises(Unavailable):
+                    self.apply(approval)
+            self.writer.assert_not_called()
+            self.assertEqual([], self.db.commits)
+
+    def test_disabled_wrong_pin_and_retried_review_reject_before_catalog(self):
+        for enabled, pin in ((False, self.sha), (True, "not-a-sha"), (True, "b" * 40)):
+            lane = review.PinnedGithubLegacyRepair(pin, enabled=enabled)
+            with patch.object(lane, "_current_review") as current:
+                with self.assertRaises(Unavailable):
+                    lane.prepare(self.env(), self.keys, self.reader, IDS)
+                current.assert_not_called()
+        retried = self.env(change={"run_attempt": "2"}) | {"HTTP_X_POINTIFY_RUN_ATTEMPT": "2"}
+        with patch.object(self.lane, "_current_review") as current:
+            with self.assertRaises(Unavailable):
+                self.lane.prepare(retried, self.keys, self.reader, IDS)
+            current.assert_not_called()

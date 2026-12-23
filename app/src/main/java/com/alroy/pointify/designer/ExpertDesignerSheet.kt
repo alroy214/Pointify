@@ -208,6 +208,10 @@ private suspend fun generateExpertDraft(
 }
 
 @Composable
+private fun expertDialogInsets(): WindowInsets =
+    WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+
+@Composable
 private fun ExpertDesignerSheet(
     state: ExpertEditorState,
     publication: ExpertDraftPublicationUi?,
@@ -226,7 +230,7 @@ private fun ExpertDesignerSheet(
     val interactive = LocalDesignerForeground.current && !state.generating
     BoxWithConstraints(
         Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime))
+            .windowInsetsPadding(expertDialogInsets())
             .padding(12.dp),
         contentAlignment = Alignment.Center
     ) {

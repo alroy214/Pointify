@@ -11,6 +11,11 @@ internal suspend fun restoreStudioBackup(
 ) {
     val ready = StudioBackups.preflight(archive.metadata, StudioState(), archive.images.keys)
     require(ready is StudioBackupPreflight.Ready)
+    require(
+        ready.newDesigns.mapNotNull { it.design.expertRecipe }.all { recipe ->
+            recipe.matchesArchiveRaster(archive.images.getValue(recipe.imageId))
+        }
+    )
     val importedImages = mutableMapOf<String, String>()
     var committed = false
     try {
@@ -38,7 +43,9 @@ private fun StudioState.withStudioBackup(
     val newDesigns = ready.newDesigns.map {
         it.copy(
             id = ids.getValue(it.id),
-            design = it.design.copy(imageId = it.design.imageId?.let { id -> images.getValue(id) })
+            design = it.design.withRestoredImageId(
+                it.design.imageId?.let { id -> images.getValue(id) }
+            )
         )
     }
     val updated = copy(
@@ -54,6 +61,11 @@ private fun StudioState.withStudioBackup(
             .distinct().take(PointerLimits.MAX_PERSONAL_COLORS)
     )
 }
+
+internal fun PointerDesign.withRestoredImageId(restored: String?): PointerDesign = copy(
+    imageId = restored,
+    expertRecipe = expertRecipe?.copy(imageId = requireNotNull(restored))
+)
 
 private fun freshId(reserved: MutableSet<String>): String =
     generateSequence { UUID.randomUUID().toString() }.first { reserved.add(it) }

@@ -96,11 +96,15 @@ def _read_failure(reason):
 _NO_SCOPE_DIAGNOSTIC = object()
 
 
+def _valid_approved_scope(approved):
+    return (type(approved) is tuple and len(approved) == BATCH_SIZE
+            and all(type(item) is str and DESIGN.fullmatch(item) is not None for item in approved)
+            and len(set(approved)) == BATCH_SIZE)
+
+
 def _log_missing_scope(approved, observed, missing, batch_rows):
     # Internal comparison only. Identifiers and old sidecars are never logged or read.
-    if (type(approved) is not tuple or len(approved) != BATCH_SIZE
-            or any(type(item) is not str or DESIGN.fullmatch(item) is None for item in approved)
-            or len(set(approved)) != BATCH_SIZE):
+    if not _valid_approved_scope(approved):
         stage = "admission-unavailable"
     elif missing.source_id not in approved:
         stage = "outside-approved-batch"
@@ -126,6 +130,9 @@ def read_legacy_asset_batch(db, tx, witnesses, *, approved_scope=_NO_SCOPE_DIAGN
     if len(set(paths)) != len(paths):
         _read_failure("duplicate-path")
     assets = []
+    missing = []
+    first_missing = None
+    classify = _valid_approved_scope(approved_scope)
     for offset in range(0, len(paths), BATCH_SIZE):
         batch = paths[offset:offset + BATCH_SIZE]
         try:
@@ -144,13 +151,30 @@ def read_legacy_asset_batch(db, tx, witnesses, *, approved_scope=_NO_SCOPE_DIAGN
             _read_failure("incomplete-batch")
         for item, row in zip(observed[offset:offset + BATCH_SIZE], rows):
             if row is None:
-                if approved_scope is not _NO_SCOPE_DIAGNOSTIC:
-                    _log_missing_scope(approved_scope, observed, item, rows)
-                _read_failure("sidecar-missing")
+                if not classify:
+                    if approved_scope is not _NO_SCOPE_DIAGNOSTIC:
+                        _log_missing_scope(approved_scope, observed, item, rows)
+                    _read_failure("sidecar-missing")
+                # The existing authenticated scope is valid. Finish only the already
+                # witnessed, bounded current sidecar reads; never return partial assets.
+                if first_missing is None:
+                    first_missing = (item, rows)
+                missing.append(item)
+                continue
             try:
                 assets.append(_asset_from_record(item, row))
             except Unavailable:
                 _read_failure("sidecar-mismatch")
+    if missing:
+        first, first_rows = first_missing
+        _log_missing_scope(approved_scope, observed, first, first_rows)
+        outside = sum(item.source_id not in approved_scope for item in missing)
+        # Bounded numeric counts only; no selectors, tokens, paths, bytes or digests.
+        logging.getLogger("gunicorn.error").warning(
+            "regular-legacy-sidecar-classification witnessed=%d missing=%d outside-approved=%d",
+            len(observed), len(missing), outside,
+        )
+        _read_failure("sidecar-missing")
     return tuple(assets)
 
 

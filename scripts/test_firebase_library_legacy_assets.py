@@ -177,11 +177,38 @@ class LegacyMigrationTest(unittest.TestCase):
                         with self.assertRaises(Unavailable):
                             db.transact(read, read_only=True)
                     reads.assert_called_once()
-                self.assertEqual([
-                    "WARNING:gunicorn.error:regular-legacy-migration-scope phase=" + phase,
-                    "WARNING:gunicorn.error:regular-legacy-sidecar-proof phase=sidecar-missing",
-                ], output.output)
+                expected = ["WARNING:gunicorn.error:regular-legacy-migration-scope phase=" + phase]
+                if approved is not None:
+                    missing = 1 if phase == "approved-mixed-current" else len(identifiers)
+                    outside = 1 if phase == "outside-approved-batch" else 0
+                    expected.append("WARNING:gunicorn.error:regular-legacy-sidecar-classification "
+                                    f"witnessed={len(identifiers)} missing={missing} outside-approved={outside}")
+                expected.append("WARNING:gunicorn.error:regular-legacy-sidecar-proof phase=sidecar-missing")
+                self.assertEqual(expected, output.output)
                 self.assertEqual(prior, len(db.commits))
+
+    def test_classification_covers_both_bounded_batches_without_returning_or_writing(self):
+        db = FakeDB()
+        migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
+        identifiers = ("fake_owner_4", IDS[0], IDS[1], "fake_owner_5", IDS[2], "fake_owner_6")
+        original = db.read
+        prior = len(db.commits)
+
+        def read(tx):
+            values = tuple(witness(db, tx, key) for key in identifiers)
+            return migration.read_legacy_asset_batch(db, tx, values, approved_scope=IDS), []
+
+        with patch.object(db, "read", wraps=original) as reads:
+            with self.assertLogs("gunicorn.error", level="WARNING") as output:
+                with self.assertRaises(Unavailable):
+                    db.transact(read, read_only=True)
+            self.assertEqual([3, 3], [len(call.args) - 1 for call in reads.call_args_list])
+        self.assertEqual([
+            "WARNING:gunicorn.error:regular-legacy-migration-scope phase=outside-approved-batch",
+            "WARNING:gunicorn.error:regular-legacy-sidecar-classification witnessed=6 missing=3 outside-approved=3",
+            "WARNING:gunicorn.error:regular-legacy-sidecar-proof phase=sidecar-missing",
+        ], output.output)
+        self.assertEqual(prior, len(db.commits))
 
     def test_complete_sidecars_share_one_batch_and_fall_back_to_singles_only_on_explicit_size_cap(self):
         db = FakeDB()

@@ -1,12 +1,19 @@
 """In-memory versioned Firestore contract fixture, never a live service."""
 from copy import deepcopy
+from hashlib import sha256
+import os
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
 from expert_update_transaction import (
     ADMISSION, PREFIX, RECEIPT, STAGE, commit_staged_update, read_update_receipt,
 )
+from expert_update_render import admit_update, render_admitted_update, read_update_review
 from firestore_server import Document, native_erasure_operation_path
+from pointify_sprite_renderer import PointifySpriteRenderer
+from render_recipe import render_recipe_v2
+from publication_limits import utc_day
 from publication_gateway import Conflict, Denied, Unavailable
 from test_expert_same_record_update import GENERATION, JOB, NOW, OWNER, PUBLICATION, UID, fixture
 
@@ -37,9 +44,9 @@ class VersionedStore:
             result.append(deepcopy(row))
         return result
 
-    def write(self, path, values, *, version, exists=None):
-        assert exists is None
-        return {"path": path, "values": deepcopy(values), "version": version}
+    def write(self, path, values, *, version=None, exists=None):
+        assert exists in (None, False)
+        return {"path": path, "values": deepcopy(values), "version": version, "exists": exists}
 
     def transact(self, fn, *, read_only=False):
         self.active = "tx-" + str(len(self.transactions))
@@ -49,6 +56,10 @@ class VersionedStore:
             changed = dict(self.rows)
             for write in writes:
                 path = write["path"]
+                if write["exists"] is False:
+                    assert path not in changed and write["version"] is None
+                    changed[path] = Document("v1", write["values"])
+                    continue
                 row = changed[path]
                 assert row.version == write["version"]
                 if "updateMask" in write:
@@ -162,6 +173,40 @@ class ExpertTransactionTest(unittest.TestCase):
                 commit_staged_update(SimpleNamespace(client=db), UID, binding, reviewed, lambda: NOW,
                                      projection_plan=lambda *a, **kw: [], dispatch=lambda _: True)
             self.assertEqual(db.batches, [])
+
+    def test_actual_canonical_worker_admission_render_and_review_do_not_publish(self):
+        binding, _, db = store_fixture()
+        recipe = deepcopy(db.rows[REVIEW].fields[STAGE]["recipe"])
+        del db.rows[TRUSTED].fields[ADMISSION]
+        db.rows[REVIEW].fields[STAGE] = None
+        before = deepcopy(db.rows[PUBLIC])
+        access = SimpleNamespace(client=db)
+        quota_day = utc_day(NOW)
+        account = ("expertV2QuotaAccount", quota_day + "-" + OWNER)
+        shared = ("expertV2QuotaCommunity", quota_day)
+        lease = admit_update(access, UID, binding, recipe, lambda: NOW)
+        self.assertEqual(len(lease), 64)
+        self.assertEqual(db.rows[account].fields, {"requests": 1})
+        self.assertEqual(db.rows[shared].fields, {"renders": 1, "primary": 0})
+        self.assertEqual(admit_update(access, UID, binding, recipe, lambda: NOW), "claimed")
+        self.assertEqual(len(db.batches), 1)
+        # Reuse the exact verified renderer assets built by the existing CI rehearsal.
+        engine = PointifySpriteRenderer(Path(os.environ["POINTIFY_SPRITE_ASSETS"]),
+                                        Path(os.environ["POINTIFY_SPRITE_NATIVE"]))
+        with self.assertRaises(Conflict):
+            render_admitted_update(access, UID, binding, "d" * 64, engine, lambda: NOW)
+        self.assertEqual(len(db.batches), 1)
+        canonical = render_recipe_v2(engine, recipe)
+        result = render_admitted_update(access, UID, binding, lease, engine, lambda: NOW)
+        self.assertEqual(result["sha256"], sha256(canonical.payload).hexdigest())
+        self.assertEqual(result["status"], "ready_for_review")
+        self.assertEqual(db.rows[REVIEW].fields[STAGE]["review"]["payload"], canonical.payload)
+        self.assertEqual(admit_update(access, UID, binding, recipe, lambda: NOW), "ready")
+        review = read_update_review(access, UID, binding, lambda: NOW)
+        self.assertEqual(review["sha256"], result["sha256"])
+        self.assertEqual(db.rows[PUBLIC], before)
+        self.assertEqual(len(db.batches), 2)
+        self.assertEqual({write["path"] for write in db.batches[1]}, {TRUSTED, REVIEW})
 
     def test_unknown_receipt_is_read_only_failure(self):
         binding, reviewed, db = store_fixture()

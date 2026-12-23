@@ -37,7 +37,9 @@ class CommunityDetailPageTest {
         var backLabel = ""
         compose.setContent {
             MaterialTheme {
-                backLabel = stringResource(com.alroy.pointify.community.R.string.community_back)
+                backLabel = stringResource(
+                    com.alroy.pointify.community.R.string.community_back
+                )
                 CommunityDetailPage(
                     title = "Fixture design",
                     onBack = { backs++ },
@@ -49,12 +51,12 @@ class CommunityDetailPageTest {
                     creator = {
                         CommunityDetailCreatorLine(
                             name = "Fixture creator",
-                            onOpen = if (canOpenCreator.value) { { creatorOpens++ } } else null,
+                            onOpen = if (canOpenCreator.value) { { creatorOpens++ } } else null
                         )
                     },
                     actions = {
                         TextButton(onClick = { saves++ }) { Text("Fixture save") }
-                    },
+                    }
                 )
             }
         }

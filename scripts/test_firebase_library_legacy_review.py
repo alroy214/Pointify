@@ -356,3 +356,74 @@ class PinnedGithubCommitmentTest(unittest.TestCase):
             with self.assertRaises(Unavailable):
                 self.lane.prepare(retried, self.keys, self.reader, IDS)
             current.assert_not_called()
+
+class ManualOwnerDispatchTest(unittest.TestCase):
+    setUpClass = classmethod(PinnedGithubCommitmentTest.setUpClass.__func__)
+    bearer = PinnedGithubCommitmentTest.bearer
+    env = PinnedGithubCommitmentTest.env
+
+    def setUp(self):
+        PinnedGithubCommitmentTest.setUp(self)
+        self.lane = review.ManualOwnerLegacyRepair(self.sha, enabled=True)
+
+    def apply_bearer(self, audience, run="12346", **overrides):
+        return self.bearer(audience, apply=True, change=review.MANUAL_APPLY_CLAIMS | {"run_id": run} | overrides)
+
+    def apply(self, commitment, run="12346", token_run=None):
+        auth = self.apply_bearer(review.MANUAL_APPLY_AUDIENCE, run)
+        approval = self.apply_bearer(review.MANUAL_APPLY_AUDIENCE + ":commitment:" + commitment, token_run or run)
+        env = {"HTTP_AUTHORIZATION": auth, "HTTP_X_POINTIFY_RUN_ID": run, "HTTP_X_POINTIFY_RUN_ATTEMPT": "1"}
+        return self.lane.apply(env, self.keys, self.reader, IDS, self.writer, None, authorization=approval,
+                               read_witness=witness, render_png=png)
+
+    def test_distinct_owner_dispatch_binds_exact_prior_receipt(self):
+        with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+            receipt = self.lane.prepare(self.env(), self.keys, self.reader, IDS)
+            with self.assertRaises(Unavailable):
+                self.apply(receipt["commitment"], run="12345")
+            self.writer.assert_not_called()
+            self.assertEqual(1, self.apply(receipt["commitment"]))
+            self.assertEqual(1, len(self.db.commits))
+            with self.assertRaises(Unavailable):
+                self.apply(receipt["commitment"])
+
+    def test_wrong_commitment_or_second_run_signed_claim_aborts(self):
+        for wrong in ("commitment", "run"):
+            self.lane = review.ManualOwnerLegacyRepair(self.sha, enabled=True)
+            with patch.object(self.lane, "_current_review", return_value=(self.counts, (self.candidate,))):
+                receipt = self.lane.prepare(self.env(), self.keys, self.reader, IDS)
+                with self.assertRaises(Unavailable):
+                    self.apply("0" * 64 if wrong == "commitment" else receipt["commitment"], token_run="12347" if wrong == "run" else None)
+            self.writer.assert_not_called()
+            self.assertEqual([], self.db.commits)
+
+    def test_wsgi_pair_default_off_and_exact_envelopes(self):
+        from io import BytesIO
+        from render_wsgi import create_render_wsgi
+        lane = Mock()
+        lane.prepare.return_value = self.counts | {"commitment": "a" * 64, "purpose": review._REPAIR_PURPOSE, "expiresInSeconds": 300}
+        lane.apply.return_value = 1
+        worker = Mock()
+        fallback = Mock()
+        def request(app, path, **updates):
+            env = {"PATH_INFO": path, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": "2",
+                   "wsgi.input": BytesIO(b"{}"), "HTTP_AUTHORIZATION": "test"} | updates
+            statuses = []
+            data = b"".join(app(env, lambda status, headers: statuses.append(status)))
+            return statuses[0], json.loads(data)
+        off = create_render_wsgi(worker, gallery=fallback)
+        for path in (review.ROUTE, review.MANUAL_APPLY_ROUTE):
+            self.assertEqual("404 Not Found", request(off, path)[0])
+        fallback.assert_not_called()
+        factory = review.make_manual_owner_repair(self.reader, self.writer, json.dumps(IDS), "b" * 64, self.sha,
+                                                  enabled=True, jwks=self.keys, lane=lane)
+        app = create_render_wsgi(worker, gallery=fallback, legacy_owner_repair=factory)
+        self.assertEqual("400 Bad Request", request(app, review.ROUTE, QUERY_STRING="selector=bad")[0])
+        self.assertEqual("400 Bad Request", request(app, review.MANUAL_APPLY_ROUTE)[0])
+        lane.prepare.assert_not_called()
+        lane.apply.assert_not_called()
+        self.assertEqual("200 OK", request(app, review.ROUTE)[0])
+        self.assertEqual(("200 OK", {"schema": 1, "created": 1}), request(app, review.MANUAL_APPLY_ROUTE,
+                         HTTP_X_POINTIFY_REPAIR_AUTHORIZATION="test")[0:2])
+        lane.prepare.assert_called_once()
+        lane.apply.assert_called_once()

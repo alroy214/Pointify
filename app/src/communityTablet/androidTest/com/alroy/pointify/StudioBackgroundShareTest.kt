@@ -50,10 +50,19 @@ class StudioBackgroundShareTest {
             MaterialTheme {
                 Column {
                     EditorCommunityShareMenu(
-                        profile, actions, {}, profile.design, null, null, shared.label, shared
+                        profile,
+                        actions,
+                        {},
+                        profile.design,
+                        null,
+                        null,
+                        shared.label,
+                        shared
                     )
                     ConfirmedCommunityActionIcon(
-                        shared.label, requireNotNull(shared.actionLabel), shared.action
+                        shared.label,
+                        requireNotNull(shared.actionLabel),
+                        shared.action
                     )
                 }
             }

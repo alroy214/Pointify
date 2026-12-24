@@ -3,6 +3,8 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import stage_event_cursor_library_workflow as event
+import stage_cursor_library_publication_workflow as writer
+from verify_public_cursor_library_workflow import BUNDLE_DIAGNOSTICS
 
 
 class EventStageTests(TestCase):
@@ -50,3 +52,27 @@ class EventStageTests(TestCase):
             with self.assertRaises(event.WriterUnavailable):
                 event.stage_event(self.env)
             client.assert_not_called()
+
+    def test_bounded_bundle_failure_survives_both_writers_without_publishing(self):
+        for label in sorted(BUNDLE_DIAGNOSTICS):
+            def unavailable(*args, reason=label, **kwargs):
+                kwargs["note"](reason)
+                raise ValueError("sensitive transport detail must not escape")
+
+            for module, invoke, env in (
+                    (event, event.stage_event, self.env),
+                    (writer, writer.stage_from_workflow, writer.WRITER_ID | {
+                        "GITHUB_SHA": "a" * 40, "GH_TOKEN": "syntheticFixtureToken",
+                        "POINTIFY_LIBRARY_OPERATION": "refresh-public",
+                    })):
+                with self.subTest(label=label, writer=module.__name__), \
+                        patch.object(module, "_open_verified_session", side_effect=unavailable), \
+                        patch.object(module, "GitHub") as client:
+                    with self.assertRaises(writer.WriterUnavailable) as failure:
+                        invoke(env)
+                    self.assertEqual(label, failure.exception.phase)
+                    self.assertNotIn("sensitive transport", str(failure.exception))
+                    client.assert_not_called()
+
+    def test_unrecognized_reason_remains_redacted(self):
+        self.assertEqual("unexpected", writer.WriterUnavailable("not-a-fixed-label").phase)

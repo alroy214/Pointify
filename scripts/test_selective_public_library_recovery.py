@@ -93,17 +93,23 @@ class SelectiveRecoveryTest(TestCase):
             self.run_recovery(approval)
         self.assertEqual([], self.trace)
 
-    def test_exact_partial_resumes_without_replacing_any_identity(self):
+    def test_partial_and_complete_preexisting_selected_pairs_are_rejected_before_upload(self):
         name = self.selected + ".png"
         existing = row(89, name, self.assets[name])
-        original = self.initial | {name: existing}
-        self.assertEqual(("b" * 40, 1), self.run_recovery(initial=original))
-        self.assertEqual(existing, self.release.assets[name])
-        self.assertEqual([("upload", self.selected + ".pointify")],
-                         [step for step in self.trace if step[0] == "upload"])
-        self.trace.clear()
-        self.assertEqual(("b" * 40, 0), self.run_recovery(initial=self.release.assets))
-        self.assertFalse(any(action == "upload" or action == "retire" for action, _ in self.trace))
+        other = self.selected + ".pointify"
+        for initial in (self.initial | {name: existing},
+                        self.initial | {name: existing, other: row(90, other, self.assets[other])}):
+            with self.subTest(assets=len(initial)):
+                with self.assertRaises(Unavailable):
+                    self.run_recovery(initial=initial)
+                self.assertEqual(initial, self.release.assets)
+                self.assertEqual([], self.trace)
+                self.assertIsNone(self.candidate.staged)
+        # A selected page, even one already linked to exact bytes, is not initial recovery.
+        self.pages[self.selected] = "# Previous page\n"
+        with self.assertRaises(Unavailable):
+            self.run_recovery()
+        self.assertEqual([], self.trace)
 
     def test_conflicting_existing_pair_or_source_drift_never_stages(self):
         name = self.selected + ".png"
@@ -128,7 +134,7 @@ class SelectiveRecoveryTest(TestCase):
         self.pages = {path.rsplit("/", 1)[1][:-3]: content for path, content in first_files.items()
                       if "/cursors/" in path}
         self.trace.clear()
-        # A later separately reviewed mapping cannot overwrite earlier exact uploads.
+        # A later disjoint reviewed mapping cannot overwrite earlier exact uploads.
         self.assertEqual(("b" * 40, 6), self.run_recovery(self.approval(*selected[3:]), initial=first))
         self.assertTrue(all(self.release.assets[name] == identity for name, identity in first.items()))
         second_files, _, _ = self.candidate.staged

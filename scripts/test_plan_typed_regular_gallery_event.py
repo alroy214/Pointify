@@ -16,7 +16,7 @@ class TypedEventPlanTest(TestCase):
         png_digest, profile_digest = sha256(self.png).hexdigest(), sha256(self.profile).hexdigest()
         self.meta = {"kind": "vector", "stem": "cursor-" + "c" * 64, "title": "Mint Arrow",
                      "namePolicy": "regular-color-shape-v1", "creatorAlias": alias,
-                     "creatorName": "fixture_creator", "publicationId": public,
+                     "creatorName": "@lunar_otter_1234", "publicationId": public,
                      "publishedAt": "2026-12-01T00:00:00.000000000Z"}
         event = {"schema": 2, "kind": "regular", "revision": 1, "visibility": "current", "fence": "d" * 64,
                  "wake": plan._hash({"domain": "pointify-public-regular-event-v2", "creatorAlias": alias,
@@ -88,6 +88,44 @@ class TypedEventPlanTest(TestCase):
                 with self.subTest(changes=changes), self.assertRaises(plan.Unavailable):
                     plan.plan_from_workflow(valid | changes)
             mint.assert_not_called()
+
+    def test_mounted_readonly_plan_uses_exact_typed_ledger_and_current_main(self):
+        from stage_typed_regular_candidate import TypedEventCandidate
+        from refresh_managed_public_cursor_library import ManagedPublicRelease, _ledger_text
+        index = "# Library\n\n## Regular\n\nNo cursors listed in this category yet.\n\n## Expert\n\nKeep.\n"
+        context = (index, {}, {}, _ledger_text(17, {}), None)
+        commit = "a" * 40
+        env = plan.EVENT_IDENTITY | {plan.FLAG: "1", "POINTIFY_LIBRARY_EVENT": self.raw,
+                                     "GITHUB_SHA": commit, "GITHUB_WORKFLOW_SHA": commit,
+                                     "GH_TOKEN": "syntheticFixtureToken"}
+        with patch.object(plan, "_mint_job_token", return_value="fixture") as mint, \
+             patch.object(plan, "_read_receipt", return_value=self.receipt) as source, \
+             patch.object(TypedEventCandidate, "read_event_context", return_value=context) as baseline, \
+             patch.object(TypedEventCandidate, "assert_current_main") as exact, \
+             patch.object(ManagedPublicRelease, "release_id", return_value=17), \
+             patch.object(ManagedPublicRelease, "list_assets", return_value={}), \
+             patch.object(ManagedPublicRelease, "upload_asset") as upload, \
+             patch.object(TypedEventCandidate, "stage") as stage:
+            result = plan.plan_from_workflow(env)
+            self.assertEqual(result.record["stem"], self.meta["stem"])
+            self.assertEqual(result.record["wire"], self.wire)
+            self.assertFalse(result.duplicate)
+            self.assertEqual(source.call_count, 3)
+            self.assertEqual(baseline.call_count, 2)
+            self.assertEqual(exact.call_count, 4)
+            mint.assert_called_once()
+            upload.assert_not_called(); stage.assert_not_called()
+            # An identical receipt but changed exact main must fail before any writer action.
+            exact.side_effect = plan.Unavailable()
+            with self.assertRaises(plan.Unavailable):
+                plan.plan_from_workflow(env)
+            upload.assert_not_called(); stage.assert_not_called()
+
+    def test_actual_public_at_name_is_commitment_bound_and_finite(self):
+        self.assertEqual(self.receipt[0], plan._json(self.meta))
+        for name in ("lunar_otter_1234", "@any_user_words", "@@lunar_otter_1234", "@lunar_otter_123", "@swift_fox_0001"):
+            with self.subTest(name=name), self.assertRaises(plan.Unavailable):
+                plan.validate_receipt(self.raw, self.response | {"metadata":self.meta | {"creatorName":name}})
 
     def test_workflow_legacy_and_typed_are_mutually_exclusive(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/community-cursor-library-event.yml").read_text()

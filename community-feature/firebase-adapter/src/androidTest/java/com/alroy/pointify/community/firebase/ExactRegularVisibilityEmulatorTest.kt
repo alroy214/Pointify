@@ -10,6 +10,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -66,20 +68,64 @@ class ExactRegularVisibilityEmulatorTest {
         assertEquals(observed, read(repository, observed.id))
     }
 
-    private suspend fun assertServerRevision(source: DocumentReference, revision: String, stage: String) {
+    private suspend fun assertServerRevision(
+        source: DocumentReference, revision: String, stage: String,
+    ): DocumentSnapshot {
         val current = source.get(Source.SERVER).await()
         val stamp = requireNotNull(current.getTimestamp("updatedAt")) { "$stage: missing timestamp" }
         val actual = java.time.Instant.ofEpochSecond(stamp.seconds, stamp.nanoseconds.toLong()).toString()
         check(actual == revision) { "$stage: direct server revision differs from owner list" }
+        return current
     }
 
-    private suspend fun positiveTransition(stage: String, action: suspend () -> Unit) {
+    // Failure-only readonly diagnostics: no mutation retry or sensitive values.
+    private suspend fun observeAfterRejection(
+        before: DocumentSnapshot, read: suspend () -> DocumentSnapshot,
+    ): String = try {
+        withTimeoutOrNull(5_000) {
+            val current = read()
+            val revision = current.getTimestamp("updatedAt")
+            val revisionState = when {
+                revision == null -> "missing"
+                revision == before.getTimestamp("updatedAt") -> "same"
+                else -> "different"
+            }
+            val sameIncarnation =
+                current.getTimestamp("createdAt") == before.getTimestamp("createdAt")
+            "revision=$revisionState," +
+                "statusSame=${current.getString("status") == before.getString("status")}," +
+                "ownerSame=${current.getString("ownerUid") == before.getString("ownerUid")}," +
+                "incarnationSame=$sameIncarnation,cache=${current.metadata.isFromCache}," +
+                "pending=${current.metadata.hasPendingWrites()}"
+        } ?: "timeout"
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        "unavailable"
+    }
+
+    private suspend fun positiveTransition(
+        stage: String,
+        source: DocumentReference,
+        before: DocumentSnapshot,
+        action: suspend () -> Unit,
+    ) {
         try {
             action()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            throw AssertionError("$stage: exact transaction rejected", failure)
+            val direct = observeAfterRejection(before) { source.get(Source.SERVER).await() }
+            val transaction = observeAfterRejection(before) {
+                source.firestore.runTransaction { it.get(source) }.await()
+            }
+            val beforeState = "cache=${before.metadata.isFromCache}," +
+                "pending=${before.metadata.hasPendingWrites()}"
+            throw AssertionError(
+                "$stage: exact transaction rejected; before=[$beforeState]; " +
+                    "direct=[$direct]; readOnlyTransaction=[$transaction]",
+                failure,
+            )
         }
     }
 
@@ -126,8 +172,8 @@ class ExactRegularVisibilityEmulatorTest {
                 rejectUnchanged(repository, initial, incarnation, generation, revision, true)
                 assertTrue(guest.collection("designs").document(id).get(Source.SERVER).await().exists())
 
-                assertServerRevision(source, revision, "hide-before")
-                positiveTransition("hide-positive") {
+                val beforeHide = assertServerRevision(source, revision, "hide-before")
+                positiveTransition("hide-positive", source, beforeHide) {
                     repository.changeExactLocalVisibility(id, incarnation, generation, revision, restore = false)
                 }
                 val hidden = read(repository, id)
@@ -142,8 +188,8 @@ class ExactRegularVisibilityEmulatorTest {
                 assertTrue(repository.hideNewPublication(id, incarnation, generation))
                 assertEquals(hidden, read(repository, id))
 
-                assertServerRevision(source, hiddenRevision, "restore-before")
-                positiveTransition("restore-positive") {
+                val beforeRestore = assertServerRevision(source, hiddenRevision, "restore-before")
+                positiveTransition("restore-positive", source, beforeRestore) {
                     repository.changeExactLocalVisibility(id, incarnation, generation, hiddenRevision, restore = true)
                 }
                 val restored = read(repository, id)

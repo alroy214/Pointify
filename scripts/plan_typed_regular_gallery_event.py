@@ -13,11 +13,11 @@ from time import monotonic
 from urllib.request import ProxyHandler, Request, build_opener
 
 from firebase_gallery_catalog import Unavailable
-from library_release_assets import valid_github_job_bearer, NoRedirect
+from library_release_assets import valid_github_job_bearer, NoRedirect, LibraryRelease
 from prepare_regular_gallery_workflow import _mint_job_token
 from publish_github_gallery import GitHub
 from refresh_managed_public_cursor_library import (
-    ManagedPublicCandidate, ManagedPublicRelease, _ledger_ids, _row_identity,
+    _ledger_ids, _row_identity,
 )
 from regular_render_gallery_preflight import _NoRedirect, _TOKEN, _pairs
 from stage_event_cursor_library_workflow import AUDIENCE, EVENT_IDENTITY
@@ -158,6 +158,16 @@ def plan_current_create(raw, read_receipt, read_baseline):
     return CreatePlan(stem, first, initial)
 
 
+class ReadOnlyRelease(LibraryRelease):
+    """Only fixed library release reads. No managed retirement method exists here."""
+    def _call(self, method, url, data=None, content_type="application/json"):
+        _require(method == "GET" and data is None)
+        return super()._call(method, url, data, content_type)
+
+    def upload_asset(self, *args, **kwargs):
+        raise Unavailable()
+
+
 def plan_from_workflow(env):
     _require(env.get(FLAG) == "1" and not env.get("POINTIFY_LIBRARY_WAKE")
              and all(env.get(k) == v for k, v in EVENT_IDENTITY.items()))
@@ -177,11 +187,6 @@ def plan_from_workflow(env):
         def call(self, method, path, **kwargs):
             _require(method == "GET" and kwargs.get("data") is None and not kwargs.get("upload"))
             return super().call(method, path, **kwargs)
-
-    class ReadOnlyRelease(ManagedPublicRelease):
-        def _call(self, method, url, data=None, content_type="application/json"):
-            _require(method == "GET" and data is None)
-            return super()._call(method, url, data, content_type)
 
     wake = decode_typed_event(raw)["event"]["wake"]
     candidate = TypedEventCandidate(ReadOnlyGitHub(github_token, commit), commit, wake)

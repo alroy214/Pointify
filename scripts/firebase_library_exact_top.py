@@ -1,7 +1,9 @@
 """Bounded internal gallery snapshots. No route, authorization, network publication or fallback."""
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, wait
 from threading import BoundedSemaphore
@@ -140,20 +142,82 @@ def check_gallery_candidate(staged, read_fresh, *, applied_proof=None):
     return "match_for_review", now
 
 
-def _expert_rows(db, tx, ids, check):
+class _LibraryReadTiming:
+    """Aggregate fixed-label timing, never row identities, payloads or exception strings."""
+
+    _PHASES = ("guest-discovery", "guest-before", "source-review", "regular-legacy-sidecars",
+               "regular-exact-asset", "expert-exact-asset", "expert-batch", "expert-singleton", "guest-after")
+
+    def __init__(self, clock, deadline):
+        self.clock, self.deadline = clock, deadline
+        self.elapsed = dict.fromkeys(self._PHASES, 0.0)
+        self.counts = dict.fromkeys(self._PHASES, 0)
+        self.last = "not-started"
+        self.remaining_at_start = max(0, deadline - clock())
+
+    @staticmethod
+    def _time_bucket(seconds):
+        if seconds <= 0:
+            return "zero"
+        if seconds < 1:
+            return "lt1s"
+        if seconds < 4:
+            return "1to4s"
+        if seconds < 10:
+            return "4to10s"
+        if seconds < 20:
+            return "10to20s"
+        return "ge20s"
+
+    @staticmethod
+    def _count_bucket(count):
+        return "0" if count == 0 else "1" if count == 1 else "2to4" if count < 5 else "ge5"
+
+    @contextmanager
+    def measure(self, phase):
+        start = self.clock()
+        self.last = phase
+        self.remaining_at_start = max(0, self.deadline - start)
+        self.counts[phase] += 1
+        try:
+            yield
+        finally:
+            self.elapsed[phase] += max(0, self.clock() - start)
+
+    def report(self):
+        # One line per failed whole-library attempt, emitted internally only.
+        # Only fixed phase keys, coarse timing/count buckets, no source identifiers.
+        phases = " ".join(
+            f"{phase}={self._time_bucket(self.elapsed[phase])}/{self._count_bucket(self.counts[phase])}"
+            for phase in self._PHASES
+        )
+        logging.getLogger(__name__).warning(
+            "library-read-timing last=%s remaining-at-start=%s remaining-now=%s %s",
+            self.last, self._time_bucket(self.remaining_at_start),
+            self._time_bucket(max(0, self.deadline - self.clock())), phases,
+        )
+
+
+def _measure(timing, phase):
+    return timing.measure(phase) if timing is not None else nullcontext()
+
+
+def _expert_rows(db, tx, ids, check, *, timing=None):
     """Read homogeneous, exact, complete groups within the original snapshot."""
     for offset in range(0, len(ids), EXPERT_ASSET_BATCH):
         paths = tuple((EXPERT_MEDIA_COLLECTION, ident) for ident in ids[offset:offset + EXPERT_ASSET_BATCH])
         check()
         try:
-            rows = db.read(tx, *paths, mask=list(EXPERT_MEDIA_MASK), require_complete=True)
+            with _measure(timing, "expert-batch"):
+                rows = db.read(tx, *paths, mask=list(EXPERT_MEDIA_MASK), require_complete=True)
         except FirestoreError as error:
             if error.code != "READ_CAP" or len(paths) == 1:
                 raise
             rows = []
             for path in paths:
                 check()
-                single = db.read(tx, path, mask=list(EXPERT_MEDIA_MASK), require_complete=True)
+                with _measure(timing, "expert-singleton"):
+                    single = db.read(tx, path, mask=list(EXPERT_MEDIA_MASK), require_complete=True)
                 if len(single) != 1:
                     raise Unavailable()
                 rows.extend(single)
@@ -328,6 +392,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
     shared = gallery_read_deadline()
     if shared is not None:
         deadline = min(deadline, shared)
+    timing = _LibraryReadTiming(clock, deadline) if whole else None
+    completed = False
     bracketed = discovery_factory is not None
     pre_regular, pre_expert, discovered_experts = {}, {}, {}
 
@@ -339,10 +405,11 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
 
     def read(tx):
         legacy = None if read_legacy_assets is None and read_legacy_asset_batch is None else {}
-        sources = _review_visible_sources(
-            db, tx, check, note=note, legacy_witnesses=legacy, guest_read=pre_regular.get if bracketed else guest_read,
-            legacy_expert_full=whole, bracketed=bracketed,
-        )
+        with _measure(timing, "source-review"):
+            sources = _review_visible_sources(
+                db, tx, check, note=note, legacy_witnesses=legacy, guest_read=pre_regular.get if bracketed else guest_read,
+                legacy_expert_full=whole, bracketed=bracketed,
+            )
         legacy = legacy or {}
         note("publication-date")
         eligible = []
@@ -380,7 +447,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             check()
             note("regular-legacy-sidecars")
             try:
-                rows = read_legacy_asset_batch(db, tx, tuple(witness for _, witness in legacy.values()))
+                with _measure(timing, "regular-legacy-sidecars"):
+                    rows = read_legacy_asset_batch(db, tx, tuple(witness for _, witness in legacy.values()))
             except InvalidAsset:
                 raise LibraryCoverageUnavailable("regular-canonical-proof-unavailable") from None
             if type(rows) is not tuple or len(rows) != len(legacy):
@@ -388,43 +456,44 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             batched_regular = dict(zip(legacy, rows))
             check()
         expert_ids = tuple(ident for _, kind, _, ident, _ in eligible if kind == "expert") if whole else ()
-        expert_rows = _expert_rows(db, tx, expert_ids, check) if whole else None
+        expert_rows = _expert_rows(db, tx, expert_ids, check, timing=timing) if whole else None
         result, revisions = [], []
         total_bytes = 0
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
             check()
             published = f"{moment[0]}.{moment[1]}Z" if moment is not None else None
             note("expert-exact-asset" if kind == "expert" else "regular-exact-asset")
-            if kind == "expert":
-                item = _exact_expert(db, tx, source, ident, opaque, published,
-                                     found=next(expert_rows) if whole else None)
-                if ident in legacy_expert:
-                    if bracketed and discovered_experts.get(ident) != source:
-                        raise Unavailable()
-                    _verify_public_expert(pre_expert.get if bracketed else expert_guest_read, ident, item.png)
-                    legacy_expert[ident] = item.png
-            else:
-                try:
-                    if ident in legacy:
-                        witness = legacy[ident][1]
-                        saved = (batched_regular[ident] if read_legacy_asset_batch is not None
-                                 else read_legacy_assets(db, tx, witness))
-                        if saved["profile"] != witness.profile or saved["profileSha256"] != witness.profile_sha256:
+            with _measure(timing, "expert-exact-asset" if kind == "expert" else "regular-exact-asset"):
+                if kind == "expert":
+                    item = _exact_expert(db, tx, source, ident, opaque, published,
+                                         found=next(expert_rows) if whole else None)
+                    if ident in legacy_expert:
+                        if bracketed and discovered_experts.get(ident) != source:
                             raise Unavailable()
-                    else:
-                        saved = read_current_regular_catalog_assets(
-                            db, tx, ident, source_version=source.version, published_at=source.published_at,
-                        )
-                except InvalidAsset:
-                    if whole:
-                        raise LibraryCoverageUnavailable("regular-canonical-proof-unavailable") from None
-                    raise
-                descriptor = saved["descriptor"]
-                if (saved["visibility"] != "current" or descriptor["kind"] != "vector"
-                        or descriptor["caption"] != "Vector" or descriptor["publishedAt"] != published):
-                    raise Unavailable()
-                item = _item("vector", descriptor["stem"], _regular_public_caption(ident, source), published,
-                             saved["png"], saved["profile"], saved["pngSha256"], saved["profileSha256"])
+                        _verify_public_expert(pre_expert.get if bracketed else expert_guest_read, ident, item.png)
+                        legacy_expert[ident] = item.png
+                else:
+                    try:
+                        if ident in legacy:
+                            witness = legacy[ident][1]
+                            saved = (batched_regular[ident] if read_legacy_asset_batch is not None
+                                     else read_legacy_assets(db, tx, witness))
+                            if saved["profile"] != witness.profile or saved["profileSha256"] != witness.profile_sha256:
+                                raise Unavailable()
+                        else:
+                            saved = read_current_regular_catalog_assets(
+                                db, tx, ident, source_version=source.version, published_at=source.published_at,
+                            )
+                    except InvalidAsset:
+                        if whole:
+                            raise LibraryCoverageUnavailable("regular-canonical-proof-unavailable") from None
+                        raise
+                    descriptor = saved["descriptor"]
+                    if (saved["visibility"] != "current" or descriptor["kind"] != "vector"
+                            or descriptor["caption"] != "Vector" or descriptor["publishedAt"] != published):
+                        raise Unavailable()
+                    item = _item("vector", descriptor["stem"], _regular_public_caption(ident, source), published,
+                                 saved["png"], saved["profile"], saved["pngSha256"], saved["profileSha256"])
             if whole:
                 total_bytes += len(item.png) + len(item.profile)
                 if total_bytes > MAX_LIBRARY_BYTES:
@@ -442,14 +511,16 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
     try:
         if bracketed:
             note("guest-discovery")
-            regular_scope, discovered_experts = _discover_guest_scope(
-                db, check, include_regular=bool(read_legacy_assets or read_legacy_asset_batch),
-            )
+            with _measure(timing, "guest-discovery"):
+                regular_scope, discovered_experts = _discover_guest_scope(
+                    db, check, include_regular=bool(read_legacy_assets or read_legacy_asset_batch),
+                )
             note("guest-before")
-            pre_regular, pre_expert = _guest_barrier(
-                regular_scope, discovered_experts, guest_read, expert_guest_read, check,
-                deadline=deadline, clock=clock,
-            )
+            with _measure(timing, "guest-before"):
+                pre_regular, pre_expert = _guest_barrier(
+                    regular_scope, discovered_experts, guest_read, expert_guest_read, check,
+                    deadline=deadline, clock=clock,
+                )
             # Only the authoritative transaction gets this fresh transport.
             db = discovery_factory()
             if getattr(db, "prefix", None) != PREFIX:
@@ -459,10 +530,11 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         post_regular, post_expert = {}, {}
         if bracketed:
             note("guest-after")
-            post_regular, post_expert = _guest_barrier(
-                (witness.source_id for _, witness in legacy), (ident for ident, _ in legacy_expert),
-                guest_read, expert_guest_read, check, deadline=deadline, clock=clock,
-            )
+            with _measure(timing, "guest-after"):
+                post_regular, post_expert = _guest_barrier(
+                    (witness.source_id for _, witness in legacy), (ident for ident, _ in legacy_expert),
+                    guest_read, expert_guest_read, check, deadline=deadline, clock=clock,
+                )
         # No staged bytes leave the process until guest rules still attest the
         # exact same versions after the privileged transaction is closed.
         for source, witness in legacy:
@@ -485,6 +557,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
                     raise _LibraryGuestProofMismatch() from None
                 raise
         check()
+        completed = True
         return result
     except _LibraryWallDeadline:
         note(None, "library-wall-deadline")
@@ -522,3 +595,10 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         raise Unavailable() from None
     except (InvalidAsset, AttributeError, KeyError, OverflowError, TypeError, ValueError):
         raise Unavailable() from None
+    finally:
+        if timing is not None and not completed:
+            try:
+                timing.report()
+            except Exception:
+                # Diagnostic output must not mask the original failure.
+                pass

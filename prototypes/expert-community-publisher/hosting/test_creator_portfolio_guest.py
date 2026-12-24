@@ -5,7 +5,7 @@ import os
 from unittest.mock import patch
 import unittest
 
-from creator_portfolio_guest import ROUTE_PREFIX, make_creator_guest_wsgi
+from creator_portfolio_guest import ROUTE_PREFIX, make_creator_guest_wsgi, read_creator_page
 from firestore_server import Document, Timestamp, fields, native_erasure_operation_path
 from render_wsgi import _CREATOR_GUEST_RUNTIME, _PREVIEW_RENDER, create_app, create_render_wsgi
 from test_regular_gallery_delivery import AT, CREATED, UID, SharedCreatorPublicationTest, fixture_render, invoke
@@ -86,6 +86,56 @@ class GuestCreatorReaderTest(unittest.TestCase):
             self.assertEqual(sha256(raw).hexdigest(), item["imageSha256"])
             self.assertNotIn(UID, json.dumps(data))
             self.assertNotIn("cursorKey", json.dumps(data))
+
+    def test_regular_timeout_stages_keep_identifiers_out_of_logs(self):
+        for stage in ("slot-batch", "binding-probe", "native-assets", "legacy-assets"):
+            with self.subTest(stage=stage):
+                db, alias, app = self.fixture()
+                original_read = db.read
+
+                def read(tx, *paths, **kwargs):
+                    if (stage == "slot-batch" and len(paths) == 10
+                            and all(path[0] == "designs" for path in paths)):
+                        raise TimeoutError("synthetic-private-detail")
+                    if tuple(path[0] for path in paths) == ("regularGalleryHeads", "regularGalleryStableSlots"):
+                        if stage == "binding-probe":
+                            raise TimeoutError("synthetic-private-detail")
+                        if stage == "legacy-assets":
+                            return (None, None)
+                    return original_read(tx, *paths, **kwargs)
+
+                with (
+                    patch.object(db, "read", side_effect=read),
+                    patch("creator_portfolio_guest.read_current_regular_catalog_assets",
+                          side_effect=TimeoutError("synthetic-private-detail")),
+                    patch("creator_portfolio_guest.read_legacy_public_regular_witness",
+                          side_effect=TimeoutError("synthetic-private-detail")),
+                    self.assertLogs("creator_portfolio_guest", level="WARNING") as logs,
+                ):
+                    self.assertEqual(self.json(app, alias, "regular/latest"),
+                                     ("503 Service Unavailable", {"status": "unavailable"}))
+                self.assertEqual(len(logs.output), 1)
+                self.assertRegex(logs.output[0], rf"phase=regular-{stage} cause=upstream-timeout elapsedBucketSeconds=\d+$")
+                for private in (alias, UID, "synthetic-private-detail"):
+                    self.assertNotIn(private, logs.output[0])
+
+    def test_existing_local_deadline_is_distinct_from_transport_timeout(self):
+        _, alias, app = self.fixture()
+        ticks = iter((0, 20))
+
+        def actual_reader(*args, **kwargs):
+            return read_creator_page(*args, clock=lambda: next(ticks), **kwargs)
+
+        with (
+            patch("creator_portfolio_guest.read_creator_page", side_effect=actual_reader),
+            self.assertLogs("creator_portfolio_guest", level="WARNING") as logs,
+        ):
+            self.assertEqual(self.json(app, alias, "regular/latest"),
+                             ("503 Service Unavailable", {"status": "unavailable"}))
+        self.assertEqual(len(logs.output), 1)
+        self.assertRegex(logs.output[0], r"phase=regular-slot-batch cause=local-deadline elapsedBucketSeconds=\d+$")
+        self.assertNotIn(alias, logs.output[0])
+        self.assertNotIn(UID, logs.output[0])
 
     def test_random_reincarnated_and_erasing_aliases_never_disclose_profile(self):
         db, alias, app = self.fixture()

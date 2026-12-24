@@ -2,7 +2,7 @@
 from copy import deepcopy
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import review_creator_regular_inventory as client
 from test_review_missing_public_pairs import fixture, candidate, proof
@@ -102,7 +102,8 @@ class CreatorRegularClientTest(unittest.TestCase):
     def test_fixed_preflight_phase_never_reports_underlying_data(self):
         env = {"POINTIFY_LIBRARY_REVIEW_BOOTSTRAP": "false",
                "POINTIFY_LIBRARY_PREPARE_BOOTSTRAP": "false",
-               "POINTIFY_LIBRARY_CREATOR_ALIAS": ALIAS}
+               "POINTIFY_LIBRARY_CREATOR_ALIAS": ALIAS,
+               "POINTIFY_LIBRARY_GITHUB_READ_TOKEN": "fixture_" + "a"*32}
         with (patch.object(client, "_reviewed_bootstrap_revision", return_value="a" * 40),
               patch.object(client, "_mint_job_token", side_effect=client.Unavailable("private sentinel")),
               patch.object(client, "_post") as post):
@@ -111,7 +112,7 @@ class CreatorRegularClientTest(unittest.TestCase):
             self.assertIn("oidc-request", str(error.exception))
             self.assertNotIn("private sentinel", str(error.exception))
             post.assert_not_called()
-        def github_error(expected_main, note):
+        def github_error(expected_main, note, get_json):
             note("github-context-main")
             raise client.Unavailable("private sentinel")
         with (patch.object(client, "_reviewed_bootstrap_revision", return_value="a" * 40),
@@ -126,6 +127,59 @@ class CreatorRegularClientTest(unittest.TestCase):
 
     def test_unrecognized_phase_is_not_echoed(self):
         self.assertEqual(client.ReviewPhaseUnavailable("private sentinel").phase, "review-unavailable")
+
+
+    def test_scoped_github_main_get_uses_existing_read_token_and_no_redirect(self):
+        token = "fixture_" + "a" * 32
+        sha = "b" * 40
+        path = "/git/ref/heads/main"
+        url = client.GITHUB_API + path
+        get = client._scoped_github_reader(token, sha, deadline=client.monotonic()+30)
+        reply = MagicMock()
+        reply.status = 200
+        reply.geturl.return_value = url
+        reply.headers.get_content_type.return_value = "application/json"
+        reply.headers.get_all.return_value = None
+        reply.read.return_value = encoded({"object":{"sha":sha}})
+        with patch.object(client, "build_opener") as opener:
+            opener.return_value.open.return_value.__enter__.return_value = reply
+            self.assertEqual(get(path), {"object":{"sha":sha}})
+            req = opener.return_value.open.call_args.args[0]
+            self.assertEqual(req.full_url, url)
+            self.assertEqual(req.get_method(), "GET")
+            self.assertEqual(req.get_header("Authorization"), "Bearer " + token)
+            self.assertEqual(req.get_header("Cache-control"), "no-cache, no-store")
+            self.assertIsInstance(opener.call_args.args[1], client._NoRedirect)
+            for rejected in ("https://other.invalid/", "/issues", "/releases/1/assets?per_page=100&page=1",
+                             "/contents/README.md?ref="+sha, path+"?ref="+sha):
+                with self.assertRaises(client.ScopedGithubUnavailable):
+                    get(rejected)
+            self.assertEqual(opener.return_value.open.call_count, 1)
+
+    def test_github_http_and_transport_diagnostics_never_echo_response(self):
+        get = client._scoped_github_reader("fixture_"+"a"*32, "b"*40, deadline=client.monotonic()+30)
+        path = "/git/ref/heads/main"
+        url = client.GITHUB_API + path
+        for problem, label in ((client.HTTPError(url,403,"private sentinel",{},None),"github-http-forbidden"),
+                               (client.HTTPError(url,429,"private sentinel",{},None),"github-http-throttled"),
+                               (client.HTTPError(url,302,"private sentinel",{},None),"github-redirect"),
+                               (client.URLError("private sentinel"),"github-transport")):
+            with patch.object(client, "build_opener") as opener:
+                opener.return_value.open.side_effect = problem
+                with self.assertRaises(client.ScopedGithubUnavailable) as error:
+                    get(path)
+                self.assertEqual(error.exception.reason, label)
+                self.assertNotIn("private sentinel", str(error.exception))
+
+    def test_exact_current_main_mismatch_or_shape_stops_before_other_reads(self):
+        for value, label in (({"object":{"sha":"c"*40}}, "github-main-mismatch"),
+                             ({"object":{"sha":"private sentinel"}}, "github-main-response-shape")):
+            get = Mock(return_value=value)
+            note = Mock()
+            with self.assertRaises(client.Unavailable):
+                client.read_live_public_context(expected_main="b"*40, note=note, get_json=get)
+            get.assert_called_once_with("/git/ref/heads/main")
+            self.assertEqual(note.call_args.args, (label,))
 
 
 if __name__ == "__main__":

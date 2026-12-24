@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import java.io.IOException
 import java.util.UUID
@@ -101,6 +102,23 @@ internal class AppUpdateStore(private val context: Context) {
         UpdateSnapshot(json.getLong("checkedAt"), releases)
     } catch (_: JSONException) {
         null
+    }
+
+    /** Observe only the selected source's stored result; never start a fetch from the UI. */
+    fun observeSnapshot(
+        requested: () -> UpdatePreferences,
+        onSnapshot: (UpdateSnapshot?) -> Unit
+    ): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            val source = requested()
+            if (key == "result-${source.channel.name}" && settings().isCurrentSource(source)) {
+                onSnapshot(snapshot(source))
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        val source = requested()
+        if (settings().isCurrentSource(source)) onSnapshot(snapshot(source))
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     fun ensureCurrentSource(requested: UpdatePreferences) {

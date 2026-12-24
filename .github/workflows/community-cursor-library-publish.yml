@@ -3,20 +3,28 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Stage initial, refresh full, or recover explicitly reviewed selected pairs
+        description: Stage initial, refresh full, or recover explicitly reviewed selected pairs or exact legacy pair set
         type: choice
         default: stage
-        options: [stage, refresh-public, recover-selected]
+        options: [stage, refresh-public, recover-selected, recover-legacy-reviewed-two]
       reviewed_sha:
-        description: Exact reviewed main SHA (recover-selected only)
+        description: Exact reviewed main SHA (recover-selected or legacy-two only)
         type: string
         required: false
       reviewed_creator:
-        description: Exact reviewed public creator alias (recover-selected only)
+        description: Exact reviewed public creator alias (recover-selected or legacy-two only)
         type: string
         required: false
       reviewed_selection:
-        description: Canonical compact JSON map stem to [PNG sha256, profile sha256, public cursor ID] (recover-selected only)
+        description: Canonical compact JSON map stem to [PNG sha256, profile sha256, public cursor ID] (recover-selected or legacy-two only)
+        type: string
+        required: false
+      reviewed_revision:
+        description: Exact previously reviewed legacy source revision (legacy-two only)
+        type: string
+        required: false
+      reviewed_legacy_lift:
+        description: Exact public ID:stem:PNG hash:profile hash intent for the previously unlisted legacy row
         type: string
         required: false
       wake:
@@ -35,7 +43,7 @@ jobs:
       github.ref == 'refs/heads/main' && github.repository == 'alroy214/Pointify' &&
       github.actor_id == '31711733' && github.triggering_actor == 'alroy214'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: ${{ inputs.operation == 'recover-legacy-reviewed-two' && 8 || 5 }}
     environment: pointify-preview-cursor-library-writer
     permissions:
       contents: write
@@ -59,6 +67,8 @@ jobs:
           POINTIFY_LIBRARY_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           POINTIFY_LIBRARY_REVIEWED_SELECTION: ${{ inputs.reviewed_selection }}
           POINTIFY_LIBRARY_REVIEWED_CREATOR: ${{ inputs.reviewed_creator }}
+          POINTIFY_LIBRARY_REVIEWED_REVISION: ${{ inputs.reviewed_revision }}
+          POINTIFY_LIBRARY_REVIEWED_LEGACY_LIFT: ${{ inputs.reviewed_legacy_lift }}
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python scripts/stage_cursor_library_publication_workflow.py

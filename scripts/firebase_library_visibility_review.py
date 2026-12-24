@@ -8,7 +8,9 @@ from firebase_gallery_attribution import NO_TRUSTED_JOB, UID, is_match, resolve_
 from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _transaction
-from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, read_legacy_public_regular_witness
+from firebase_library_legacy_witness import (
+    MAX_LEGACY_CURRENT, _LegacyOwnerGateCache, read_legacy_public_regular_witness,
+)
 from firestore_server import FirestoreError, native_erasure_operation_path
 
 
@@ -163,6 +165,7 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
             rows = sorted(rows, key=lambda row: row.published_at is None)
         links = (_catalog_regular_links(db, tx, rows, check)
                  if bracketed and collection == "designs" and legacy_witnesses is not None else None)
+        legacy_owner_cache = _LegacyOwnerGateCache(db, tx) if links is not None else None
         resolved_expert = None
         if bracketed and collection == "expertV2PublicMedia":
             pairs = []
@@ -199,7 +202,7 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                     try:
                         witness = read_legacy_public_regular_witness(
                             db, tx, row, guest_read=observe_guest if callable(guest_read) else guest_read,
-                            catalog_links=pair,
+                            catalog_links=pair, _owner_gate_cache=legacy_owner_cache,
                         )
                     except Unavailable:
                         _note_regular_denial(guest_stage)

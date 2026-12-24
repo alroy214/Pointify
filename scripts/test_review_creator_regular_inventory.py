@@ -1,0 +1,103 @@
+"""Synthetic proof transport and explicit scope; no network, account, or write."""
+from copy import deepcopy
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+import review_creator_regular_inventory as client
+from test_review_missing_public_pairs import fixture, candidate, proof
+from review_missing_public_pairs import reconcile, ReconciliationUnavailable
+
+ALIAS = "a" * 32
+REV = "f" * 64
+NATIVE, LEGACY = "native-regular", "legacy-regular"
+
+
+def discovery():
+    return {"schema":1,"kind":"creator-regular-candidate-scope","creatorAlias":ALIAS,
+            "completeWithinRegular":True,"revision":REV,"unresolvedCount":1,
+            "rows":[candidate("c", LEGACY), candidate("a", NATIVE), candidate("b", NATIVE)]}
+
+
+def encoded(value):
+    return json.dumps(value).encode("ascii")
+
+
+def response(data):
+    if not data["targets"]:
+        return encoded(discovery())
+    return encoded({"schema":1,"kind":"creator-regular-exact-proof-scope","creatorAlias":ALIAS,
+                    "revision":REV,"rows":[proof(t["publicId"][0],t["type"]) for t in data["targets"]]})
+
+
+class CreatorRegularClientTest(unittest.TestCase):
+    def test_exact_scoped_inventory_classifies_unlinked_missing_and_existing(self):
+        _, _, inv = fixture()
+        fetch = Mock(side_effect=response)
+        report = client.review(ALIAS, fetch, lambda: deepcopy(inv))
+        self.assertEqual(report["coverage"], "reviewed-creator-regular-only")
+        self.assertEqual(report["kind"], "read-only-creator-regular-reconciliation")
+        self.assertFalse(report["authorizesWrites"])
+        self.assertEqual(report["unidentifiedCount"], 1)
+        self.assertEqual({r["publicId"][0]:r["classification"] for r in report["rows"]},
+                         {"a":"already-linked-current","b":"missing-both","c":"exact-unlinked"})
+        self.assertEqual(fetch.call_count, 4)
+        self.assertEqual([x.args[0]["expectedRevision"] for x in fetch.call_args_list], [None,REV,REV,None])
+        with self.assertRaises(ReconciliationUnavailable):
+            reconcile(discovery(), [], discovery(), inv, inv)
+
+    def test_explicit_503_is_unresolved_no_retry_and_other_batch_still_exact(self):
+        _, _, inv = fixture()
+        def fetch(data):
+            if data["targets"] and data["targets"][0]["type"] == LEGACY:
+                raise client.ScopeUnavailable()
+            return response(data)
+        f = Mock(side_effect=fetch)
+        report = client.review(ALIAS, f, lambda: deepcopy(inv))
+        self.assertEqual(f.call_count, 4)
+        self.assertEqual(next(r["classification"] for r in report["rows"] if r["type"] == LEGACY), "unresolved")
+        self.assertFalse(report["authorizesWrites"])
+
+    def test_malformed_expert_or_private_fields_and_wrong_alias_fail(self):
+        for mutation in (lambda d:d["rows"][0].update(type="expert"),
+                         lambda d:d["rows"][0].update(sourceId="private"),
+                         lambda d:d.update(creatorAlias="0"*32),
+                         lambda d:d.update(completeWithinRegular=False)):
+            bad = discovery(); mutation(bad)
+            with self.assertRaises(client.Unavailable):
+                client._decode(encoded(bad), ALIAS)
+        request = client._request(ALIAS, REV, ((NATIVE,"a"*32),))
+        bad = json.loads(response(request)); bad["rows"][0]["pngBase64"] = "private"
+        with self.assertRaises(client.Unavailable):
+            client._decode(encoded(bad), ALIAS, REV, ((NATIVE,"a"*32),))
+
+    def test_changed_discovery_or_inventory_fails_entire_report(self):
+        _, _, inv = fixture()
+        changed = deepcopy(inv); changed["releaseId"] += 1
+        with self.assertRaises(client.Unavailable):
+            client.review(ALIAS, response, Mock(side_effect=[deepcopy(inv),changed]))
+        count = 0
+        def changed_discovery(data):
+            nonlocal count
+            if not data["targets"]:
+                count += 1
+                d = discovery()
+                if count == 2: d["revision"] = "0"*64
+                return encoded(d)
+            return response(data)
+        with self.assertRaises(client.Unavailable):
+            client.review(ALIAS, changed_discovery, lambda: deepcopy(inv))
+
+    def test_wrong_workflow_or_conflicting_mode_never_mints_token(self):
+        env = {"POINTIFY_LIBRARY_REVIEW_BOOTSTRAP":"true", "POINTIFY_LIBRARY_PREPARE_BOOTSTRAP":"false"}
+        with patch.object(client,"_mint_job_token") as mint:
+            with self.assertRaises(client.Unavailable):
+                client.run_from_workflow(env)
+            env["POINTIFY_LIBRARY_REVIEW_BOOTSTRAP"] = "false"
+            with self.assertRaises(client.Unavailable):
+                client.run_from_workflow(env)
+            mint.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

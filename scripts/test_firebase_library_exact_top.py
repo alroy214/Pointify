@@ -405,6 +405,7 @@ class ExactTopTest(unittest.TestCase):
 
     def test_failed_library_timing_is_coarse_and_does_not_add_reads_or_leak_identity(self):
         from firebase_library_source_snapshot import SECONDS
+        from firebase_library_exact_top import EXPERT_MEDIA_MASK
         from firestore_server import FirestoreError
 
         for fallback in (False, True):
@@ -421,6 +422,9 @@ class ExactTopTest(unittest.TestCase):
 
                 def timed_read(tx, *paths, mask=None, require_complete):
                     if all(path[0] == "expertV2PublicMedia" for path in paths) and "payload" in (mask or ()):
+                        self.assertEqual(TX, tx)
+                        self.assertIs(True, require_complete)
+                        self.assertEqual(list(EXPERT_MEDIA_MASK), mask)
                         counts.append(len(paths))
                         if fallback and len(paths) > 1:
                             elapsed[0] += 1
@@ -442,6 +446,19 @@ class ExactTopTest(unittest.TestCase):
                 self.assertIn("expert-singleton=1to4s/1" if fallback else "expert-singleton=zero/0", message)
                 for private in (UID, OWNER, first[1], second[1], TX, CUTOFF):
                     self.assertNotIn(private, message)
+
+    def test_timing_clock_failure_preserves_original_transport_error(self):
+        from unittest.mock import Mock
+        from firebase_library_exact_top import _LibraryReadTiming
+        from firestore_server import FirestoreError
+
+        for samples in ([RuntimeError("clock")], [0, RuntimeError("clock")]):
+            timing = _LibraryReadTiming(Mock(side_effect=samples), 45)
+            expected = FirestoreError("READ_CAP")
+            with self.assertRaises(FirestoreError) as result:
+                with timing.measure("expert-batch"):
+                    raise expected
+            self.assertIs(expected, result.exception)
 
     def test_successful_library_read_emits_no_failure_timing(self):
         db, _, _, _ = populated()

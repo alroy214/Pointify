@@ -138,7 +138,15 @@ def reconcile(discovery_before, proof_batches, discovery_after, inventory_before
     keys = _discovery(discovery_before)
     _discovery(discovery_after)
     _require(discovery_before == discovery_after)
-    results = _proofs(proof_batches, keys, discovery_before["revision"])
+    output = _classifications(keys, discovery_before["revision"], proof_batches, inventory_before, inventory_after)
+    return {"kind": "read-only-reconciliation", "main": inventory_before["main"],
+            "releaseId": inventory_before["releaseId"], "revision": discovery_before["revision"],
+            "unidentifiedCount": discovery_before["unresolvedCount"], "rows": output,
+            "authorizesWrites": False}
+
+
+def _classifications(keys, revision, proof_batches, inventory_before, inventory_after):
+    results = _proofs(proof_batches, keys, revision)
     assets, ledger, browsed, details, exact_details = _inventory(inventory_before)
     _inventory(inventory_after)
     _require(inventory_before == inventory_after)
@@ -166,7 +174,36 @@ def reconcile(discovery_before, proof_batches, discovery_after, inventory_before
                            pngSha256=expected[0][0], profileSha256=expected[1][0],
                            assetIds=tuple(p[0] if p is not None else None for p in present),
                            ledgerTracked=all(name in ledger for name in names)))
-    return {"kind": "read-only-reconciliation", "main": inventory_before["main"],
+    return output
+
+REGULAR_KINDS = frozenset(("native-regular", "legacy-regular"))
+
+
+def creator_regular_keys(discovery, *, alias):
+    _shape(discovery, ("schema", "kind", "creatorAlias", "completeWithinRegular", "revision", "rows", "unresolvedCount"))
+    _require(type(discovery["schema"]) is int and discovery["schema"] == 1
+             and discovery["kind"] == "creator-regular-candidate-scope"
+             and _match(alias, ALIAS) and discovery["creatorAlias"] == alias
+             and discovery["completeWithinRegular"] is True and _match(discovery["revision"], HEX)
+             and type(discovery["rows"]) is list and type(discovery["unresolvedCount"]) is int
+             and 0 <= discovery["unresolvedCount"] <= 10 and len(discovery["rows"]) + discovery["unresolvedCount"] <= 10)
+    keys = []
+    for row in discovery["rows"]:
+        _shape(row, ("type", "creatorAlias", "publicId"))
+        key = _key(row)
+        _require(key[0] == alias and key[1] in REGULAR_KINDS and _match(key[2], ALIAS))
+        keys.append(key)
+    _require(keys == sorted(set(keys)) and len({k[2] for k in keys}) == len(keys))
+    return tuple(keys)
+
+
+def reconcile_creator_regular(discovery_before, proof_batches, discovery_after, inventory_before, inventory_after, *, alias):
+    """Explicitly ONE creator Regular scope; never upgrades this to global coverage."""
+    keys = creator_regular_keys(discovery_before, alias=alias)
+    creator_regular_keys(discovery_after, alias=alias)
+    _require(discovery_before == discovery_after)
+    output = _classifications(keys, discovery_before["revision"], proof_batches, inventory_before, inventory_after)
+    return {"kind": "read-only-creator-regular-reconciliation", "creatorAlias": alias,
+            "coverage": "reviewed-creator-regular-only", "main": inventory_before["main"],
             "releaseId": inventory_before["releaseId"], "revision": discovery_before["revision"],
-            "unidentifiedCount": discovery_before["unresolvedCount"], "rows": output,
-            "authorizesWrites": False}
+            "unidentifiedCount": discovery_before["unresolvedCount"], "rows": output, "authorizesWrites": False}

@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -208,6 +208,10 @@ private suspend fun generateExpertDraft(
 }
 
 @Composable
+private fun expertDialogInsets(): WindowInsets =
+    WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+
+@Composable
 private fun ExpertDesignerSheet(
     state: ExpertEditorState,
     publication: ExpertDraftPublicationUi?,
@@ -226,13 +230,13 @@ private fun ExpertDesignerSheet(
     val interactive = LocalDesignerForeground.current && !state.generating
     BoxWithConstraints(
         Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+            .windowInsetsPadding(expertDialogInsets())
             .padding(12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                .height(maxHeight.coerceAtMost(720.dp)).imePadding()
+                .height(maxHeight.coerceAtMost(720.dp))
                 .testTag("designer-expert-sheet"),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow

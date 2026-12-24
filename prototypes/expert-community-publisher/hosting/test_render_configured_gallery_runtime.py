@@ -113,3 +113,51 @@ class ConfiguredRenderGalleryTest(TestCase):
                 self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
                 self.assertEqual(self.request(app, runtime.CREATOR_REGULAR_INVENTORY), expected)
                 adc.assert_not_called()
+
+    def test_current_regular_event_receiver_default_off_exact_gate_no_adc(self):
+        def worker(_, start):
+            start("200 OK", [])
+            return [b"ok"]
+        configured = SERVICE | {runtime._LIBRARY_RUNTIME: "1",
+                               "POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1": "1",
+                               runtime._CURRENT_REGULAR_EVENT_RUNTIME: "1",
+                               runtime._EVENT_APP_SENDER_RUNTIME: "1"}
+        for env, expected in (
+            (SERVICE, "404 Not Found"),
+            (configured | {runtime._CURRENT_REGULAR_EVENT_RUNTIME: "0"}, "404 Not Found"),
+            (configured | {runtime._LIBRARY_RUNTIME: "0"}, "404 Not Found"),
+            (configured | {"POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1": "0"}, "404 Not Found"),
+            (configured | {runtime._EVENT_APP_SENDER_RUNTIME: "0"}, "404 Not Found"),
+            (configured | {"RENDER_SERVICE_ID": "srv-other"}, "404 Not Found"),
+            (configured | {"FIRESTORE_EMULATOR_HOST": "localhost:8080"}, "404 Not Found"),
+            (configured, "403 Forbidden"),
+        ):
+            with (self.subTest(expected=expected), patch.dict(os.environ, env, clear=True),
+                  patch("render_wsgi.staged_worker", return_value=worker),
+                  patch("preview_mount.adc_supplier") as adc,
+                  patch("regular_event_runtime.prepare_from_committed") as sender):
+                app = runtime.create_app()
+                self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
+                self.assertEqual(self.request(app, runtime.CURRENT_REGULAR_EVENT), expected)
+                adc.assert_not_called()
+                sender.assert_not_called()
+
+    def test_current_regular_event_uses_existing_library_admission_semaphore(self):
+        def worker(_, start):
+            start("200 OK", [])
+            return [b"ok"]
+        def slow_library(_, start):
+            start("200 OK", [])
+            yield b"held"
+        receiver = Mock(side_effect=worker)
+        app = runtime.create_render_wsgi(worker, library_snapshot=slow_library, current_regular_event=receiver)
+        held = app({"PATH_INFO":runtime.LIBRARY_PATHS[0], "REQUEST_METHOD":"GET"}, lambda *_:None)
+        try:
+            self.assertEqual(next(held), b"held")
+            self.assertEqual(self.request(app, runtime.CURRENT_REGULAR_EVENT), "503 Service Unavailable")
+            receiver.assert_not_called()
+        finally:
+            held.close()
+        self.assertEqual(self.request(app, runtime.CURRENT_REGULAR_EVENT), "200 OK")
+        receiver.assert_called_once()
+

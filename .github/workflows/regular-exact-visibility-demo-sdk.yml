@@ -1,7 +1,7 @@
 name: Pointify exact Regular loopback SDK fixture
 on:
   pull_request:
-    branches: [review/studio-regular-exact-visibility]
+    branches: [review/studio-regular-exact-visibility, review/regular-exact-visibility-demo-sdk]
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/regular-exact-visibility-demo-sdk.yml'

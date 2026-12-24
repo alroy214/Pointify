@@ -1,0 +1,252 @@
+"""Unmounted create-only typed writer, normal staged review only.
+The logical ledger is separate from asset-index schema1. No automatic adoption,
+update, retirement, rollback/delete or main promotion. Partial orphan stops.
+"""
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import re
+
+from github_cursor_library_candidate import MAX_FILES
+from library_release_assets import LIBRARY_RELEASE, Unavailable
+from plan_typed_regular_gallery_event import decode_typed_event, _hash, _json, _matches, ALIAS, HEX, STEM
+from refresh_managed_public_cursor_library import LEDGER, ManagedPublicCandidate, _ledger_ids, _ledger_text, _row_identity
+from render_creator_github_files import LIBRARY_DIR
+from selective_public_library_recovery import BROWSED
+
+EVENT_LEDGER = "docs/community-cursor-event-index.json"
+INDEX = f"{LIBRARY_DIR}/README.md"
+MAX_EVENTS = 200
+MAX_EVENT_LEDGER = 100_000
+# Independently reviewed exact existing public alias and creator route (#744).
+BRIDGE_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
+BRIDGE_NAME = "pixel_otter_0260"
+
+
+def _need(ok):
+    if not ok:
+        raise Unavailable()
+
+
+def _pairs(items):
+    result = dict(items)
+    _need(len(result) == len(items))
+    return result
+
+
+def _creator_path(alias):
+    _need(_matches(alias, ALIAS))
+    handle = BRIDGE_NAME if alias == BRIDGE_ALIAS else "creator_" + alias
+    return f"{LIBRARY_DIR}/creators/{handle}/README.md"
+
+
+def _names(stem):
+    return stem + ".png", stem + ".pointify"
+
+
+def _read_events(body):
+    if body is None:
+        return {}
+    _need(type(body) is str and len(body.encode("utf-8")) <= MAX_EVENT_LEDGER)
+    value = json.loads(body, object_pairs_hook=_pairs)
+    _need(type(value) is dict and set(value) == {"schema", "events"}
+          and type(value["schema"]) is int and value["schema"] == 1 and type(value["events"]) is dict
+          and len(value["events"]) <= MAX_EVENTS)
+    seen = set()
+    for wake, record in value["events"].items():
+        _need(_matches(wake, HEX) and type(record) is dict and set(record) == {"wire", "stem", "pngSha256", "profileSha256", "creatorPath"}
+              and _matches(record["stem"], STEM) and record["stem"] not in seen
+              and _matches(record["pngSha256"], HEX) and _matches(record["profileSha256"], HEX))
+        wire = decode_typed_event(_json(record["wire"]).decode("ascii"))
+        _need(wire["event"]["wake"] == wake and record["creatorPath"] == _creator_path(wire["creatorAlias"]))
+        seen.add(record["stem"])
+    return value["events"]
+
+
+def _event_text(records):
+    body = _json({"schema": 1, "events": records}).decode("ascii") + "\n"
+    _need(len(body.encode("ascii")) <= MAX_EVENT_LEDGER and _read_events(body) == records)
+    return body
+
+
+def _validate_prior(rows, ledger, inventory, pages, creators, index):
+    browsed = set(BROWSED.findall(index))
+    _need(browsed <= pages.keys() and all(inventory.get(name) == identity for name, identity in ledger.items()))
+    _need(len({v[0] for v in inventory.values()}) == len(inventory))
+    for stem in browsed:
+        _need(all(name in inventory and LIBRARY_RELEASE + name in pages[stem] for name in _names(stem)))
+    for row in rows.values():
+        stem = row["stem"]
+        png, profile = _names(stem)
+        _need(stem in browsed and stem in pages and row["creatorPath"] in creators
+              and stem in creators[row["creatorPath"]] and png in ledger and profile in ledger
+              and ledger[png][2] == row["pngSha256"] and ledger[profile][2] == row["profileSha256"])
+
+
+def _card(stem, title, *, prefix, owner_cell):
+    png, profile = _names(stem)
+    target = prefix + "cursors/" + stem + ".md"
+    return "\n".join((f"| **[{title}]({target})** |", "| :---: |",
+                       f'| <a href="{target}"><img src="{LIBRARY_RELEASE}{png}" alt="{title} cursor" width="47" height="47"></a> |',
+                       "| " + owner_cell + " |", f"| [Download]({LIBRARY_RELEASE}{profile}) |"))
+
+
+def _append_regular(text, table):
+    head, tail = "\n## Regular\n", "\n## Expert\n"
+    _need(type(text) is str and text.endswith("\n") and text.count(tail) == 1 and text.count(head) <= 1)
+    if head not in text:
+        before, after = text.split(tail)
+        return before + head + "\n" + table + "\n" + tail + after
+    before, regular = text.split(head)
+    _need(tail in regular)
+    regular, after = regular.split(tail)
+    empty = "No cursors listed in this category yet."
+    if regular.strip() == empty:
+        regular = "\n"
+    else:
+        _need(empty not in regular or "<!-- pointify-reviewed-original-trio:start -->" in regular)
+        _need(regular.endswith("\n"))
+        if not regular.endswith("\n\n"):
+            regular += "\n"
+    return before + head + regular + table + "\n" + tail + after
+
+
+@dataclass(frozen=True, repr=False)
+class TypedCreate:
+    record: dict
+    payloads: dict
+    files: dict
+    asset_ledger: dict
+    duplicate: bool = False
+
+
+def plan_create(raw, receipt, context, inventory, release_id):
+    """Authenticated exact receipt only, no I/O, no global source claim."""
+    wire = decode_typed_event(raw)
+    metadata_bytes, png, profile = receipt
+    meta = json.loads(metadata_bytes, object_pairs_hook=_pairs)
+    stem, title, display, alias = (meta[k] for k in ("stem", "title", "creatorName", "creatorAlias"))
+    _need(alias == wire["creatorAlias"] and _matches(stem, STEM))
+    png_digest, profile_digest = sha256(png).hexdigest(), sha256(profile).hexdigest()
+    _need(wire["event"]["commitment"] == _hash({"domain": "pointify-gallery-content-v2", "kind": "regular",
+          "png": png_digest, "recipeOrProfile": profile_digest, "publicMetadata": _hash(meta)}))
+    _need(type(title) is str and re.fullmatch(r"[A-Za-z ]{1,40}", title)
+          and type(display) is str and re.fullmatch(r"[a-z][a-z0-9_]{2,63}", display))
+    index, pages, creators, asset_body, event_body = context
+    _need(type(asset_body) is str and type(pages) is dict and type(creators) is dict and type(inventory) is dict)
+    ledger = _ledger_ids(asset_body, release_id, frozenset(pages))
+    records = _read_events(event_body)
+    _validate_prior(records, ledger, inventory, pages, creators, index)
+    creator_path = _creator_path(alias)
+    handle = creator_path.split("/")[-2]
+    wake = wire["event"]["wake"]
+    record = {"wire": wire, "stem": stem, "pngSha256": png_digest, "profileSha256": profile_digest,
+              "creatorPath": creator_path}
+    if wake in records:
+        _need(records[wake] == record)
+        return TypedCreate(record, {}, {}, ledger, duplicate=True)
+    png_name, profile_name = _names(stem)
+    _need(len(records) < MAX_EVENTS and stem not in pages and stem not in index
+          and all(stem not in page for page in creators.values())
+          and not {png_name, profile_name} & (inventory.keys() | ledger.keys()))
+    legacy = f"{LIBRARY_DIR}/creators/{display}/README.md"
+    creator = creators.get(creator_path)
+    if alias == BRIDGE_ALIAS:
+        # Explicit verified historical bridge only: actual current name and original reviewed route.
+        _need(display == BRIDGE_NAME and creator is not None and creator.startswith("# " + BRIDGE_NAME + "\n"))
+    else:
+        _need(legacy == creator_path or legacy not in creators)
+        if creator is None:
+            creator = f"# {display}\n\n[Back to the full gallery](../../README.md)\n\n## Expert\n\nNo cursors listed in this category yet.\n"
+            _need(not any(row["creatorPath"] == creator_path for row in records.values()))
+        else:
+            _need(creator.startswith(f"# {display}\n") and any(row["creatorPath"] == creator_path for row in records.values()))
+    detail = "\n\n".join((f"# {title}", "Type: Regular", f"[{display}](../creators/{handle}/)",
+              f'<a href="{LIBRARY_RELEASE}{png_name}"><img src="{LIBRARY_RELEASE}{png_name}" alt="{title} cursor" width="260"></a>',
+              f"[**Download image**]({LIBRARY_RELEASE}{png_name}) · [**Download cursor profile**]({LIBRARY_RELEASE}{profile_name})",
+              "[Back to the cursor library](../README.md)")) + "\n"
+    files = {f"{LIBRARY_DIR}/cursors/{s}.md": page for s, page in pages.items()}
+    files[f"{LIBRARY_DIR}/cursors/{stem}.md"] = detail
+    files[INDEX] = _append_regular(index, _card(stem, title, prefix="", owner_cell=f"[{display}](creators/{handle}/)"))
+    # The existing strict parser expects the directory handle in the card's third row.
+    files[creator_path] = _append_regular(creator, _card(stem, title, prefix="../../", owner_cell=chr(96) + handle + chr(96)))
+    files[EVENT_LEDGER] = _event_text(records | {wake: record})
+    _need(len(files) + 1 <= MAX_FILES)
+    return TypedCreate(record, {png_name: png, profile_name: profile}, files, ledger)
+
+
+class TypedEventCandidate(ManagedPublicCandidate):
+    """One unique create-only exact-main review ref. No direct main or PR permission."""
+    def __init__(self, client, main, wake):
+        super().__init__(client, main, open_review=False)
+        _need(_matches(wake, HEX))
+        self.branch = "automation/community-typed-event-" + main + "-" + wake
+        self.ref = "refs/heads/" + self.branch
+        self.event_creator_path = None
+
+    def _managed_path(self, path):
+        return super()._managed_path(path) or path == EVENT_LEDGER or path == self.event_creator_path
+
+    def read_event_context(self):
+        pages, creators, ledger = self.read_context()
+        library, _, _ = self._baseline()
+        docs = self._subtree(self._tree_for(self.main), "docs")
+        entry = self._entries(docs).get(EVENT_LEDGER.rsplit("/", 1)[-1])
+        result = self._text(library["README.md"]), pages, creators, ledger, self._text(entry) if entry else None
+        self.assert_current_main()
+        return result
+
+    def preflight_create(self, paths):
+        _need(self._staging_tip() is None)
+        self.preflight(paths, ())
+
+    def _publish_candidate(self, tip, commit):
+        _need(tip is None and self._staging_tip() is None)
+        super()._publish_candidate(tip, commit)
+
+
+def stage_one_current(raw, *, read_current_receipt, candidate, release):
+    """Independent authenticated receipt and fixed release; exactly two creates.
+    Not mounted in any workflow. Never report staged review as publication success.
+    A partial orphan or stale source requires separate review, no retry adoption.
+    """
+    wire = decode_typed_event(raw)
+    first = read_current_receipt()
+    context = candidate.read_event_context()
+    release_id = release.release_id()
+
+    def observe():
+        candidate.assert_current_main()
+        _need(release.release_id() == release_id)
+        rows = release.list_assets(release_id)
+        inventory = dict(_row_identity(row) for row in rows.values())
+        _need(inventory.keys() == rows.keys() and len(inventory) <= MAX_FILES * 2
+              and len({v[0] for v in inventory.values()}) == len(inventory))
+        return inventory
+
+    inventory = observe()
+    plan = plan_create(raw, first, context, inventory, release_id)
+    candidate.event_creator_path = plan.record["creatorPath"]
+
+    def fresh():
+        _need(read_current_receipt() == first and candidate.read_event_context() == context
+              and observe() == inventory)
+
+    fresh()
+    if plan.duplicate:
+        return None, "duplicate"  # Already recorded and confirmed on exact current main.
+    _need(plan.record["wire"] == wire and len(plan.payloads) == 2)
+    candidate.preflight_create(set(plan.files) | {LEDGER})
+    for name, payload in sorted(plan.payloads.items()):
+        fresh()
+        _need(name not in inventory and candidate._staging_tip() is None)
+        got, identity = _row_identity(release.upload_asset(release_id, name, payload))
+        _need(got == name and identity[1:] == (len(payload), sha256(payload).hexdigest())
+              and identity[0] not in {row[0] for row in inventory.values()})
+        inventory[name] = identity
+    fresh()
+    files = dict(plan.files)
+    files[LEDGER] = _ledger_text(release_id, plan.asset_ledger | {name: inventory[name] for name in plan.payloads})
+    result = candidate.stage(files, (), (), before_update=fresh)
+    _need(result is not None)
+    return result, "staged-review"

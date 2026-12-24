@@ -87,7 +87,10 @@ def _check(deadline):
 
 
 GITHUB_API = "https://api.github.com/repos/alroy214/Pointify"
-GITHUB_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,256}")
+# GitHub installation access tokens are opaque; the stateless format can contain JWT separators.
+# Keep only RFC 6750 bearer characters and a bounded header, not a fixed token format.
+GITHUB_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
+GITHUB_TOKEN_MAX = 8192
 GITHUB_READ_REASONS = frozenset(("github-read-token", "github-read-path", "github-http-forbidden",
     "github-http-throttled", "github-http-other", "github-redirect", "github-transport",
     "github-response-shape"))
@@ -101,7 +104,8 @@ class ScopedGithubUnavailable(Unavailable):
 
 def _scoped_github_reader(token, reviewed, *, deadline):
     """Only owner job's existing contents:read token, fixed public repo GETs."""
-    if type(token) is not str or GITHUB_TOKEN.fullmatch(token) is None:
+    if (type(token) is not str or not 20 <= len(token) <= GITHUB_TOKEN_MAX
+            or GITHUB_TOKEN.fullmatch(token) is None):
         raise ScopedGithubUnavailable("github-read-token")
     if type(reviewed) is not str or re.fullmatch(r"[a-f0-9]{40}", reviewed) is None:
         raise ScopedGithubUnavailable("github-read-path")

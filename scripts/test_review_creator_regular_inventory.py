@@ -156,6 +156,46 @@ class CreatorRegularClientTest(unittest.TestCase):
                     get(rejected)
             self.assertEqual(opener.return_value.open.call_count, 1)
 
+    def test_job_bearer_accepts_legacy_and_stateless_formats_without_logging(self):
+        sha = "b" * 40
+        path = "/git/ref/heads/main"
+        url = client.GITHUB_API + path
+        # Synthetic, deliberately unsigned examples: no real credentials.
+        tokens = ("fixture_" + "a" * 32,
+                  "fixture_123_" + "a" * 48 + "." + "b" * 400 + "." + "c" * 128)
+        for token in tokens:
+            reply = MagicMock()
+            reply.status = 200
+            reply.geturl.return_value = url
+            reply.headers.get_content_type.return_value = "application/json"
+            reply.headers.get_all.return_value = None
+            reply.read.return_value = encoded({"object":{"sha":sha}})
+            with patch.object(client, "build_opener") as opener:
+                opener.return_value.open.return_value.__enter__.return_value = reply
+                get = client._scoped_github_reader(token, sha, deadline=client.monotonic()+30)
+                self.assertEqual(get(path), {"object":{"sha":sha}})
+                req = opener.return_value.open.call_args.args[0]
+                self.assertEqual(req.full_url, url)
+                self.assertEqual(req.get_method(), "GET")
+                self.assertEqual(req.get_header("Authorization"), "Bearer " + token)
+                self.assertIsInstance(opener.call_args.args[1], client._NoRedirect)
+                with self.assertRaises(client.ScopedGithubUnavailable):
+                    get("https://other.invalid/")
+                self.assertEqual(opener.return_value.open.call_count, 1)
+
+    def test_invalid_bearer_is_rejected_before_transport_with_fixed_reason(self):
+        valid = "a" * 40
+        for token in (None, "", "short", valid + " ", valid + "\r\nX-Evil: value",
+                      valid + "\t", valid + "\x00", valid + "\x7f", valid + "é",
+                      valid + ":unexpected", "a" * (client.GITHUB_TOKEN_MAX + 1),
+                      valid + "=a"):
+            with patch.object(client, "build_opener") as opener:
+                with self.assertRaises(client.ScopedGithubUnavailable) as error:
+                    client._scoped_github_reader(token, "b" * 40, deadline=client.monotonic()+30)
+                self.assertEqual(error.exception.reason, "github-read-token")
+                self.assertEqual(str(error.exception), "github-read-token")
+                opener.assert_not_called()
+
     def test_github_http_and_transport_diagnostics_never_echo_response(self):
         get = client._scoped_github_reader("fixture_"+"a"*32, "b"*40, deadline=client.monotonic()+30)
         path = "/git/ref/heads/main"

@@ -351,7 +351,7 @@ def _public_descriptor(stable_id, published_at):
 def _observe_regular_visibility(
     db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None,
     with_assets=False, with_descriptor=False, creator_alias_hint=None, checkpoint=None,
-    require_catalog_reverse=False,
+    require_catalog_reverse=False, catalog_source=None,
 ):
     if checkpoint is None:
         checkpoint = lambda _: None
@@ -373,6 +373,13 @@ def _observe_regular_visibility(
             or any(row is not None and row.fields.get("state") != "visible" for row in gates[4:])
             or any(config.fields.get(key) is not True for key in ("enabled", "publicReadEnabled", "writesEnabled"))):
         raise Unavailable()
+    if catalog_source is not None:
+        # Exact same-transaction projection replaces only the former masked native catalog read.
+        version, expected = catalog_source
+        mask = ("status", "ownerUid", "publishedAt", "hasImage", "version", "pointer", "title")
+        actual = {key: source.fields[key] for key in mask if key in source.fields}
+        if source.version != version or type(expected) is not dict or actual != expected:
+            raise Unavailable()
     checkpoint("source-clock")
     birth = generation.fields.get("createdAtMs")
     nonce, published = head.fields.get("operationId"), head.fields.get("committedAt")
@@ -606,7 +613,7 @@ def read_trusted_regular_stable_asset_descriptor(db, stable_id, *, creator_alias
     )
 
 
-def read_current_regular_catalog_assets(db, txn, design, *, source_version, published_at):
+def read_current_regular_catalog_assets(db, txn, design, *, source_version, published_at, catalog_fields=None):
     """Resolve an already reviewed catalog item without starting a second transaction.
 
     Private server seam only: neither a catalog enumeration nor a grant to
@@ -620,6 +627,7 @@ def read_current_regular_catalog_assets(db, txn, design, *, source_version, publ
     observed, assets, current_version = _observe_regular_visibility(
         db, txn, match[1], int(match[2]),
         with_assets=True, with_descriptor=True, require_catalog_reverse=True,
+        catalog_source=(source_version, catalog_fields) if catalog_fields is not None else None,
     )
     if _canonical_instant(current_version) != _canonical_instant(source_version):
         raise Unavailable()

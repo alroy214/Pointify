@@ -275,3 +275,108 @@ class GuestCreatorReaderTest(unittest.TestCase):
         del db.rows[job]
         self.assertEqual(self.json(app, alias, "regular/latest"), ("404 Not Found", {"status": "not_found"}))
         self.assertEqual(self.json(app, alias, "expert/latest"), ("404 Not Found", {"status": "not_found"}))
+    def selected_fixture(self):
+        from regular_firestore_contract import read_current_regular_catalog_assets
+        db, alias, app = self.fixture()
+        _, data = self.json(app, alias, "regular/latest")
+        item, = data["items"]
+        ident = UID + "_1"
+        source = db.rows[("designs", ident)]
+        asset = db.transact(lambda tx: (read_current_regular_catalog_assets(
+            db, tx, ident, source_version=source.version, published_at=source.fields["publishedAt"].value,
+        ), []), read_only=True)
+        target = {"id": item["id"], "stem": asset["descriptor"]["stem"],
+                  "pngSha256": asset["pngSha256"], "profileSha256": asset["profileSha256"]}
+        return db, {"schema": 1, "creatorAlias": alias, "targets": [target]}, source, asset
+
+    def test_selected_native_pair_is_exact_and_does_not_read_sibling_assets(self):
+        from base64 import b64decode
+        from regular_gallery_selected import read_selected_regular, _canonical
+        from regular_firestore_contract import read_current_regular_catalog_assets
+        db, request, source, asset = self.selected_fixture()
+        db.rows[("designs", UID + "_2")] = Document(source.version, source.fields | {"slot": "2"})
+        before = dict(db.rows)
+        with (
+            patch.object(db, "request", side_effect=AssertionError("unrelated Expert query")) as expert,
+            patch("regular_gallery_selected.read_current_regular_catalog_assets",
+                  wraps=read_current_regular_catalog_assets) as native,
+        ):
+            out = read_selected_regular(db, request)
+            expert.assert_not_called()
+            native.assert_called_once_with(db, "fixture", UID + "_1", source_version=source.version,
+                                           published_at=source.fields["publishedAt"].value)
+        row, = out["rows"]
+        self.assertEqual(b64decode(row["pngBase64"]), fixture_render())
+        self.assertEqual(b64decode(row["profileBase64"]), asset["profile"])
+        meta = {key: value for key, value in row.items() if not key.endswith("Base64")}
+        manifest = {"schema": 1, "kind": "selected-regular", "creatorAlias": request["creatorAlias"],
+                    "rows": [meta]}
+        self.assertEqual(out["revision"], sha256(_canonical(manifest)).hexdigest())
+        self.assertEqual(meta["row"]["stem"], request["targets"][0]["stem"])
+        self.assertNotIn(UID, json.dumps(out))
+        self.assertNotIn("stableId", json.dumps(out))
+        self.assertEqual(db.rows, before)
+
+    def test_selected_native_denies_unknown_hidden_duplicate_stale_and_erasure(self):
+        from regular_gallery_selected import read_selected_regular
+        db, request, source, _ = self.selected_fixture()
+        target, = request["targets"]
+        for invalid in (
+            request | {"targets": [target, target]},
+            request | {"targets": [target | {"id": "f" * 32}]},
+            request | {"creatorAlias": "f" * 32},
+            request | {"targets": [target | {"stem": "cursor-" + "f" * 64}]},
+            request | {"targets": [target | {"pngSha256": "f" * 64}]},
+            request | {"targets": [target | {"profileSha256": "f" * 64}]},
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(Exception):
+                    read_selected_regular(db, invalid)
+        db.rows[("designs", UID + "_1")] = Document(source.version, source.fields | {"status": "hidden"})
+        with patch("regular_gallery_selected.read_current_regular_catalog_assets") as native:
+            with self.assertRaises(Exception):
+                read_selected_regular(db, request)
+            native.assert_not_called()
+        db.rows[("designs", UID + "_1")] = Document(CREATED, source.fields)
+        with self.assertRaises(Exception):
+            read_selected_regular(db, request)
+        db.rows[("designs", UID + "_1")] = source
+        with patch("regular_gallery_selected._opaque", return_value=target["id"]):
+            with self.assertRaises(Exception):
+                read_selected_regular(db, request)
+        _, erase = native_erasure_operation_path(UID)
+        db.rows[("communityAccountErasureOwnerFences", erase.upper())] = Document(AT, {})
+        with self.assertRaises(Exception):
+            read_selected_regular(db, request)
+
+    def test_selected_wsgi_is_default_off_and_reuses_exact_owner_writer_claims(self):
+        from io import BytesIO
+        from regular_gallery_github_library import WRITER_AUDIENCE, WRITER_CLAIMS
+        from regular_gallery_selected import ROUTE, _make_selected
+        db, request, _, _ = self.selected_fixture()
+        factory_calls = []
+
+        def factory():
+            factory_calls.append(True)
+            return db
+
+        def call(app):
+            body = json.dumps(request).encode("ascii")
+            statuses = []
+            raw = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                               "CONTENT_LENGTH": str(len(body)), "wsgi.input": BytesIO(body),
+                               "HTTP_AUTHORIZATION": "synthetic"}, lambda status, _: statuses.append(status)))
+            return statuses[0], json.loads(raw)
+
+        self.assertEqual(call(_make_selected(factory, None)), ("404 Not Found", {"status": "not_found"}))
+        with patch("regular_gallery_selected._verify", return_value=False) as verify:
+            self.assertEqual(call(_make_selected(factory, None, enabled=True)),
+                             ("403 Forbidden", {"status": "forbidden"}))
+            verify.assert_called_once_with("synthetic", None, audience=WRITER_AUDIENCE,
+                                           required=WRITER_CLAIMS, allow_github_x5t=True)
+        self.assertFalse(factory_calls)
+        with patch("regular_gallery_selected._verify", return_value=True):
+            status, out = call(_make_selected(factory, None, enabled=True))
+            self.assertEqual(status, "200 OK")
+            self.assertEqual(out["kind"], "selected-regular")
+        self.assertEqual(factory_calls, [True])

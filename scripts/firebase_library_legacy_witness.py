@@ -143,7 +143,39 @@ def verify_legacy_public_guest(source, *, guest_read=None):
     return LegacyRegularWitness(source_id, source.version, source.created_at, source.published_at, profile, digest)
 
 
-def read_legacy_public_regular_witness(db, tx, source_or_id, *, guest_read=None, catalog_links=None):
+def _legacy_owner_allowed(db, tx, uid):
+    operations, key = native_erasure_operation_path(uid)
+    operation, upper_operation, fence, upper_fence, vector, owner = db.read(
+        tx, (operations, key), (operations, key.upper()),
+        ("communityAccountErasureOwnerFences", key), ("communityAccountErasureOwnerFences", key.upper()),
+        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+        mask=["state", "createdAtMs"], require_complete=True,
+    )
+    markers = {row.fields.get("state") for row in (vector, owner) if row is not None}
+    if not markers <= {"visible", "hidden"}:
+        raise Unavailable()
+    return "hidden" not in markers and not any(
+        row is not None for row in (operation, upper_operation, fence, upper_fence))
+
+
+class _LegacyOwnerGateCache:
+    """Exact owner-scoped reads reused only within one authoritative transaction."""
+
+    def __init__(self, db, tx):
+        if getattr(db, "prefix", None) != PREFIX or not _transaction(tx):
+            raise Unavailable()
+        self._db, self._tx, self._owners = db, tx, {}
+
+    def allowed(self, db, tx, uid):
+        if db is not self._db or tx != self._tx or not is_match(uid, UID):
+            raise Unavailable()
+        if uid not in self._owners:
+            self._owners[uid] = _legacy_owner_allowed(db, tx, uid)
+        return self._owners[uid]
+
+
+def read_legacy_public_regular_witness(db, tx, source_or_id, *, guest_read=None, catalog_links=None,
+                                       _owner_gate_cache=None):
     """Require exact current source and explicit gates in one transaction, then independent public proof.
 
     Return None only for explicit exclusion by hide/erasure evidence. A denied,
@@ -164,17 +196,13 @@ def read_legacy_public_regular_witness(db, tx, source_or_id, *, guest_read=None,
             raise Unavailable()
     elif type(source_or_id) is not PrivateCatalogRow or type(catalog_links) is not tuple or len(catalog_links) != 2:
         raise Unavailable()
-    operations, key = native_erasure_operation_path(uid)
-    operation, upper_operation, fence, upper_fence, vector, owner = db.read(
-        tx, (operations, key), (operations, key.upper()),
-        ("communityAccountErasureOwnerFences", key), ("communityAccountErasureOwnerFences", key.upper()),
-        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
-        mask=["state", "createdAtMs"], require_complete=True,
-    )
-    markers = {row.fields.get("state") for row in (vector, owner) if row is not None}
-    if not markers <= {"visible", "hidden"}:
-        raise Unavailable()
-    if "hidden" in markers or any(row is not None for row in (operation, upper_operation, fence, upper_fence)):
+    if _owner_gate_cache is not None:
+        if type(_owner_gate_cache) is not _LegacyOwnerGateCache or catalog_links is None:
+            raise Unavailable()
+        owner_allowed = _owner_gate_cache.allowed(db, tx, uid)
+    else:
+        owner_allowed = _legacy_owner_allowed(db, tx, uid)
+    if not owner_allowed:
         return None
     stable = sha256(("pointify-regular-private-slot-v1\n" + source_id).encode("ascii")).hexdigest()
     head, binding = (db.read(

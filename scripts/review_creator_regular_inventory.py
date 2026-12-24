@@ -1,6 +1,7 @@
 """Protected, read-only one-creator Regular inventory review; never a writer."""
 import json
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from time import monotonic
@@ -21,12 +22,13 @@ ROUTE = ORIGIN + "/api/expert/v2/gallery/library-creator-regular-inventory"
 MAX_RESPONSE = 16_384
 ARTIFACT_NAME = "pointify-creator-regular-review.json"
 
-DIAGNOSTIC_PHASES = frozenset(['workflow-flags','workflow-identity','reviewed-alias','oidc-request','github-inventory-before','github-inventory-after','github-context-main','github-context-release','github-context-assets','github-context-index','github-context-details','github-context-ledger','github-context-recheck','github-context-parse','github-ledger-parse','github-ledger-identity','source-discovery-before','source-target-proof','source-discovery-after','reconciliation','artifact'])
+DIAGNOSTIC_PHASES = frozenset(['workflow-flags','workflow-identity','reviewed-alias','oidc-request','github-inventory-before','github-inventory-after','github-context-main','github-main-response-shape','github-main-mismatch','github-read-token','github-context-release','github-context-assets','github-context-index','github-context-details','github-context-ledger','github-context-recheck','github-context-parse','github-ledger-parse','github-ledger-identity','source-discovery-before','source-target-proof','source-discovery-after','reconciliation','artifact'])
 
 
 class ReviewPhaseUnavailable(Unavailable):
-    def __init__(self, phase):
+    def __init__(self, phase, reason=None):
         self.phase = phase if phase in DIAGNOSTIC_PHASES else "review-unavailable"
+        self.reason = reason if reason in GITHUB_READ_REASONS else None
         super().__init__(self.phase)
 
 
@@ -84,6 +86,74 @@ def _check(deadline):
         raise Unavailable()
 
 
+GITHUB_API = "https://api.github.com/repos/alroy214/Pointify"
+GITHUB_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,256}")
+GITHUB_READ_REASONS = frozenset(("github-read-token", "github-read-path", "github-http-forbidden",
+    "github-http-throttled", "github-http-other", "github-redirect", "github-transport",
+    "github-response-shape"))
+
+
+class ScopedGithubUnavailable(Unavailable):
+    def __init__(self, reason):
+        self.reason = reason if reason in GITHUB_READ_REASONS else "github-response-shape"
+        super().__init__(self.reason)
+
+
+def _scoped_github_reader(token, reviewed, *, deadline):
+    """Only owner job's existing contents:read token, fixed public repo GETs."""
+    if type(token) is not str or GITHUB_TOKEN.fullmatch(token) is None:
+        raise ScopedGithubUnavailable("github-read-token")
+    if type(reviewed) is not str or re.fullmatch(r"[a-f0-9]{40}", reviewed) is None:
+        raise ScopedGithubUnavailable("github-read-path")
+    release_id = None
+    root = "/contents/" + DOCS
+    paths = {"/git/ref/heads/main", "/releases/tags/community-cursor-library", *(
+        root + suffix + "?ref=" + reviewed for suffix in ("/README.md", "/cursors", "/asset-index.json"))}
+    page_pattern = re.compile(re.escape(root + "/cursors/") + r"cursor-[a-f0-9]{64}[.]md" + re.escape("?ref=" + reviewed))
+    def get(path, *, allow_missing=False):
+        nonlocal release_id
+        release_paths = {f"/releases/{release_id}/assets?per_page=100&page={n}" for n in (1, 2)} if release_id else set()
+        if (type(path) is not str or (path not in paths and path not in release_paths and page_pattern.fullmatch(path) is None)
+                or (allow_missing and path != root + "/asset-index.json?ref=" + reviewed)):
+            raise ScopedGithubUnavailable("github-read-path")
+        _check(deadline)
+        url = GITHUB_API + path
+        request = Request(url, method="GET", headers={"Authorization": "Bearer " + token,
+            "Accept": "application/vnd.github+json", "User-Agent": "Pointify-scoped-public-ledger-audit",
+            "X-GitHub-Api-Version": "2022-11-28", "Cache-Control": "no-cache, no-store"})
+        try:
+            with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=min(12, deadline-monotonic())) as reply:
+                if reply.geturl() != url:
+                    raise ScopedGithubUnavailable("github-redirect")
+                if reply.status != 200 or reply.headers.get_content_type() != "application/json" or reply.headers.get_all("Content-Encoding"):
+                    raise ScopedGithubUnavailable("github-response-shape")
+                result = reply.read(500_001)
+                _check(deadline)
+            if type(result) is not bytes or not 1 <= len(result) <= 500_000:
+                raise ScopedGithubUnavailable("github-response-shape")
+            data = json.loads(result, object_pairs_hook=_pairs)
+            if path == "/releases/tags/community-cursor-library":
+                current = data.get("id") if type(data) is dict else None
+                if (type(current) is not int or current <= 0 or (release_id is not None and current != release_id)
+                        or data.get("tag_name") != "community-cursor-library" or data.get("draft") is not False
+                        or data.get("prerelease") is not True):
+                    raise ScopedGithubUnavailable("github-response-shape")
+                release_id = current
+            return data
+        except HTTPError as error:
+            if error.geturl() != url or 300 <= error.code < 400:
+                raise ScopedGithubUnavailable("github-redirect") from None
+            if allow_missing and error.code == 404:
+                return None
+            reason = {403: "github-http-forbidden", 429: "github-http-throttled"}.get(error.code, "github-http-other")
+            raise ScopedGithubUnavailable(reason) from None
+        except (OSError, URLError, TimeoutError):
+            raise ScopedGithubUnavailable("github-transport") from None
+        except (TypeError, ValueError, UnicodeError):
+            raise ScopedGithubUnavailable("github-response-shape") from None
+    return get
+
+
 def _post(token, data, *, deadline):
     if type(token) is not str or not 1 <= len(token) <= 8192 or _TOKEN.fullmatch(token) is None:
         raise Unavailable()
@@ -130,13 +200,13 @@ def _post(token, data, *, deadline):
         raise Unavailable() from None
 
 
-def _read_inventory(expected_main, note=lambda _: None):
-    context = read_live_public_context(expected_main=expected_main, note=note)
+def _read_inventory(expected_main, note=lambda _: None, get_json=None):
+    context = read_live_public_context(expected_main=expected_main, note=note, get_json=get_json)
     note("github-context-parse")
     commit, release_id, observed, _, browsed, _ = _public_context(context[:5])
     pages = context[3]
     note("github-ledger-parse")
-    ledger = _ledger_ids(_text(LEDGER, commit) if context[5] is True else None, release_id, set(pages))
+    ledger = _ledger_ids(_text(LEDGER, commit, get_json=get_json) if context[5] is True else None, release_id, set(pages))
     note("github-ledger-identity")
     if any(observed.get(name) != identity for name, identity in ledger.items()):
         raise Unavailable()
@@ -199,14 +269,18 @@ def run_from_workflow(env):
         deadline = monotonic() + _VERIFY_SECONDS
         note("oidc-request")
         token = _mint_job_token(env, AUDIENCE)
+        note("github-read-token")
+        get_json = _scoped_github_reader(env.get("POINTIFY_LIBRARY_GITHUB_READ_TOKEN"), reviewed, deadline=deadline)
         def inventory():
             _check(deadline)
-            result = _read_inventory(reviewed, note=note)
+            result = _read_inventory(reviewed, note=note, get_json=get_json)
             _check(deadline)
             return result
         report = review(alias, lambda body: _post(token, body, deadline=deadline), inventory, note=note)
         _check(deadline)
         return report
+    except ScopedGithubUnavailable as error:
+        raise ReviewPhaseUnavailable(phase, error.reason) from None
     except (Unavailable, ReconciliationUnavailable, TypeError, ValueError, KeyError, OSError):
         raise ReviewPhaseUnavailable(phase) from None
 
@@ -221,7 +295,8 @@ def main(env):
         with path.open("xb") as file:
             file.write(body)
     except ReviewPhaseUnavailable as error:
-        raise SystemExit(f"Scoped Regular inventory review unavailable: {error.phase}. No publication or adoption.") from None
+        reason = " / " + error.reason if error.reason else ""
+        raise SystemExit(f"Scoped Regular inventory review unavailable: {error.phase}{reason}. No publication or adoption.") from None
     except (Unavailable, ReconciliationUnavailable, TypeError, ValueError, KeyError, OSError):
         raise SystemExit("Scoped Regular inventory review unavailable: artifact. No publication or adoption.") from None
     counts = Counter(row["classification"] for row in report["rows"])

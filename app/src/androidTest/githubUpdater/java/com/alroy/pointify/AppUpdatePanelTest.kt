@@ -70,7 +70,10 @@ class AppUpdatePanelTest {
             compose.onNodeWithTag("update-auto-check").assertIsOff().performClick()
             compose.onNodeWithTag("update-auto-check").assertIsOn()
             assertTrue(ForegroundUpdateChecks.enabled(context))
-            assertEquals(permission, context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS))
+            assertEquals(
+                permission,
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            )
             compose.runOnIdle { shown.value = false }
             compose.onNodeWithTag("update-auto-check").assertDoesNotExist()
             compose.runOnIdle { shown.value = true }
@@ -89,10 +92,15 @@ class AppUpdatePanelTest {
                 apkVersionCode = 999999999L
             )
             compose.runOnIdle {
-                store.recordIfCurrent(current.copy(sourceRevision = "stale"), UpdateSnapshot(1L, listOf(release)))
+                store.recordIfCurrent(
+                    current.copy(sourceRevision = "stale"),
+                    UpdateSnapshot(1L, listOf(release))
+                )
             }
             compose.onNodeWithTag("update-install").assertDoesNotExist()
-            compose.runOnIdle { store.recordIfCurrent(current, UpdateSnapshot(2L, listOf(release))) }
+            compose.runOnIdle {
+                store.recordIfCurrent(current, UpdateSnapshot(2L, listOf(release)))
+            }
             compose.onNodeWithTag("update-install").assertIsEnabled()
             compose.onNodeWithTag("update-install-ready").assertDoesNotExist()
             compose.runOnIdle { store.recordIfCurrent(current, UpdateSnapshot(3L, emptyList())) }

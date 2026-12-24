@@ -3,10 +3,18 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Stage initial publication or refresh the existing protected public release
+        description: Stage initial, refresh full, or recover explicitly reviewed selected pairs
         type: choice
         default: stage
-        options: [stage, refresh-public]
+        options: [stage, refresh-public, recover-selected]
+      reviewed_sha:
+        description: Exact reviewed main SHA (recover-selected only)
+        type: string
+        required: false
+      reviewed_selection:
+        description: Canonical compact JSON map stem to [PNG sha256, profile sha256] (recover-selected only)
+        type: string
+        required: false
       wake:
         description: Optional opaque wake selector, not publication authority
         type: string
@@ -44,6 +52,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           POINTIFY_LIBRARY_OPERATION: ${{ inputs.operation }}
           POINTIFY_LIBRARY_WAKE: ${{ inputs.wake }}
+          POINTIFY_LIBRARY_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          POINTIFY_LIBRARY_REVIEWED_SELECTION: ${{ inputs.reviewed_selection }}
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python scripts/stage_cursor_library_publication_workflow.py

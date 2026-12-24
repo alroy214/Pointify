@@ -106,6 +106,7 @@ internal enum class DetailAnchor(val key: String) {
     Precision("precision"),
     Appearance("appearance"),
     ScalingSettings("scaling_settings"),
+    Updates("updates"),
     About("about"),
     Backup("backup"),
     MyCommunityShapes("my_community_shapes");

@@ -82,10 +82,21 @@ internal fun Studio(
     engine: PointerEngine,
     backupRequested: Boolean = false,
     overlay: @Composable () -> Unit = {},
+    updatesRequested: Boolean = false,
+    onUpdatesRequestHandled: () -> Unit = {},
     onBackupRequestHandled: () -> Unit = {}
 ) {
     CommunityStudioScope(store, images) {
-        StudioSessionContent(state, store, images, engine, backupRequested, onBackupRequestHandled)
+        StudioSessionContent(
+            state,
+            store,
+            images,
+            engine,
+            backupRequested,
+            onBackupRequestHandled,
+            updatesRequested,
+            onUpdatesRequestHandled
+        )
         overlay()
     }
 }
@@ -98,7 +109,9 @@ private fun StudioSessionContent(
     images: LocalImages,
     engine: PointerEngine,
     backupRequested: Boolean,
-    onBackupRequestHandled: () -> Unit
+    onBackupRequestHandled: () -> Unit,
+    updatesRequested: Boolean,
+    onUpdatesRequestHandled: () -> Unit
 ) {
     val bindings = rememberStudioBindings(state, store, images, engine)
     val actions = rememberStudioActions(bindings)
@@ -115,6 +128,7 @@ private fun StudioSessionContent(
         account::close,
         onBackupRequestHandled
     )
+    bindings.OpenUpdates(updatesRequested, canNavigate, account::close, onUpdatesRequestHandled)
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
     val keyboard = bindings.EditorKeyboard(!account.showing, actions.editorActions::saveCurrent)
@@ -201,6 +215,22 @@ private class StudioBindings(
                 beforeOpen()
                 navigation.expand(Screen.Settings, DetailAnchor.Backup)
                 onHandled()
+            }
+        }
+    }
+
+    @Composable
+    fun OpenUpdates(
+        updatesRequested: Boolean,
+        canNavigate: Boolean,
+        closeAccount: () -> Unit,
+        onUpdatesRequestHandled: () -> Unit
+    ) {
+        LaunchedEffect(updatesRequested, canNavigate) {
+            if (updatesRequested && canNavigate) {
+                closeAccount()
+                navigation.expand(Screen.Settings, DetailAnchor.Updates)
+                onUpdatesRequestHandled()
             }
         }
     }

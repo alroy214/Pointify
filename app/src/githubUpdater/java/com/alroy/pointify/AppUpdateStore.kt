@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import java.io.IOException
 import java.util.UUID
@@ -101,6 +102,23 @@ internal class AppUpdateStore(private val context: Context) {
         UpdateSnapshot(json.getLong("checkedAt"), releases)
     } catch (_: JSONException) {
         null
+    }
+
+    /** Observe only the selected source's stored result; never start a fetch from the UI. */
+    fun observeSnapshot(
+        requested: () -> UpdatePreferences,
+        onSnapshot: (UpdateSnapshot?) -> Unit
+    ): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            val source = requested()
+            if (key == "result-${source.channel.name}" && settings().isCurrentSource(source)) {
+                onSnapshot(snapshot(source))
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        val source = requested()
+        if (settings().isCurrentSource(source)) onSnapshot(snapshot(source))
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     fun ensureCurrentSource(requested: UpdatePreferences) {
@@ -205,4 +223,40 @@ internal object AppUpdates {
             store.recordIfCurrent(settings, snapshot)
             snapshot
         }
+
+    /** Never queue an automatic discovery behind a manual one or retain a stale source. */
+    suspend fun checkForeground(
+        context: Context,
+        settings: UpdatePreferences,
+        allowed: () -> Boolean
+    ): UpdateSnapshot? {
+        if (!allowed() || !mutex.tryLock()) return null
+        return try {
+            if (canUpdate(context, settings.channel)) {
+                readForeground(context, settings, allowed)
+            } else {
+                null
+            }
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    private suspend fun readForeground(
+        context: Context,
+        settings: UpdatePreferences,
+        allowed: () -> Boolean
+    ): UpdateSnapshot? {
+        val store = AppUpdateStore(context)
+        val current = { allowed() && store.settings().isCurrentSource(settings) }
+        if (!current()) return null
+        val releases = AppUpdateChecker.history(settings, context.packageName, current)
+        return if (current()) {
+            val snapshot = UpdateSnapshot(System.currentTimeMillis(), releases)
+            store.recordIfCurrent(settings, snapshot)
+            snapshot.takeIf { current() }
+        } else {
+            null
+        }
+    }
 }

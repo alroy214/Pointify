@@ -91,6 +91,7 @@ private fun communityIconState(label: Int): CommunityIconState = when (label) {
     R.string.studio_community_on_server,
     R.string.library_community_published,
     R.string.library_community_hidden,
+    R.string.expert_individual_hidden,
     R.string.studio_community_published_local_edits,
     R.string.studio_community_hidden_local_edits,
     R.string.studio_community_update_pending -> CommunityIconState.OnServer

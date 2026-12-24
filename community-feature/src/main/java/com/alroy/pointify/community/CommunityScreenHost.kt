@@ -127,7 +127,7 @@ fun CommunityScreenHost(
                     designActions = designActions.takeIf { state.collection == CatalogCollection.DESIGNS },
                     onPublishEmpty = if (allowPublish) controller::openPublish else null,
                     header = {
-                        GalleryActions(
+                        CommunityDiscoveryHeader(
                             state.order, controller::order, controller::refresh, controller::openPublish,
                             onMyDesigns, galleryFooter != null || !allowPublish,
                             showSort = state.collection == CatalogCollection.DESIGNS && !showingMine,
@@ -200,7 +200,7 @@ fun CommunityScreenHost(
 }
 
 @Composable
-private fun GalleryActions(
+fun CommunityDiscoveryHeader(
     order: CatalogOrder,
     onOrder: (CatalogOrder) -> Unit,
     onRefresh: () -> Unit,

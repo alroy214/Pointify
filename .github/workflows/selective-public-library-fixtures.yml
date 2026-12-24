@@ -6,6 +6,9 @@ on:
     paths:
       - .github/workflows/selective-public-library-fixtures.yml
       - scripts/selective_public_library_recovery.py
+      - scripts/recover_exact_legacy_two_workflow.py
+      - scripts/plan_exact_legacy_candidate.py
+      - scripts/plan_exact_regular_adoption.py
       - scripts/selected_regular_library_client.py
       - scripts/test_selective_public_library_recovery.py
       - scripts/refresh_managed_public_cursor_library.py
@@ -40,3 +43,6 @@ jobs:
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
             "$python_bin" -m unittest -v test_selective_public_library_recovery test_refresh_managed_public_cursor_library test_stage_cursor_library_publication_workflow
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
+            "$python_bin" scripts/recover_exact_legacy_two_workflow.py

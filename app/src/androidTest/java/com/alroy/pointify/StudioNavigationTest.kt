@@ -416,6 +416,33 @@ class StudioNavigationTest {
         compose.waitForIdle()
     }
 
+    private fun savedFixtureCount(): Int = compose.runOnIdle {
+        val model = ViewModelProvider(compose.activity)[StudioViewModel::class.java]
+        model.state.value?.saved?.count { it.name == "Test pointer" } ?: 0
+    }
+
+    private fun waitForSavedDialog(fixtureBefore: Int) {
+        try {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
+            }
+        } catch (error: ComposeTimeoutException) {
+            fun shown(resource: Int): Boolean = compose.onAllNodesWithText(
+                compose.activity.getString(resource)
+            ).fetchSemanticsNodes().isNotEmpty()
+            val saving = shown(R.string.status_saving_design)
+            val failed = shown(R.string.status_save_design_failed)
+            val committed = savedFixtureCount() > fixtureBefore
+            val updateAvailable = compose.onAllNodesWithTag("save-design")
+                .fetchSemanticsNodes().isNotEmpty()
+            throw AssertionError(
+                "Save dialog timeout: saving=$saving; failure=$failed; " +
+                    "fixtureObserved=$committed; updateAction=$updateAvailable",
+                error
+            )
+        }
+    }
+
     private fun saveAndUpdateDesigns() {
         enterEditor()
         changeSize()
@@ -423,10 +450,10 @@ class StudioNavigationTest {
         compose.onNodeWithText("Mouse Design 1").assertExists()
         compose.onNodeWithTag("design-name").performTextInput("Test pointer")
         compose.onNodeWithText("Mouse Design 1").assertDoesNotExist()
-        compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
-        }
+        val fixtureBefore = savedFixtureCount()
+        compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog()))
+            .assertIsEnabled().performClick()
+        waitForSavedDialog(fixtureBefore)
         compose.waitForIdle()
         compose.onNodeWithTag("editor-export").assertDoesNotExist()
         compose.onNodeWithTag("editor-share").assertDoesNotExist()

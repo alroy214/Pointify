@@ -824,4 +824,57 @@ class SharedCreatorPublicationTest(unittest.TestCase):
             self.assertTrue(callable(typed))
             exact.assert_called_once_with(exact_regular=True)
             retirement.assert_not_called()
-
+    def test_unmounted_typed_retirement_reproves_chosen_hidden_incarnation_without_assets(self):
+        from dataclasses import replace
+        from regular_event_v2_adapter import (prepare_from_committed, prepare_retired_from_committed,
+                                              receive_current, receive_retired, _json)
+        from regular_firestore_contract import CommittedRegularChoice
+        db = self.new_fixture()
+        self.assertEqual(invoke(db, Mock(return_value=False), "finalize", creator_enrollment=True)[0], "200 OK")
+        key, = [key for key in db.rows if key[0] == "regularGalleryDelivery"]
+        stable = key[1]
+        current = prepare_from_committed(db, stable, enabled=True)
+        choice = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        with self.assertRaises(ValueError):
+            prepare_retired_from_committed(db, choice, enabled=True)
+        db.hide()
+        db.transact(lambda tx: prepare_regular_reconcile_delivery(
+            db, tx, ACTOR, slot=1, incarnation_hint=INCARNATION, enabled=True))
+        chosen = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        before = list(db.commits)
+        with self.assertRaises(ValueError):
+            prepare_retired_from_committed(db, chosen)
+        with self.assertRaises(Exception):
+            prepare_retired_from_committed(db, replace(chosen, revision=chosen.revision+1), enabled=True)
+        with patch("regular_firestore_contract.verify_original_regular_png", side_effect=AssertionError("no asset reads")):
+            event = prepare_retired_from_committed(db, chosen, enabled=True)
+            self.assertEqual(event.stem, current.metadata["stem"])
+            self.assertEqual(event.locator, current.locator)
+            self.assertEqual(event.envelope.revision, current.envelope.revision + 1)
+            self.assertIsNone(event.envelope.commitment)
+            self.assertEqual(event, receive_retired(db, event.wire(), enabled=True))
+        self.assertEqual(set(event.receipt()), {"schema", "kind", "locator", "event", "stem"})
+        self.assertNotIn(stable, json.dumps(event.receipt()))
+        self.assertNotIn(UID, json.dumps(event.receipt()))
+        self.assertEqual(before, db.commits)
+        with self.assertRaises(Exception):
+            receive_current(db, event.wire(), enabled=True)
+        with self.assertRaises(Exception):
+            receive_retired(db, current.dispatch_inputs()["event"], enabled=True)
+        wire = json.loads(event.wire())
+        for edit in ({"creatorAlias":"f"*32}, {"publicationId":"f"*32},
+                     {"event":wire["event"] | {"revision":event.envelope.revision+1}},
+                     {"event":wire["event"] | {"commitment":"f"*64}},
+                     {"event":wire["event"] | {"fence":"f"*64}}, {"stem":event.stem}):
+            with self.subTest(edit=edit), self.assertRaises(Exception):
+                receive_retired(db, _json(wire | edit).decode("ascii"), enabled=True)
+        marker = db.rows[db.marker]
+        db.rows[db.marker] = Document(marker.version, marker.fields | {"ownerManualHide": None})
+        with self.assertRaises(Exception):
+            receive_retired(db, event.wire(), enabled=True)
+        db.rows[db.marker] = marker
+        parent, operation = native_erasure_operation_path(UID)
+        db.rows[(parent, operation)] = Document(HIDDEN, {"state":"pending"})
+        with self.assertRaises(Exception):
+            receive_retired(db, event.wire(), enabled=True)
+        self.assertEqual(before, db.commits)

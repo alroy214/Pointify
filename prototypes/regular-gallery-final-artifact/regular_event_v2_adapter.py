@@ -4,15 +4,14 @@ Sender must receive the stable selector from the existing committed native
 server callback, not from app content. Consumer must authenticate using the
 existing exact Gallery App-event writer claims before calling receive_current.
 No new transport authority, dispatch, writes, or workflow activation here.
-An independently reviewed, same-snapshot title/consent witness reader is still
-required: generic Vector/Community cursor/Pointer N labels are NOT proof.
+Public names are finite system-generated labels from exact canonical vector
+colors/shapes; no local name, source title, prompt, or other user free text.
 Only current Regular publication is implemented; retirement is a separate lane.
 """
 from dataclasses import dataclass
 from hashlib import sha256
 import json
 import re
-from unicodedata import category
 
 from creator_portfolio_enrollment import _private_owner_path, resolve_creator_enrollment
 from creator_portfolio_guest import _opaque
@@ -61,19 +60,52 @@ class PublicLocator:
                       "publicationId": self.publication_id})
 
 
-@dataclass(frozen=True, repr=False)
-class VerifiedTitle:
-    """Private same-transaction witness from future trusted metadata adapter.
+# Versioned finite vocabulary. Display labels are not identity; distinct markers
+# may share a label. Existing reviewed historical names remain separate overrides.
+NAME_POLICY = "regular-color-shape-v1"
+_SHAPE_LABELS = {
+    "Arrow": "Arrow", "ClassicArrow": "Classic Arrow", "SlimArrow": "Slim Arrow",
+    "LinkHand": "Link Hand", "TextBeam": "Text Beam", "Dot": "Dot", "Ring": "Ring",
+    "Diamond": "Diamond", "Triangle": "Triangle", "Cross": "Cross", "ModernDex": "Modern DeX",
+}
+_PALETTE = (
+    ("Black", 0x101010), ("Charcoal", 0x30353A), ("Slate", 0x65717B),
+    ("Silver", 0xB0B6BE), ("White", 0xFFFFFF), ("Ivory", 0xFFF3D8),
+    ("Red", 0xCC383C), ("Coral", 0xF0785B), ("Amber", 0xDFA84C), ("Gold", 0xF2CD50),
+    ("Olive", 0x7E893A), ("Emerald", 0x249761), ("Mint", 0x86C8AB), ("Teal", 0x2D9FA3),
+    ("Aqua", 0x5CCBDE), ("Blue", 0x447ACF), ("Navy", 0x223968), ("Violet", 0x8358C6),
+    ("Lavender", 0xC0ACDF), ("Rose", 0xD46A9B), ("Brown", 0x80513A),
+)
+_NEUTRAL = frozenset({"Black", "Charcoal", "Slate", "Silver", "White"})
+_PROFILE_KEYS = frozenset({"format", "version", "name", "shape", "fill", "outline", "size", "stroke",
+                           "opacity", "x", "y", "image"})
 
-    Boolean is an adapter obligation, NOT user-supplied authority or a new grant.
-    Its identity and exact source revision must match the native receipt below.
-    """
-    stable_id: str
-    source_version: str
-    owner_uid: str
-    generation: int
-    title: str
-    explicitly_public: bool
+
+def _color(argb):
+    _need(type(argb) is int and -16777216 <= argb <= -1)
+    rgb = argb & 0xFFFFFF
+
+    def distance(entry):
+        return sum((((rgb >> shift) & 255) - ((entry[1] >> shift) & 255)) ** 2 for shift in (16, 8, 0))
+
+    # Ordered table is the explicit tie-break; no randomness or locale.
+    return min(_PALETTE, key=distance)[0]
+
+
+def generated_regular_title(profile, expected_digest):
+    """Pure, receipt-bound naming from the canonical public vector profile only."""
+    _need(type(profile) is bytes and 0 < len(profile) <= 8192 and _hex(expected_digest)
+          and sha256(profile).hexdigest() == expected_digest)
+    value = json.loads(profile.decode("utf-8"), object_pairs_hook=_pairs)
+    _need(type(value) is dict and set(value) == _PROFILE_KEYS and value["format"] == "pointify-profile"
+          and type(value["version"]) is int and value["version"] == 1 and value["image"] is None
+          and value["name"] == "Community cursor" and type(value["shape"]) is str
+          and value["shape"] in _SHAPE_LABELS)
+    fill, outline = _color(value["fill"]), _color(value["outline"])
+    color = outline if fill in _NEUTRAL and outline not in _NEUTRAL else fill
+    title = color + " " + _SHAPE_LABELS[value["shape"]]
+    _need(1 <= len(title) <= 40)
+    return title
 
 
 @dataclass(frozen=True, repr=False)
@@ -116,8 +148,8 @@ def _locator(scope, slot):
     return PublicLocator(scope.alias, _opaque(scope, "regular", f"{scope.uid}_{slot}"))
 
 
-def _read_current(db, tx, scope, slot, title_reader, *, expected_stable=None):
-    _need(callable(title_reader) and type(slot) is int and 1 <= slot <= 10)
+def _read_current(db, tx, scope, slot, *, expected_stable=None):
+    _need(type(slot) is int and 1 <= slot <= 10)
     observed, assets, version = _observe_regular_visibility(
         db, tx, scope.uid, slot, with_assets=True, with_descriptor=True, require_catalog_reverse=True,
     )
@@ -127,18 +159,13 @@ def _read_current(db, tx, scope, slot, title_reader, *, expected_stable=None):
     row, = db.read(tx, _delivery_path(stable), require_complete=True)
     delivery = _delivery_row(row, stable)
     _need(delivery is not None and delivery["visibility"] == "current" and delivery["sourceVersion"] == version)
-    title = title_reader(db, tx, stable, version, scope.uid, scope.generation)
-    _need(type(title) is VerifiedTitle and title.explicitly_public is True
-          and (title.stable_id, title.source_version, title.owner_uid, title.generation)
-          == (stable, version, scope.uid, scope.generation)
-          and type(title.title) is str and 1 <= len(title.title) <= 80 and title.title == title.title.strip()
-          and not any(category(ch).startswith("C") for ch in title.title))
+    title = generated_regular_title(assets["profile"], observed.get("profileSha256"))
     descriptor = assets["descriptor"]
     stem = "cursor-" + sha256(("pointify-regular-descriptor-stem-v1\n" + stable).encode("ascii")).hexdigest()
     _need(type(descriptor) is dict and set(descriptor) == {"kind", "stem", "caption", "publishedAt"}
           and descriptor["kind"] == "vector" and descriptor["stem"] == stem and descriptor["caption"] == "Vector")
     locator = _locator(scope, slot)
-    meta = {"kind": "vector", "stem": stem, "title": title.title, "creatorAlias": scope.alias,
+    meta = {"kind": "vector", "stem": stem, "title": title, "namePolicy": NAME_POLICY, "creatorAlias": scope.alias,
             "creatorName": scope.public_name, "publicationId": locator.publication_id,
             "publishedAt": descriptor["publishedAt"]}
     metadata_digest = _hash(meta)
@@ -154,10 +181,9 @@ def _read_current(db, tx, scope, slot, title_reader, *, expected_stable=None):
     return RegularEvent(locator, envelope, meta, assets["png"], assets["profile"])
 
 
-def prepare_from_committed(db, stable, *, title_reader=None, enabled=False):
+def prepare_from_committed(db, stable, *, enabled=False):
     """Trusted post-commit sender seam. Same transaction re-proves all inputs."""
-    _need(enabled is True and getattr(db, "prefix", None) == PREFIX and _hex(stable)
-          and callable(title_reader))
+    _need(enabled is True and getattr(db, "prefix", None) == PREFIX and _hex(stable))
 
     def read(tx):
         reverse, = db.read(tx, ("regularGalleryStableReverse", stable), require_complete=True)
@@ -173,19 +199,19 @@ def prepare_from_committed(db, stable, *, title_reader=None, enabled=False):
         _need(owner is not None and _is_alias(owner.fields.get("alias")))
         scope = resolve_creator_enrollment(db, tx, owner.fields["alias"])
         _need(scope.uid == uid and scope.generation == generation)
-        result = _read_current(db, tx, scope, slot, title_reader, expected_stable=stable)
+        result = _read_current(db, tx, scope, slot, expected_stable=stable)
         return result, []
 
     return db.transact(read, read_only=True)
 
 
-def receive_current(db, raw, *, title_reader=None, enabled=False):
+def receive_current(db, raw, *, enabled=False):
     """Trusted authenticated receiver seam; request is a locator, not authority.
 
     No partial output or stale retry. Reinvoke just before any future promotion
     and compare same envelope (then enforce #731 ledger CAS and byte readback).
     """
-    _need(enabled is True and getattr(db, "prefix", None) == PREFIX and callable(title_reader))
+    _need(enabled is True and getattr(db, "prefix", None) == PREFIX)
     locator, candidate = _decode(raw)
 
     def read(tx):
@@ -195,7 +221,7 @@ def receive_current(db, raw, *, title_reader=None, enabled=False):
               and owner.fields.get("alias") == scope.alias)
         slots = [slot for slot in range(1, 11) if _locator(scope, slot) == locator]
         _need(len(slots) == 1)
-        result = _read_current(db, tx, scope, slots[0], title_reader)
+        result = _read_current(db, tx, scope, slots[0])
         _need(result.locator == locator and classify_against_current(candidate, result.envelope) == "apply")
         return result, []
 

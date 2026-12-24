@@ -1,8 +1,8 @@
 """Explicitly reviewed additive recovery, never a partial full-library manifest.
 
-No caller or workflow activates this lane. A normal separately approved caller must
-supply exact stem/digest pairs, fresh authoritative whole-library evidence and the
-fixed managed release. Never retire, overwrite or infer creator attribution.
+Normal separately approved callers supply exact target proofs and the fixed managed
+release. Never retire, overwrite or infer creator attribution. The selected proof is
+separate from established whole-library reconciliation.
 """
 from copy import deepcopy
 from dataclasses import dataclass
@@ -184,6 +184,131 @@ def recover_selected_public_library(bundle, *, selected, read_current_bundle, ca
             raise Unavailable()
         actual, identity = _row_identity(release.upload_asset(release_id, name, payloads[name]))
         if (actual != name or identity[1:] != (len(payloads[name]), expected[name])
+                or identity[0] in {row[0] for row in inventory.values()}):
+            raise Unavailable()
+        inventory[name] = identity
+    if observe() != inventory or not plan.tracked <= inventory.keys():
+        raise Unavailable()
+    final_files = dict(plan.files)
+    final_files[LEDGER] = _ledger_text(release_id, {name: inventory[name] for name in plan.tracked})
+
+    def immediately_before_pages():
+        assert_fresh()
+        if observe() != inventory or candidate.read_selective_context() != (index, pages, ledger):
+            raise Unavailable()
+
+    return candidate.stage(final_files, (), (), before_update=immediately_before_pages), len(plan.missing)
+
+
+def plan_exact_selected_recovery(proof, *, alias, selected, index, pages, prior_ledger, release_id, inventory):
+    """Add only freshly proved target rows; never assert unrelated rows are current.
+
+    An absent ledger becomes a deliberately partial ledger of selected new pairs.
+    Existing untracked pages/assets/creator links must await a separate complete
+    reconciliation; their current GitHub links are not source visibility evidence.
+    """
+    from hashlib import sha256
+    from render_creator_github_files import _rows, _library_image, _library_title, LIBRARY_CREATOR_PLACEHOLDER
+    from selected_regular_library_client import SelectedRegularProof, request_for
+
+    targets = request_for(alias, selected)["targets"]
+    if (type(proof) is not SelectedRegularProof or proof.alias != alias
+            or type(proof.rows) is not tuple or type(proof.assets) is not dict
+            or len(proof.rows) != len(targets) or type(index) is not str or not index.endswith("\n")
+            or type(pages) is not dict or type(inventory) is not dict
+            or type(release_id) is not int or release_id <= 0):
+        raise Unavailable()
+    if any(type(stem) is not str or not STEM.fullmatch(stem) or type(page) is not str
+           or not page.endswith("\n") for stem, page in pages.items()):
+        raise Unavailable()
+    prior = frozenset(pages)
+    browsed = frozenset(BROWSED.findall(index))
+    if not browsed <= prior:
+        raise Unavailable()
+    for stem in browsed:
+        # Only verify unchanged public GitHub link structure, not current Firebase visibility.
+        if (not _names(stem) <= inventory.keys()
+                or any(LIBRARY_RELEASE + name not in pages[stem] for name in _names(stem))):
+            raise Unavailable()
+    ledger = _ledger_ids(prior_ledger, release_id, prior)
+    if any(inventory.get(name) != identity for name, identity in ledger.items()):
+        raise Unavailable()
+    if len({identity[0] for identity in inventory.values()}) != len(inventory):
+        raise Unavailable()
+    selected_names = {name for stem in selected for name in _names(stem)}
+    if (set(selected) & (prior | LIBRARY_UNLISTED_STEMS) or selected_names & inventory.keys()
+            or proof.assets.keys() != selected_names or len(selected_names) > MAX_GITHUB_OPS):
+        raise Unavailable()
+    rows = _rows(list(proof.rows), frozenset(selected))
+    if tuple(row["stem"] for row in rows) != tuple(target["stem"] for target in targets):
+        raise Unavailable()
+    for target, row in zip(targets, rows, strict=True):
+        if row["kind"] != "vector" or row["caption"] != "Vector":
+            raise Unavailable()
+        for suffix, key in (("png", "pngSha256"), ("pointify", "profileSha256")):
+            body = proof.assets[row["stem"] + "." + suffix]
+            if type(body) is not bytes or sha256(body).hexdigest() != target[key]:
+                raise Unavailable()
+    files = {f"{LIBRARY_DIR}/cursors/{stem}.md": page for stem, page in pages.items()}
+    for row in rows:
+        stem, title = row["stem"], _library_title(row)
+        path = f"{LIBRARY_DIR}/cursors/{stem}.md"
+        if path in files:
+            raise Unavailable()
+        files[path] = "\n\n".join((
+            f"# {title}", "Type: Regular", LIBRARY_CREATOR_PLACEHOLDER,
+            f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, title, 260)}</a>',
+            (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
+             f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
+            "[Back to the cursor library](../README.md)",
+        )) + "\n"
+    files[INDEX] = _add_regular_cards(index, rows)
+    if len(files) + 1 > MAX_FILES:
+        raise Unavailable()
+    return RecoveryPlan(files, tuple(sorted(selected_names)), frozenset(ledger) | selected_names)
+
+
+def recover_exact_selected_public_library(proof, *, alias, selected, read_current_proof, candidate, release):
+    """Existing create-only bracket, but only fresh selected authority is needed.
+
+    No fallback to whole proof or stored receipts, no adoption, deletion or replacement.
+    The existing full reconciliation remains an independent operation.
+    """
+    from hashlib import sha256
+    if not callable(read_current_proof):
+        raise Unavailable()
+    baseline = deepcopy(proof)
+    release_id = release.release_id()
+
+    def assert_fresh():
+        if read_current_proof() != baseline:
+            raise Unavailable()
+
+    def observe():
+        candidate.assert_current_main()
+        if release.release_id() != release_id:
+            raise Unavailable()
+        rows = release.list_assets(release_id)
+        result = dict(_row_identity(row) for row in rows.values())
+        if (result.keys() != rows.keys() or len({x[0] for x in result.values()}) != len(result)
+                or len(result) > MAX_FILES * 2):
+            raise Unavailable()
+        return result
+
+    index, pages, ledger = candidate.read_selective_context()
+    inventory = observe()
+    plan = plan_exact_selected_recovery(baseline, alias=alias, selected=selected, index=index, pages=pages,
+                                        prior_ledger=ledger, release_id=release_id, inventory=inventory)
+    candidate.preflight(set(plan.files) | {LEDGER}, ())
+    assert_fresh()
+    if observe() != inventory:
+        raise Unavailable()
+    for name in plan.missing:
+        if observe() != inventory:
+            raise Unavailable()
+        payload = baseline.assets[name]
+        actual, identity = _row_identity(release.upload_asset(release_id, name, payload))
+        if (actual != name or identity[1:] != (len(payload), sha256(payload).hexdigest())
                 or identity[0] in {row[0] for row in inventory.values()}):
             raise Unavailable()
         inventory[name] = identity

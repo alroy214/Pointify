@@ -8,10 +8,11 @@ from library_release_assets import HEX, STEM, Unavailable, _manifest, valid_gith
 from managed_cursor_library_draft import DRAFT_MAX_FILES, DraftLibraryRelease, confirm_private_draft_assets
 from refresh_managed_public_cursor_library import ManagedPublicCandidate, ManagedPublicRelease, refresh_existing_public_library
 from publish_github_gallery import GitHub
-from selective_public_library_recovery import SelectivePublicCandidate, recover_selected_public_library
+from selective_public_library_recovery import SelectivePublicCandidate, recover_exact_selected_public_library
+from selected_regular_library_client import OPAQUE, SELECTED_DIAGNOSTICS, open_selected_session, request_for
 from stage_moderated_cursor_library import stage_moderated_library
 from verify_public_cursor_library_workflow import (
-    FRESH_DIAGNOSTICS, _EXPECTED, _captured_snapshot, _open_verified_session,
+    BUNDLE_DIAGNOSTICS, FRESH_DIAGNOSTICS, _EXPECTED, _captured_snapshot, _open_verified_session,
 )
 
 WORKFLOW_REF = "alroy214/Pointify/.github/workflows/community-cursor-library-publish.yml@refs/heads/main"
@@ -27,8 +28,8 @@ _PHASES = frozenset({
     "github-refresh-bundle", "github-refresh-baseline", "github-refresh-release-inventory",
     "github-refresh-stale-unledgered", "github-refresh-eligibility", "github-refresh-candidate-preflight",
     "github-refresh-public-assets", "github-refresh-candidate-stage",
-    "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "github-selective-recovery", "unexpected",
-}) | FRESH_DIAGNOSTICS
+    "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "github-selective-recovery", "render-selected-proof", "unexpected",
+}) | FRESH_DIAGNOSTICS | BUNDLE_DIAGNOSTICS | SELECTED_DIAGNOSTICS
 
 
 class WriterUnavailable(Unavailable):
@@ -40,12 +41,14 @@ class WriterUnavailable(Unavailable):
 def _reviewed_selection(env, commit, operation, wake):
     raw = env.get("POINTIFY_LIBRARY_REVIEWED_SELECTION", "")
     reviewed = env.get("POINTIFY_LIBRARY_REVIEWED_SHA", "")
+    alias = env.get("POINTIFY_LIBRARY_REVIEWED_CREATOR", "")
     if operation != "recover-selected":
-        if raw or reviewed:
+        if raw or reviewed or alias:
             raise WriterUnavailable("writer-identity")
         return None
     if (wake or reviewed != commit or env.get("GITHUB_WORKFLOW_SHA") != commit
             or env.get("GITHUB_RUN_ATTEMPT") != "1" or type(raw) is not str
+            or type(alias) is not str or OPAQUE.fullmatch(alias) is None
             or not 1 <= len(raw) <= 1024):
         raise WriterUnavailable("writer-identity")
 
@@ -61,12 +64,15 @@ def _reviewed_selection(env, commit, operation, wake):
                 or json.dumps(parsed, sort_keys=True, separators=(",", ":")) != raw):
             raise ValueError()
         if any(type(stem) is not str or not STEM.fullmatch(stem) or type(pair) is not list
-               or len(pair) != 2 or any(type(digest) is not str or not HEX.fullmatch(digest) for digest in pair)
+               or len(pair) != 3 or any(type(digest) is not str or not HEX.fullmatch(digest) for digest in pair[:2])
+               or type(pair[2]) is not str or OPAQUE.fullmatch(pair[2]) is None
                for stem, pair in parsed.items()):
             raise ValueError()
-    except (TypeError, ValueError):
+        mapping = {stem: tuple(pair) for stem, pair in parsed.items()}
+        request_for(alias, mapping)
+    except (Unavailable, TypeError, ValueError):
         raise WriterUnavailable("writer-identity") from None
-    return {stem: tuple(pair) for stem, pair in parsed.items()}
+    return alias, mapping
 
 
 def stage_from_workflow(env):
@@ -92,19 +98,22 @@ def stage_from_workflow(env):
         phase = value if value in _PHASES else "unexpected"
 
     try:
+        if operation == "recover-selected":
+            alias, mapping = selected
+            proof, read = open_selected_session(env, alias=alias, selected=mapping,
+                                                job_identity=WRITER_ID, audience=AUDIENCE, note=note)
+            note("github-selective-recovery")
+            candidate = SelectivePublicCandidate(GitHub(token, commit), commit)
+            result, count = recover_exact_selected_public_library(
+                proof, alias=alias, selected=mapping, read_current_proof=read,
+                candidate=candidate, release=ManagedPublicRelease(token),
+            )
+            return "selective", result, count
         # Separately pinned Render identity supplies only read-only bytes and fresh proof.
         captured, assert_fresh = _open_verified_session(
             env, capture=True, job_identity=WRITER_ID, audience=AUDIENCE, note=note,
             defer_initial_refresh=True,
         )
-        if operation == "recover-selected":
-            note("github-selective-recovery")
-            candidate = SelectivePublicCandidate(GitHub(token, commit), commit)
-            result, count = recover_selected_public_library(
-                captured, selected=selected, read_current_bundle=_captured_snapshot(captured, assert_fresh),
-                candidate=candidate, release=ManagedPublicRelease(token),
-            )
-            return "selective", result, count
         if operation == "refresh-public":
             # A dispatch merely wakes this existing owner-protected job. All
             # eligibility comes from the independently verified full projection.

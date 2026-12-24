@@ -1,0 +1,38 @@
+name: Read-only creator Regular inventory fixtures
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/creator-regular-inventory-fixtures.yml'
+      - '.github/workflows/community-cursor-library.yml'
+      - 'scripts/review_missing_public_pairs.py'
+      - 'scripts/test_review_missing_public_pairs.py'
+      - 'scripts/review_creator_regular_inventory.py'
+      - 'scripts/test_review_creator_regular_inventory.py'
+permissions:
+  contents: read
+jobs:
+  synthetic-creator-regular-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned reader fixture dependency
+        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Exercise only no-write synthetic review fixtures without network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_bin="$(command -v python)"
+          fixture_home="$RUNNER_TEMP/pointify-creator-regular-fixtures"
+          mkdir -p "$fixture_home"
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
+            "$python_bin" -B -m unittest -v test_review_missing_public_pairs test_review_creator_regular_inventory

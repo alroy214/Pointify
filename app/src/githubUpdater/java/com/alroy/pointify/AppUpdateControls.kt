@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,13 @@ private class UpdateScreenState(context: Context) {
         AppUpdateSchedule.refresh(context, saved)
     }
 
+    fun observeSnapshot(): () -> Unit = store.observeSnapshot({ settings }) { result ->
+        if (snapshot != result) {
+            snapshot = result
+            if (status != CheckStatus.CHECKING) status = CheckStatus.IDLE
+        }
+    }
+
     fun stopLegacyAutomaticChecks(context: Context) {
         if (settings.automatic || settings.notify) {
             change(context, settings.copy(automatic = false, notify = false))
@@ -117,6 +125,10 @@ private fun UpdateScreen() {
     val validUrl = if (custom) CustomUpdateSource.validate(input) else null
     val dirty = custom && validUrl != state.settings.customSource
     val checking = state.status == CheckStatus.CHECKING && !dirty
+    DisposableEffect(state) {
+        val stop = state.observeSnapshot()
+        onDispose(stop)
+    }
     LaunchedEffect(state) { state.stopLegacyAutomaticChecks(context) }
     LaunchedEffect(state.settings.sourceRevision) {
         if (canUpdate) safely { AppUpdateDownload(context.applicationContext).discardStale() }

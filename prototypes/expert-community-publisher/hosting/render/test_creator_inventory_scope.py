@@ -1,6 +1,8 @@
 """Synthetic, network-free contract fixtures for the unmounted creator scope."""
 from contextlib import contextmanager, ExitStack, nullcontext
 from hashlib import sha256
+from io import BytesIO
+import json
 from types import SimpleNamespace as NS
 from unittest import TestCase, main
 from unittest.mock import patch
@@ -31,8 +33,7 @@ class FakeDB:
 
 
 def candidate(kind="native-regular", published=DATE):
-    return inventory._Candidate(kind, PUBLIC, "synthetic-private-source", DATE, published,
-                                {"status":"published", "ownerKey":"d"*64})
+    return inventory._Candidate(kind, PUBLIC, "synthetic-private-source", DATE, published)
 
 
 def asset():
@@ -61,8 +62,8 @@ class CreatorInventoryScopeTest(TestCase):
     def test_discovery_is_partial_creator_scope_only_and_never_emits_private_identity(self):
         with fixture() as (db, _):
             result = inventory.read_creator_inventory_scope(db, ALIAS)
-        self.assertEqual(result, {"schema":1, "kind":"creator-candidate-scope", "creatorAlias":ALIAS,
-                         "completeWithinCreator":True, "revision":REV, "unresolvedCount":1,
+        self.assertEqual(result, {"schema":1, "kind":"creator-regular-candidate-scope", "creatorAlias":ALIAS,
+                         "completeWithinRegular":True, "revision":REV, "unresolvedCount":1,
                          "rows":[{"type":"native-regular", "creatorAlias":ALIAS, "publicId":PUBLIC}]})
         self.assertEqual(db.transactions, [True])
         self.assertNotIn("synthetic", str(result))
@@ -73,7 +74,7 @@ class CreatorInventoryScopeTest(TestCase):
             read.assert_called_once_with(db, "synthetic-read-tx", row.internal_id,
                             source_version=row.version, published_at=row.published)
         self.assertEqual(db.transactions, [True])
-        self.assertEqual(proof["kind"], "creator-exact-proof-scope")
+        self.assertEqual(proof["kind"], "creator-regular-exact-proof-scope")
         self.assertEqual(proof["rows"][0]["status"], "verified")
         self.assertEqual(proof["rows"][0]["stem"], asset()["descriptor"]["stem"])
         self.assertEqual(proof["rows"][0]["pngSize"], len(asset()["png"]))
@@ -105,13 +106,11 @@ class CreatorInventoryScopeTest(TestCase):
                 with self.assertRaises(inventory.Unavailable):
                     inventory.read_creator_inventory_scope(db, ALIAS, expected_revision=REV, targets=targets)
 
-    def test_undated_expert_without_existing_guest_proof_stays_unresolved(self):
-        with fixture("expert", None) as (db, _), patch.object(inventory, "_expert") as exact:
-            proof = selected(db, "expert")
-            exact.assert_not_called()
-        self.assertEqual(db.transactions, [True, True])
-        self.assertEqual(proof["rows"], [{"type":"expert", "creatorAlias":ALIAS, "publicId":PUBLIC,
-                         "status":"unresolved", "revision":REV}])
+    def test_expert_target_is_outside_regular_scope_and_never_queries(self):
+        with fixture() as (db, _):
+            with self.assertRaises(inventory.Unavailable):
+                selected(db, "expert")
+            self.assertEqual(db.transactions, [])
 
     def test_legacy_before_exact_sidecar_and_after_guest_required(self):
         stored = asset()
@@ -134,6 +133,37 @@ class CreatorInventoryScopeTest(TestCase):
             post.return_value = object()
             with self.assertRaises(inventory.Unavailable):
                 selected(db, "legacy-regular")
+
+    def test_protected_route_default_off_actor_gate_and_exact_alias_before_db(self):
+        def response(app, data, *, alias=ALIAS, path=inventory.ROUTE):
+            body = json.dumps(data).encode("ascii")
+            status = []
+            env = {"PATH_INFO":path,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json",
+                   "CONTENT_LENGTH":str(len(body)), "wsgi.input":BytesIO(body), "HTTP_AUTHORIZATION":"Bearer synthetic"}
+            payload = b"".join(app(env, lambda code, headers: status.append(code)))
+            return status[0], json.loads(payload)
+        valid = {"schema":1,"creatorAlias":ALIAS,"expectedRevision":None,"targets":[]}
+        def no_db():
+            raise AssertionError("DB before authorization")
+        with patch("regular_gallery_github_read._verify", return_value=False) as verify:
+            app = inventory._make_inventory(no_db, object(), enabled=False, reviewed_alias=ALIAS)
+            self.assertTrue(response(app, valid)[0].startswith("404"))
+            verify.assert_not_called()
+            app = inventory._make_inventory(no_db, object(), enabled=True, reviewed_alias=ALIAS)
+            self.assertTrue(response(app, valid)[0].startswith("403"))
+            self.assertIn("actor_id", verify.call_args.kwargs["required"])
+        with patch("regular_gallery_github_read._verify", return_value=True):
+            app = inventory._make_inventory(no_db, object(), enabled=True, reviewed_alias=ALIAS)
+            wrong = dict(valid, creatorAlias="f"*32)
+            self.assertTrue(response(app, wrong)[0].startswith("400"))
+            expert = dict(valid, expectedRevision=REV, targets=[{"type":"expert","publicId":PUBLIC}])
+            self.assertTrue(response(app, expert)[0].startswith("400"))
+        with fixture() as (db, _), patch("regular_gallery_github_read._verify", return_value=True):
+            app = inventory._make_inventory(lambda: db, object(), enabled=True, reviewed_alias=ALIAS)
+            status, report = response(app, valid)
+            self.assertTrue(status.startswith("200"))
+            self.assertTrue(report["completeWithinRegular"])
+            self.assertNotIn("completeWithinCreator", report)
 
 
 if __name__ == "__main__":

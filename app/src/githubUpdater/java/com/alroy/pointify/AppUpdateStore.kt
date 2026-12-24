@@ -213,18 +213,32 @@ internal object AppUpdates {
         allowed: () -> Boolean
     ): UpdateSnapshot? {
         if (!allowed() || !mutex.tryLock()) return null
-        try {
-            if (!canUpdate(context, settings.channel)) return null
-            val store = AppUpdateStore(context)
-            val current = { allowed() && store.settings().isCurrentSource(settings) }
-            if (!current()) return null
-            val releases = AppUpdateChecker.history(settings, context.packageName, current)
-            if (!current()) return null
-            val snapshot = UpdateSnapshot(System.currentTimeMillis(), releases)
-            store.recordIfCurrent(settings, snapshot)
-            return snapshot.takeIf { current() }
+        return try {
+            if (canUpdate(context, settings.channel)) {
+                readForeground(context, settings, allowed)
+            } else {
+                null
+            }
         } finally {
             mutex.unlock()
+        }
+    }
+
+    private suspend fun readForeground(
+        context: Context,
+        settings: UpdatePreferences,
+        allowed: () -> Boolean
+    ): UpdateSnapshot? {
+        val store = AppUpdateStore(context)
+        val current = { allowed() && store.settings().isCurrentSource(settings) }
+        if (!current()) return null
+        val releases = AppUpdateChecker.history(settings, context.packageName, current)
+        return if (current()) {
+            val snapshot = UpdateSnapshot(System.currentTimeMillis(), releases)
+            store.recordIfCurrent(settings, snapshot)
+            snapshot.takeIf { current() }
+        } else {
+            null
         }
     }
 }

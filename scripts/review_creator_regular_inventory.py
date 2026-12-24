@@ -21,6 +21,14 @@ ROUTE = ORIGIN + "/api/expert/v2/gallery/library-creator-regular-inventory"
 MAX_RESPONSE = 16_384
 ARTIFACT_NAME = "pointify-creator-regular-review.json"
 
+DIAGNOSTIC_PHASES = frozenset(['workflow-flags','workflow-identity','reviewed-alias','oidc-request','github-inventory-before','github-inventory-after','github-context-main','github-context-release','github-context-assets','github-context-index','github-context-details','github-context-ledger','github-context-recheck','github-context-parse','github-ledger-parse','github-ledger-identity','source-discovery-before','source-target-proof','source-discovery-after','reconciliation','artifact'])
+
+
+class ReviewPhaseUnavailable(Unavailable):
+    def __init__(self, phase):
+        self.phase = phase if phase in DIAGNOSTIC_PHASES else "review-unavailable"
+        super().__init__(self.phase)
+
 
 class ScopeUnavailable(Unavailable):
     """Only explicit backend 503; unresolved target batch, never a retry grant."""
@@ -122,11 +130,14 @@ def _post(token, data, *, deadline):
         raise Unavailable() from None
 
 
-def _read_inventory(expected_main):
-    context = read_live_public_context(expected_main=expected_main)
+def _read_inventory(expected_main, note=lambda _: None):
+    context = read_live_public_context(expected_main=expected_main, note=note)
+    note("github-context-parse")
     commit, release_id, observed, _, browsed, _ = _public_context(context[:5])
     pages = context[3]
+    note("github-ledger-parse")
     ledger = _ledger_ids(_text(LEDGER, commit) if context[5] is True else None, release_id, set(pages))
+    note("github-ledger-identity")
     if any(observed.get(name) != identity for name, identity in ledger.items()):
         raise Unavailable()
     def rows(assets):
@@ -139,9 +150,11 @@ def _read_inventory(expected_main):
             "details":sorted(pages), "detailPairs":sorted(exact_details)}
 
 
-def review(alias, fetch, read_inventory):
+def review(alias, fetch, read_inventory, note=lambda _: None):
     """Scope only, immutable inventory and candidate revision bracket, no mutation."""
+    note("github-inventory-before")
     before_inventory = read_inventory()
+    note("source-discovery-before")
     before = _decode(fetch(_request(alias)), alias)
     revision = before["revision"]
     keys = creator_regular_keys(before, alias=alias)
@@ -150,6 +163,7 @@ def review(alias, fetch, read_inventory):
         ids = tuple((k, ident) for _, k, ident in keys if k == kind)
         for offset in range(0, len(ids), MAX_BATCH):
             targets = ids[offset:offset+MAX_BATCH]
+            note("source-target-proof")
             try:
                 proof = _decode(fetch(_request(alias, revision, targets)), alias, revision, targets)
             except ScopeUnavailable:
@@ -158,8 +172,11 @@ def review(alias, fetch, read_inventory):
                 proof = [{"type":k,"creatorAlias":alias,"publicId":i,"revision":revision,"status":"unresolved"}
                          for k, i in targets]
             batches.append(proof)
+    note("source-discovery-after")
     after = _decode(fetch(_request(alias)), alias)
+    note("github-inventory-after")
     after_inventory = read_inventory()
+    note("reconciliation")
     try:
         return reconcile_creator_regular(before, batches, after, before_inventory, after_inventory, alias=alias)
     except ReconciliationUnavailable:
@@ -167,21 +184,31 @@ def review(alias, fetch, read_inventory):
 
 
 def run_from_workflow(env):
-    if env.get("POINTIFY_LIBRARY_REVIEW_BOOTSTRAP") != "false" or env.get("POINTIFY_LIBRARY_PREPARE_BOOTSTRAP") != "false":
-        raise Unavailable()
-    reviewed = _reviewed_bootstrap_revision(env)
-    alias = env.get("POINTIFY_LIBRARY_CREATOR_ALIAS")
-    _request(alias)
-    deadline = monotonic() + _VERIFY_SECONDS
-    token = _mint_job_token(env, AUDIENCE)
-    def inventory():
+    phase = "workflow-flags"
+    def note(label):
+        nonlocal phase
+        phase = label if label in DIAGNOSTIC_PHASES else "review-unavailable"
+    try:
+        if env.get("POINTIFY_LIBRARY_REVIEW_BOOTSTRAP") != "false" or env.get("POINTIFY_LIBRARY_PREPARE_BOOTSTRAP") != "false":
+            raise Unavailable()
+        note("workflow-identity")
+        reviewed = _reviewed_bootstrap_revision(env)
+        note("reviewed-alias")
+        alias = env.get("POINTIFY_LIBRARY_CREATOR_ALIAS")
+        _request(alias)
+        deadline = monotonic() + _VERIFY_SECONDS
+        note("oidc-request")
+        token = _mint_job_token(env, AUDIENCE)
+        def inventory():
+            _check(deadline)
+            result = _read_inventory(reviewed, note=note)
+            _check(deadline)
+            return result
+        report = review(alias, lambda body: _post(token, body, deadline=deadline), inventory, note=note)
         _check(deadline)
-        result = _read_inventory(reviewed)
-        _check(deadline)
-        return result
-    report = review(alias, lambda body: _post(token, body, deadline=deadline), inventory)
-    _check(deadline)
-    return report
+        return report
+    except (Unavailable, ReconciliationUnavailable, TypeError, ValueError, KeyError, OSError):
+        raise ReviewPhaseUnavailable(phase) from None
 
 
 def main(env):
@@ -193,8 +220,10 @@ def main(env):
         path = Path(env["RUNNER_TEMP"]) / ARTIFACT_NAME
         with path.open("xb") as file:
             file.write(body)
+    except ReviewPhaseUnavailable as error:
+        raise SystemExit(f"Scoped Regular inventory review unavailable: {error.phase}. No publication or adoption.") from None
     except (Unavailable, ReconciliationUnavailable, TypeError, ValueError, KeyError, OSError):
-        raise SystemExit("Scoped Regular inventory review unavailable. No publication or adoption.") from None
+        raise SystemExit("Scoped Regular inventory review unavailable: artifact. No publication or adoption.") from None
     counts = Counter(row["classification"] for row in report["rows"])
     print("Reviewed creator Regular scope only; global/Expert coverage not asserted.")
     for label in ("already-linked-current", "missing-both", "exact-unlinked", "partial-or-mismatched", "unresolved"):

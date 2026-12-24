@@ -99,5 +99,34 @@ class CreatorRegularClientTest(unittest.TestCase):
             mint.assert_not_called()
 
 
+    def test_fixed_preflight_phase_never_reports_underlying_data(self):
+        env = {"POINTIFY_LIBRARY_REVIEW_BOOTSTRAP": "false",
+               "POINTIFY_LIBRARY_PREPARE_BOOTSTRAP": "false",
+               "POINTIFY_LIBRARY_CREATOR_ALIAS": ALIAS}
+        with (patch.object(client, "_reviewed_bootstrap_revision", return_value="a" * 40),
+              patch.object(client, "_mint_job_token", side_effect=client.Unavailable("private sentinel")),
+              patch.object(client, "_post") as post):
+            with self.assertRaises(SystemExit) as error:
+                client.main(env)
+            self.assertIn("oidc-request", str(error.exception))
+            self.assertNotIn("private sentinel", str(error.exception))
+            post.assert_not_called()
+        def github_error(expected_main, note):
+            note("github-context-main")
+            raise client.Unavailable("private sentinel")
+        with (patch.object(client, "_reviewed_bootstrap_revision", return_value="a" * 40),
+              patch.object(client, "_mint_job_token", return_value="token"),
+              patch.object(client, "_read_inventory", side_effect=github_error),
+              patch.object(client, "_post") as post):
+            with self.assertRaises(SystemExit) as error:
+                client.main(env)
+            self.assertIn("github-context-main", str(error.exception))
+            self.assertNotIn("private sentinel", str(error.exception))
+            post.assert_not_called()
+
+    def test_unrecognized_phase_is_not_echoed(self):
+        self.assertEqual(client.ReviewPhaseUnavailable("private sentinel").phase, "review-unavailable")
+
+
 if __name__ == "__main__":
     unittest.main()

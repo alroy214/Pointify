@@ -205,4 +205,26 @@ internal object AppUpdates {
             store.recordIfCurrent(settings, snapshot)
             snapshot
         }
+
+    /** Never queue an automatic discovery behind a manual one or retain a stale source. */
+    suspend fun checkForeground(
+        context: Context,
+        settings: UpdatePreferences,
+        allowed: () -> Boolean
+    ): UpdateSnapshot? {
+        if (!allowed() || !mutex.tryLock()) return null
+        try {
+            if (!canUpdate(context, settings.channel)) return null
+            val store = AppUpdateStore(context)
+            val current = { allowed() && store.settings().isCurrentSource(settings) }
+            if (!current()) return null
+            val releases = AppUpdateChecker.history(settings, context.packageName, current)
+            if (!current()) return null
+            val snapshot = UpdateSnapshot(System.currentTimeMillis(), releases)
+            store.recordIfCurrent(settings, snapshot)
+            return snapshot.takeIf { current() }
+        } finally {
+            mutex.unlock()
+        }
+    }
 }

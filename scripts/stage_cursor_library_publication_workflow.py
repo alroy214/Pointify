@@ -1,12 +1,14 @@
 """Protected main-only writer: exact public asset pairs and moderated library candidate."""
+import json
 import os
 import re
 
 from github_cursor_library_candidate import BRANCH, LibraryCandidate
-from library_release_assets import Unavailable, _manifest, valid_github_job_bearer
+from library_release_assets import HEX, STEM, Unavailable, _manifest, valid_github_job_bearer
 from managed_cursor_library_draft import DRAFT_MAX_FILES, DraftLibraryRelease, confirm_private_draft_assets
 from refresh_managed_public_cursor_library import ManagedPublicCandidate, ManagedPublicRelease, refresh_existing_public_library
 from publish_github_gallery import GitHub
+from selective_public_library_recovery import SelectivePublicCandidate, recover_selected_public_library
 from stage_moderated_cursor_library import stage_moderated_library
 from verify_public_cursor_library_workflow import (
     FRESH_DIAGNOSTICS, _EXPECTED, _captured_snapshot, _open_verified_session,
@@ -25,7 +27,7 @@ _PHASES = frozenset({
     "github-refresh-bundle", "github-refresh-baseline", "github-refresh-release-inventory",
     "github-refresh-stale-unledgered", "github-refresh-eligibility", "github-refresh-candidate-preflight",
     "github-refresh-public-assets", "github-refresh-candidate-stage",
-    "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "unexpected",
+    "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "github-selective-recovery", "unexpected",
 }) | FRESH_DIAGNOSTICS
 
 
@@ -33,6 +35,38 @@ class WriterUnavailable(Unavailable):
     def __init__(self, phase):
         self.phase = phase if phase in _PHASES else "unexpected"
         super().__init__(self.phase)
+
+
+def _reviewed_selection(env, commit, operation, wake):
+    raw = env.get("POINTIFY_LIBRARY_REVIEWED_SELECTION", "")
+    reviewed = env.get("POINTIFY_LIBRARY_REVIEWED_SHA", "")
+    if operation != "recover-selected":
+        if raw or reviewed:
+            raise WriterUnavailable("writer-identity")
+        return None
+    if (wake or reviewed != commit or env.get("GITHUB_WORKFLOW_SHA") != commit
+            or env.get("GITHUB_RUN_ATTEMPT") != "1" or type(raw) is not str
+            or not 1 <= len(raw) <= 1024):
+        raise WriterUnavailable("writer-identity")
+
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError()
+        return result
+
+    try:
+        parsed = json.loads(raw, object_pairs_hook=unique)
+        if (type(parsed) is not dict or not 1 <= len(parsed) <= 4
+                or json.dumps(parsed, sort_keys=True, separators=(",", ":")) != raw):
+            raise ValueError()
+        if any(type(stem) is not str or not STEM.fullmatch(stem) or type(pair) is not list
+               or len(pair) != 2 or any(type(digest) is not str or not HEX.fullmatch(digest) for digest in pair)
+               for stem, pair in parsed.items()):
+            raise ValueError()
+    except (TypeError, ValueError):
+        raise WriterUnavailable("writer-identity") from None
+    return {stem: tuple(pair) for stem, pair in parsed.items()}
 
 
 def stage_from_workflow(env):
@@ -46,10 +80,11 @@ def stage_from_workflow(env):
 
     operation = env.get("POINTIFY_LIBRARY_OPERATION") or "stage"
     wake = env.get("POINTIFY_LIBRARY_WAKE", "")
-    if operation not in ("stage", "refresh-public") or (wake and (
+    if operation not in ("stage", "refresh-public", "recover-selected") or (wake and (
             type(wake) is not str or re.fullmatch(r"[a-f0-9]{64}", wake) is None)):
         raise WriterUnavailable("writer-identity")
 
+    selected = _reviewed_selection(env, commit, operation, wake)
     phase = "oidc-request"
 
     def note(value):
@@ -62,6 +97,14 @@ def stage_from_workflow(env):
             env, capture=True, job_identity=WRITER_ID, audience=AUDIENCE, note=note,
             defer_initial_refresh=True,
         )
+        if operation == "recover-selected":
+            note("github-selective-recovery")
+            candidate = SelectivePublicCandidate(GitHub(token, commit), commit)
+            result, count = recover_selected_public_library(
+                captured, selected=selected, read_current_bundle=_captured_snapshot(captured, assert_fresh),
+                candidate=candidate, release=ManagedPublicRelease(token),
+            )
+            return "selective", result, count
         if operation == "refresh-public":
             # A dispatch merely wakes this existing owner-protected job. All
             # eligibility comes from the independently verified full projection.
@@ -122,15 +165,15 @@ def stage_from_workflow(env):
 def main(env):
     try:
         mode, staged, count = stage_from_workflow(env)
-        if (type(count) is not int or count < 0 or mode not in ("draft", "candidate", "refresh")
-                or (mode != "refresh" and count == 0)
+        if (type(count) is not int or count < 0 or mode not in ("draft", "candidate", "refresh", "selective")
+                or (mode not in ("refresh", "selective") and count == 0)
                 or (mode == "draft" and (type(staged) is not int or staged <= 0))
-                or (mode in ("candidate", "refresh") and staged is not None
+                or (mode in ("candidate", "refresh", "selective") and staged is not None
                     and (type(staged) is not str or not COMMIT.fullmatch(staged)))):
             raise Unavailable()
     except Exception as error:
         phase = error.phase if isinstance(error, WriterUnavailable) and error.phase in _PHASES else "unexpected"
-        if (env.get("POINTIFY_LIBRARY_OPERATION") or "stage") == "refresh-public":
+        if (env.get("POINTIFY_LIBRARY_OPERATION") or "stage") in ("refresh-public", "recover-selected"):
             raise SystemExit(f"Library refresh stopped ({phase}). Main was not modified; "
                              "check the fixed public release for any completed scoped asset operations.") from None
         raise SystemExit(f"Library candidate unavailable ({phase}). No main update or review was submitted; "
@@ -139,6 +182,9 @@ def main(env):
         print(f"Verified {count} exact files in nonpublic library draft {staged}. Review it before publishing; no docs candidate staged.")
     elif staged is None:
         print("No candidate change. No review was opened.")
+    elif mode == "selective":
+        print(f"Selective library candidate staged for exact main {env['GITHUB_SHA']}: {staged}. "
+              f"Created {count} exact missing assets. Open an ordinary review to publish docs.")
     elif mode == "refresh":
         print(f"Library refresh candidate staged for exact main {env['GITHUB_SHA']}: {staged}. Open an ordinary review to publish docs.")
     else:

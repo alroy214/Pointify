@@ -2,6 +2,7 @@
 The logical ledger is separate from asset-index schema1. No automatic adoption,
 update, retirement, rollback/delete or main promotion. Partial orphan stops.
 """
+from base64 import b64encode
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -9,7 +10,14 @@ import re
 
 from github_cursor_library_candidate import MAX_FILES
 from library_release_assets import LIBRARY_RELEASE, Unavailable
-from plan_typed_regular_gallery_event import decode_typed_event, _hash, _json, _matches, ALIAS, HEX, STEM
+from plan_typed_regular_gallery_event import (
+    decode_typed_event, validate_receipt, _hash, _json, _matches, _read_receipt, ALIAS, HEX, STEM, COMMIT,
+)
+from library_release_assets import valid_github_job_bearer
+from prepare_regular_gallery_workflow import _mint_job_token
+from publish_github_gallery import GitHub
+from refresh_managed_public_cursor_library import ManagedPublicRelease
+from stage_event_cursor_library_workflow import EVENT_IDENTITY, AUDIENCE
 from refresh_managed_public_cursor_library import LEDGER, ManagedPublicCandidate, _ledger_ids, _ledger_text, _row_identity
 from render_creator_github_files import LIBRARY_DIR
 from selective_public_library_recovery import BROWSED
@@ -18,6 +26,7 @@ EVENT_LEDGER = "docs/community-cursor-event-index.json"
 INDEX = f"{LIBRARY_DIR}/README.md"
 MAX_EVENTS = 200
 MAX_EVENT_LEDGER = 100_000
+WRITE_FLAG = "POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED"
 # Independently reviewed exact existing public alias and creator route (#744).
 BRIDGE_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
 BRIDGE_NAME = "pixel_otter_0260"
@@ -130,6 +139,9 @@ def plan_create(raw, receipt, context, inventory, release_id):
     png_digest, profile_digest = sha256(png).hexdigest(), sha256(profile).hexdigest()
     _need(wire["event"]["commitment"] == _hash({"domain": "pointify-gallery-content-v2", "kind": "regular",
           "png": png_digest, "recipeOrProfile": profile_digest, "publicMetadata": _hash(meta)}))
+    _need(validate_receipt(raw, {"schema": 2, "kind": "current-regular-event", "locator": wire["event"]["wake"],
+          "event": wire["event"], "metadata": meta, "pngSha256": png_digest, "profileSha256": profile_digest,
+          "pngBase64": b64encode(png).decode("ascii"), "profileBase64": b64encode(profile).decode("ascii")}) == receipt)
     _need(type(title) is str and re.fullmatch(r"[A-Za-z ]{1,40}", title)
           and type(display) is str and re.fullmatch(r"[a-z][a-z0-9_]{2,63}", display))
     index, pages, creators, asset_body, event_body = context
@@ -143,7 +155,8 @@ def plan_create(raw, receipt, context, inventory, release_id):
     record = {"wire": wire, "stem": stem, "pngSha256": png_digest, "profileSha256": profile_digest,
               "creatorPath": creator_path}
     if wake in records:
-        _need(records[wake] == record)
+        _need(records[wake] == record and inventory[stem + ".png"][1:] == (len(png), png_digest)
+              and inventory[stem + ".pointify"][1:] == (len(profile), profile_digest))
         return TypedCreate(record, {}, {}, ledger, duplicate=True)
     png_name, profile_name = _names(stem)
     _need(len(records) < MAX_EVENTS and stem not in pages and stem not in index
@@ -185,7 +198,7 @@ class TypedEventCandidate(ManagedPublicCandidate):
         self.event_creator_path = None
 
     def _managed_path(self, path):
-        return super()._managed_path(path) or path == EVENT_LEDGER or path == self.event_creator_path
+        return super()._managed_path(path) or path == EVENT_LEDGER or (type(path) is str and path == self.event_creator_path)
 
     def read_event_context(self):
         pages, creators, ledger = self.read_context()
@@ -250,3 +263,21 @@ def stage_one_current(raw, *, read_current_receipt, candidate, release):
     result = candidate.stage(files, (), (), before_update=fresh)
     _need(result is not None)
     return result, "staged-review"
+
+
+
+def stage_from_workflow(env):
+    """Default-off, unmounted entry point for future exact writer review.
+    Uses only existing App OIDC identity and existing fixed release writer scope.
+    Caller must explicitly install a separate reviewed protected job; no CLI entry.
+    """
+    _need(env.get(WRITE_FLAG) == "1" and not env.get("POINTIFY_LIBRARY_WAKE")
+          and all(env.get(k) == v for k, v in EVENT_IDENTITY.items()))
+    raw, commit, github_token = env.get("POINTIFY_LIBRARY_EVENT"), env.get("GITHUB_SHA"), env.get("GH_TOKEN")
+    wire = decode_typed_event(raw)
+    _need(_matches(commit, COMMIT) and env.get("GITHUB_WORKFLOW_SHA") == commit
+          and valid_github_job_bearer(github_token))
+    token = _mint_job_token(env, AUDIENCE)
+    candidate = TypedEventCandidate(GitHub(github_token, commit), commit, wire["event"]["wake"])
+    return stage_one_current(raw, read_current_receipt=lambda: _read_receipt(raw, token),
+                             candidate=candidate, release=ManagedPublicRelease(github_token))

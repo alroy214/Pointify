@@ -403,6 +403,54 @@ class ExactTopTest(unittest.TestCase):
             review()
         self.assertEqual([2], counts)
 
+    def test_failed_library_timing_is_coarse_and_does_not_add_reads_or_leak_identity(self):
+        from firebase_library_source_snapshot import SECONDS
+        from firestore_server import FirestoreError
+
+        for fallback in (False, True):
+            with self.subTest(fallback=fallback):
+                db, first, second, _ = populated()
+                request, read = db.request, db.read
+                elapsed = [0]
+                counts = []
+
+                def timed_request(method, suffix, body):
+                    # Model cumulative source-review time without extending the deadline.
+                    elapsed[0] = max(elapsed[0], SECONDS - 5)
+                    return request(method, suffix, body)
+
+                def timed_read(tx, *paths, mask=None, require_complete):
+                    if all(path[0] == "expertV2PublicMedia" for path in paths) and "payload" in (mask or ()):
+                        counts.append(len(paths))
+                        if fallback and len(paths) > 1:
+                            elapsed[0] += 1
+                            raise FirestoreError("READ_CAP")
+                        elapsed[0] += 3 if fallback else 4
+                        raise FirestoreError("DEADLINE_EXCEEDED")
+                    return read(tx, *paths, mask=mask, require_complete=require_complete)
+
+                db.request, db.read = timed_request, timed_read
+                with self.assertLogs("firebase_library_exact_top", level="WARNING") as logs:
+                    with self.assertRaises(Unavailable):
+                        review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: elapsed[0])
+                self.assertEqual([2, 1] if fallback else [2], counts)
+                self.assertEqual(1, len(logs.output))
+                message = logs.output[0]
+                self.assertIn("last=expert-singleton" if fallback else "last=expert-batch", message)
+                self.assertIn("remaining-at-start=4to10s remaining-now=1to4s", message)
+                self.assertIn("source-review=ge20s/1", message)
+                self.assertIn("expert-singleton=1to4s/1" if fallback else "expert-singleton=zero/0", message)
+                for private in (UID, OWNER, first[1], second[1], TX, CUTOFF):
+                    self.assertNotIn(private, message)
+
+    def test_successful_library_read_emits_no_failure_timing(self):
+        db, _, _, _ = populated()
+        with self.assertNoLogs("firebase_library_exact_top", level="WARNING"):
+            regular, expert, assets = review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+        self.assertEqual(2, len(regular["rows"]))
+        self.assertEqual(2, len(expert["rows"]))
+        self.assertEqual(8, len(assets))
+
     def test_guest_barrier_runs_current_scale_in_one_bounded_wave(self):
         from threading import Barrier
         from firebase_library_exact_top import _guest_barrier

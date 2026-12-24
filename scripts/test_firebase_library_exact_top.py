@@ -16,7 +16,7 @@ from firebase_library_exact_top import (
 )
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, allows_library_query
 from firebase_library_source_snapshot import PrivateCatalogRow, _scan
-from firebase_library_legacy_witness import verify_legacy_public_guest
+from firebase_library_legacy_witness import _LegacyOwnerGateCache, verify_legacy_public_guest
 from firebase_library_transport_scope import allows_catalog_operation
 import firebase_library_legacy_assets as legacy
 from firebase_library_visibility_review import _current_public_row
@@ -767,6 +767,7 @@ class ExactTopTest(unittest.TestCase):
             with self.subTest(total=total, fault=fault):
                 db = Store()
                 originals, guests, batches, calls = {}, {}, [], []
+                owner_gate_calls = []
                 for index in range(1, total + 1):
                     ident = f"{UID}_{index}"
                     when = date(index)
@@ -793,6 +794,11 @@ class ExactTopTest(unittest.TestCase):
                     return value
 
                 def read(tx, *paths, mask=None, require_complete):
+                    if (len(paths) == 6 and paths[-2:] == (("communityVectorAccountVisibility", UID),
+                                                          ("communityVectorOwnerVisibility", UID))):
+                        self.assertEqual(["state", "createdAtMs"], mask)
+                        self.assertTrue(require_complete)
+                        owner_gate_calls.append(db.read_transactions)
                     if paths and paths[0][0] == legacy.COLLECTION:
                         batches.append(len(paths))
                         wire = {"transaction": tx, "documents": [db.path(p) for p in paths]}
@@ -821,6 +827,32 @@ class ExactTopTest(unittest.TestCase):
                 self.assertEqual(set(originals.values()), {v for k, v in outputs.items() if k.endswith(".png")})
                 self.assertEqual({(phase, ident) for phase in (1, 2) for ident in guests}, set(calls))
                 self.assertEqual(2 * total, len(calls))
+                self.assertEqual([2], owner_gate_calls)
+                if total == 4:
+                    # A subsequent independent proof must see new owner visibility.
+                    db.rows[("communityVectorOwnerVisibility", UID)] = Document(date(59), {"state": "hidden"})
+                    next_regular, next_expert, next_outputs = run_review()
+                    self.assertEqual([], next_regular["rows"])
+                    self.assertEqual([], next_expert["rows"])
+                    self.assertEqual({}, next_outputs)
+                    self.assertEqual([2, 4], owner_gate_calls)
+
+    def test_legacy_owner_gate_cache_is_bound_to_db_transaction_and_uid(self):
+        db = Store()
+        other_uid = "OtherSyntheticOwner"
+        db.rows[("communityVectorAccountVisibility", other_uid)] = Document(date(59), {"state": "hidden"})
+        cache = _LegacyOwnerGateCache(db, TX)
+        self.assertTrue(cache.allowed(db, TX, UID))
+        self.assertFalse(cache.allowed(db, TX, other_uid))
+        self.assertTrue(cache.allowed(db, TX, UID))
+        with self.assertRaises(Unavailable):
+            cache.allowed(Store(), TX, UID)
+        with self.assertRaises(Unavailable):
+            cache.allowed(db, "different-transaction", UID)
+        with self.assertRaises(Unavailable):
+            cache.allowed(db, TX, "../not-an-owner")
+        db.rows[("communityVectorAccountVisibility", UID)] = Document(date(59), {"state": "hidden"})
+        self.assertFalse(_LegacyOwnerGateCache(db, TX).allowed(db, TX, UID))
 
     def test_undated_expert_exact_guest_twice_and_never_fake_date(self):
         db, first, _, expected = populated()

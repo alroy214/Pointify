@@ -252,11 +252,13 @@ class CreatorInventoryScopeTest(TestCase):
             self.assertEqual(verify.call_args.kwargs["audience"], WRITER_AUDIENCE)
             self.assertEqual(verify.call_args.kwargs["required"], WRITER_CLAIMS)
         with patch("regular_gallery_github_read._verify", return_value=True):
+            app = inventory._make_recovery_asset(no_db, object(), enabled=True, reviewed_alias=ALIAS)
             for bad in (valid | {"creatorAlias":"f"*32}, valid | {"expectedRevision":None},
                         valid | {"target":[valid["target"]]}, valid | {"targets":[valid["target"]]},
                         valid | {"target":valid["target"] | {"type":"expert"}},
                         valid | {"target":valid["target"] | {"sourceId":"private"}}):
-                self.assertTrue(response(app, bad)[0].startswith("400"))
+                with self.subTest(bad=bad):
+                    self.assertTrue(response(app, bad)[0].startswith("400"))
             with fixture() as (db, _), patch.object(inventory, "read_current_regular_catalog_assets", return_value=asset()):
                 app = inventory._make_recovery_asset(lambda:db, object(), enabled=True, reviewed_alias=ALIAS)
                 status, result = response(app, valid)

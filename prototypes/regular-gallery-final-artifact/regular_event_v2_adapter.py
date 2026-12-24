@@ -6,7 +6,7 @@ existing exact Gallery App-event writer claims before calling receive_current.
 No new transport authority, dispatch, writes, or workflow activation here.
 Public names are finite system-generated labels from exact canonical vector
 colors/shapes; no local name, source title, prompt, or other user free text.
-Only current Regular publication is implemented; retirement is a separate lane.
+Current publication remains unchanged; retirement is a separate unmounted lane.
 """
 from dataclasses import dataclass
 from hashlib import sha256
@@ -127,7 +127,7 @@ class RegularEvent:
         return {"event": payload.decode("ascii")}
 
 
-def _decode(raw):
+def _decode(raw, *, visibility="current"):
     _need(type(raw) is str and raw.isascii() and 0 < len(raw) <= _MAX_WIRE)
     value = json.loads(raw, object_pairs_hook=_pairs)
     _need(type(value) is dict and set(value) == {"creatorAlias", "publicationId", "event"}
@@ -139,7 +139,7 @@ def _decode(raw):
         and type(event["schema"]) is int and event["schema"] == 2)
     envelope = EventEnvelope(event["kind"], event["wake"], event["revision"], event["fence"],
                              event["visibility"], event["commitment"])
-    _need(envelope.kind == "regular" and envelope.visibility == "current"
+    _need(envelope.kind == "regular" and envelope.visibility == visibility
           and envelope.wake == locator.wake() and envelope.wire() == event)
     return locator, envelope
 
@@ -184,12 +184,11 @@ def _read_current(db, tx, scope, slot, *, expected_stable=None, expected_choice=
     return RegularEvent(locator, envelope, meta, assets["png"], assets["profile"])
 
 
-def prepare_from_committed(db, stable, *, enabled=False, expected_choice=None):
-    """Trusted post-commit sender seam. Same transaction re-proves all inputs."""
+def _prepare_from_stable(db, stable, reader, visibility, *, enabled=False, expected_choice=None):
     _need(enabled is True and getattr(db, "prefix", None) == PREFIX and _hex(stable))
     if expected_choice is not None:
         _need(type(expected_choice) is CommittedRegularChoice and expected_choice.stable == stable
-              and expected_choice.visibility == "current")
+              and expected_choice.visibility == visibility)
 
     def read(tx):
         reverse, = db.read(tx, ("regularGalleryStableReverse", stable), require_complete=True)
@@ -205,20 +204,15 @@ def prepare_from_committed(db, stable, *, enabled=False, expected_choice=None):
         _need(owner is not None and _is_alias(owner.fields.get("alias")))
         scope = resolve_creator_enrollment(db, tx, owner.fields["alias"])
         _need(scope.uid == uid and scope.generation == generation)
-        result = _read_current(db, tx, scope, slot, expected_stable=stable, expected_choice=expected_choice)
+        result = reader(db, tx, scope, slot, expected_stable=stable, expected_choice=expected_choice)
         return result, []
 
     return db.transact(read, read_only=True)
 
 
-def receive_current(db, raw, *, enabled=False):
-    """Trusted authenticated receiver seam; request is a locator, not authority.
-
-    No partial output or stale retry. Reinvoke just before any future promotion
-    and compare same envelope (then enforce #731 ledger CAS and byte readback).
-    """
+def _receive_for_locator(db, raw, reader, visibility, *, enabled=False):
     _need(enabled is True and getattr(db, "prefix", None) == PREFIX)
-    locator, candidate = _decode(raw)
+    locator, candidate = _decode(raw, visibility=visibility)
 
     def read(tx):
         scope = resolve_creator_enrollment(db, tx, locator.creator_alias)
@@ -227,8 +221,87 @@ def receive_current(db, raw, *, enabled=False):
               and owner.fields.get("alias") == scope.alias)
         slots = [slot for slot in range(1, 11) if _locator(scope, slot) == locator]
         _need(len(slots) == 1)
-        result = _read_current(db, tx, scope, slots[0])
+        result = reader(db, tx, scope, slots[0])
         _need(result.locator == locator and classify_against_current(candidate, result.envelope) == "apply")
         return result, []
 
     return db.transact(read, read_only=True)
+
+def prepare_from_committed(db, stable, *, enabled=False, expected_choice=None):
+    """Existing current-only trusted post-commit seam."""
+    return _prepare_from_stable(db, stable, _read_current, "current", enabled=enabled,
+                                expected_choice=expected_choice)
+
+
+def receive_current(db, raw, *, enabled=False):
+    """Existing current-only trusted authenticated receiver; never fallback."""
+    return _receive_for_locator(db, raw, _read_current, "current", enabled=enabled)
+
+
+@dataclass(frozen=True, repr=False)
+class RetiredRegularEvent:
+    locator: PublicLocator
+    envelope: EventEnvelope
+    stem: str
+
+    def wire(self):
+        _need(self.envelope.kind == "regular" and self.envelope.visibility == "retired"
+              and self.envelope.wake == self.locator.wake()
+              and type(self.stem) is str and re.fullmatch(r"cursor-[a-f0-9]{64}", self.stem))
+        wire = {"creatorAlias": self.locator.creator_alias, "publicationId": self.locator.publication_id,
+                "event": self.envelope.wire()}
+        payload = _json(wire)
+        _need(0 < len(payload) <= _MAX_WIRE)
+        return payload.decode("ascii")
+
+    def receipt(self):
+        """Exact authenticated proof only. No old asset bytes, title, UID or private source version."""
+        self.wire()
+        return {"schema": 2, "kind": "retired-regular-event", "locator": self.envelope.wake,
+                "event": self.envelope.wire(), "stem": self.stem}
+
+
+def _read_retired(db, tx, scope, slot, *, expected_stable=None, expected_choice=None):
+    # Positive same-generation native ownerManualHide only. No missing/erased/inconclusive
+    # record is retirement authority; no original PNG/profile or replacement reads.
+    _need(type(slot) is int and 1 <= slot <= 10)
+    observed, assets, version = _observe_regular_visibility(
+        db, tx, scope.uid, slot, with_assets=False, with_descriptor=False, require_catalog_reverse=True,
+    )
+    stable = observed.get("stableId")
+    _need(_hex(stable) and (expected_stable is None or stable == expected_stable)
+          and observed == {"stableId": stable, "visibility": "retired"} and not assets)
+    row, = db.read(tx, _delivery_path(stable), require_complete=True)
+    delivery = _delivery_row(row, stable)
+    _need(delivery is not None and delivery["visibility"] == "retired" and delivery["sourceVersion"] == version)
+    if expected_choice is not None:
+        _need(type(expected_choice) is CommittedRegularChoice and expected_choice.visibility == "retired"
+              and expected_choice.matches_pending(row, stable))
+    stem = "cursor-" + sha256(("pointify-regular-descriptor-stem-v1\n" + stable).encode("ascii")).hexdigest()
+    locator = _locator(scope, slot)
+    # The public wake is an enrolled owner+slot, not an incarnation. Bind the distinct
+    # stable-derived stem in the authenticated retirement proof as well as its opaque fence.
+    fence = _hash({"domain": "pointify-regular-retired-source-fence-v2", "stable": stable,
+                   "generation": scope.generation, "slot": slot, "version": version,
+                   "deliveryRevision": delivery["revision"], "stem": stem, "wake": locator.wake()})
+    envelope = prepare_envelope(ObservedCommittedMarker(
+        "regular", locator.wake(), delivery["revision"], fence, "retired", True,
+    ), enabled=True)
+    return RetiredRegularEvent(locator, envelope, stem)
+
+
+def prepare_retired_from_committed(db, choice, *, enabled=False):
+    """Unmounted: only an actual chosen pending retired row can issue this wire."""
+    _need(type(choice) is CommittedRegularChoice and choice.visibility == "retired")
+    return _prepare_from_stable(db, choice.stable, _read_retired, "retired", enabled=enabled,
+                                expected_choice=choice)
+
+
+def receive_retired(db, raw, *, enabled=False):
+    """Unmounted: re-prove positive retirement in a fresh bounded read-only transaction.
+
+    This is not a write grant. The future planner must require the prior typed
+    current record's same wake AND stem, exact recorded asset identities, and a
+    newer logical revision. Absence of prior ledger proof is unavailable.
+    """
+    return _receive_for_locator(db, raw, _read_retired, "retired", enabled=enabled)

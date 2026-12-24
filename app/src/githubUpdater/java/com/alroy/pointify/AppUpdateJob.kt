@@ -133,7 +133,8 @@ internal object UpdateNotification {
                 context.getString(R.string.updates_notification_message),
                 android.R.drawable.stat_sys_download_done,
                 NotificationManager.IMPORTANCE_DEFAULT,
-                Intent(context, MainActivity::class.java).setAction(ForegroundUpdateChecks.OPEN_UPDATES)
+                Intent(context, MainActivity::class.java)
+                    .setAction(ForegroundUpdateChecks.OPEN_UPDATES)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         )
@@ -148,7 +149,8 @@ internal object ForegroundUpdateChecks {
     private const val DEBOUNCE_MS = 400L
     private val identity = PointifyNotification.APP_UPDATE
 
-    private fun prefs(context: Context) = context.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
 
     fun canOpen(context: Context): Boolean = AppUpdates.enabled(context)
 
@@ -161,25 +163,42 @@ internal object ForegroundUpdateChecks {
 
     private fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(
-            identity.channelId, context.getString(R.string.updates_system_channel),
-            NotificationManager.IMPORTANCE_DEFAULT
-        ))
+        manager.createNotificationChannel(
+            NotificationChannel(
+                identity.channelId,
+                context.getString(R.string.updates_system_channel),
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+        )
     }
 
-    private data class Gate(val network: Network, val revision: String, val channel: AppReleaseChannel)
+    private data class Gate(
+        val network: Network,
+        val revision: String,
+        val channel: AppReleaseChannel
+    )
 
     private fun eligible(context: Context): Gate? {
         if (!enabled(context) || !PointifyNoticeDispatcher.granted(context)) return null
         val notifications = context.getSystemService(NotificationManager::class.java)
-        if (!notifications.areNotificationsEnabled() ||
+        val channelAllowed = notifications.areNotificationsEnabled() &&
             notifications.getNotificationChannel(identity.channelId)?.importance
-                ?.let { it != NotificationManager.IMPORTANCE_NONE } != true
-        ) return null
+                ?.let { it != NotificationManager.IMPORTANCE_NONE } == true
+        return if (channelAllowed) {
+            eligibleNetwork(context)
+        } else {
+            null
+        }
+    }
+
+    private fun eligibleNetwork(context: Context): Gate? {
         val network = validatedNetwork(context) ?: return null
         val settings = AppUpdateStore(context).settings()
-        if (!AppUpdates.canUpdate(context, settings.channel)) return null
-        return Gate(network, settings.sourceRevision, settings.channel)
+        return if (AppUpdates.canUpdate(context, settings.channel)) {
+            Gate(network, settings.sourceRevision, settings.channel)
+        } else {
+            null
+        }
     }
 
     private fun validatedNetwork(context: Context): Network? = try {
@@ -201,9 +220,18 @@ internal object ForegroundUpdateChecks {
             if (key in setOf(PREF, "sourceRevision", "channel", "customSource")) trySend(Unit)
         }
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { trySend(Unit) }
-            override fun onLost(network: Network) { trySend(Unit) }
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            override fun onAvailable(network: Network) {
+                trySend(Unit)
+            }
+
+            override fun onLost(network: Network) {
+                trySend(Unit)
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                capabilities: NetworkCapabilities
+            ) {
                 trySend(Unit)
             }
         }
@@ -228,7 +256,10 @@ internal object ForegroundUpdateChecks {
         val store = AppUpdateStore(context)
         val old = store.settings()
         if (old.automatic || old.notify) {
-            AppUpdateSchedule.refresh(context, store.save(old.copy(automatic = false, notify = false)))
+            AppUpdateSchedule.refresh(
+                context,
+                store.save(old.copy(automatic = false, notify = false))
+            )
         }
         if (enabled(context)) ensureChannel(context)
         changes(context).map { eligible(context) }.distinctUntilChanged().collectLatest { gate ->
@@ -250,23 +281,49 @@ internal object ForegroundUpdateChecks {
     private suspend fun check(context: Context, store: AppUpdateStore, allowed: () -> Boolean) {
         val settings = store.settings()
         val result = AppUpdates.checkForeground(context, settings, allowed) ?: return
-        val installedCode = if (OfficialPreviewUpdateSource.selected(context.packageName, settings.channel)) {
+        val installedCode = if (
+            OfficialPreviewUpdateSource.selected(context.packageName, settings.channel)
+        ) {
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-        } else null
+        } else {
+            null
+        }
         val release = UpdateNotificationPolicy.foregroundRelease(
-            settings, store.settings(), StableReleaseVersion.parse(AppUpdates.installedName(context)),
-            result.releases.firstOrNull(), installedCode
-        ) ?: return
-        if (!allowed() || store.wasNotified(settings, release)) return
-        val posted = PointifyNoticeDispatcher.post(context, PointifyNotice(
-            identity, context.getString(R.string.updates_system_channel),
-            context.getString(R.string.updates_available, release.displayVersion),
-            context.getString(R.string.updates_notification_message),
-            android.R.drawable.stat_sys_download_done, NotificationManager.IMPORTANCE_DEFAULT,
-            Intent(context, MainActivity::class.java).setAction(OPEN_UPDATES)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        ))
-        if (posted && allowed()) store.markNotified(settings, release)
-        else if (posted) UpdateNotification.clear(context)
+            settings,
+            store.settings(),
+            StableReleaseVersion.parse(AppUpdates.installedName(context)),
+            result.releases.firstOrNull(),
+            installedCode
+        )
+        if (release != null && allowed() && !store.wasNotified(settings, release)) {
+            postOffer(context, store, settings, release, allowed)
+        }
+    }
+
+    private fun postOffer(
+        context: Context,
+        store: AppUpdateStore,
+        settings: UpdatePreferences,
+        release: AppRelease,
+        allowed: () -> Boolean
+    ) {
+        val posted = PointifyNoticeDispatcher.post(
+            context,
+            PointifyNotice(
+                identity,
+                context.getString(R.string.updates_system_channel),
+                context.getString(R.string.updates_available, release.displayVersion),
+                context.getString(R.string.updates_notification_message),
+                android.R.drawable.stat_sys_download_done,
+                NotificationManager.IMPORTANCE_DEFAULT,
+                Intent(context, MainActivity::class.java).setAction(OPEN_UPDATES)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+        )
+        if (posted && allowed()) {
+            store.markNotified(settings, release)
+        } else if (posted) {
+            UpdateNotification.clear(context)
+        }
     }
 }

@@ -13,7 +13,7 @@ from time import monotonic
 from urllib.request import ProxyHandler, Request, build_opener
 
 from firebase_gallery_catalog import Unavailable
-from library_release_assets import valid_github_job_bearer
+from library_release_assets import valid_github_job_bearer, NoRedirect
 from prepare_regular_gallery_workflow import _mint_job_token
 from publish_github_gallery import GitHub
 from refresh_managed_public_cursor_library import (
@@ -32,6 +32,9 @@ MAX_BODY = 400_000
 MAX_PNG = 262_144
 MAX_PROFILE = 2_048
 COLORS = frozenset("Black Charcoal Slate Silver White Ivory Red Coral Amber Gold Olive Emerald Mint Teal Aqua Blue Navy Violet Lavender Rose Brown".split())
+# Exact native creator_portfolio_enrollment.HANDLE with public @ prefix.
+CREATOR_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
+                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
 SHAPES = frozenset(("Arrow", "Classic Arrow", "Slim Arrow", "Link Hand", "Text Beam", "Dot", "Ring", "Diamond", "Triangle", "Cross", "Modern DeX"))
 
 
@@ -90,7 +93,7 @@ def validate_receipt(raw, value):
              and meta["creatorAlias"] == wire["creatorAlias"] and meta["publicationId"] == wire["publicationId"]
              and meta["namePolicy"] == "regular-color-shape-v1"
              and type(meta["title"]) is str and meta["title"] in {c + " " + s for c in COLORS for s in SHAPES}
-             and _matches(meta["creatorName"], re.compile(r"[a-z][a-z0-9_]{2,63}"))
+             and _matches(meta["creatorName"], CREATOR_NAME)
              and _matches(meta["publishedAt"], re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{9}Z")))
     png, profile = _asset(value, "png", MAX_PNG), _asset(value, "profile", MAX_PROFILE)
     commitment = _hash({"domain": "pointify-gallery-content-v2", "kind": "regular",
@@ -163,20 +166,47 @@ def plan_from_workflow(env):
     _require(_matches(commit, COMMIT) and env.get("GITHUB_WORKFLOW_SHA") == commit
              and valid_github_job_bearer(github_token))
     token = _mint_job_token(env, AUDIENCE)
-    candidate = ManagedPublicCandidate(GitHub(github_token, commit), commit, open_review=False)
-    release = ManagedPublicRelease(github_token)
+    # Import the existing exact typed ledger/candidate validator lazily (it imports this wire module).
+    from stage_typed_regular_candidate import TypedEventCandidate, plan_create
+
+    class ReadOnlyGitHub(GitHub):
+        def __init__(self, bearer, sha):
+            super().__init__(bearer, sha)
+            self.http = build_opener(ProxyHandler({}), NoRedirect())
+
+        def call(self, method, path, **kwargs):
+            _require(method == "GET" and kwargs.get("data") is None and not kwargs.get("upload"))
+            return super().call(method, path, **kwargs)
+
+    class ReadOnlyRelease(ManagedPublicRelease):
+        def _call(self, method, url, data=None, content_type="application/json"):
+            _require(method == "GET" and data is None)
+            return super()._call(method, url, data, content_type)
+
+    wake = decode_typed_event(raw)["event"]["wake"]
+    candidate = TypedEventCandidate(ReadOnlyGitHub(github_token, commit), commit, wake)
+    release = ReadOnlyRelease(github_token)
 
     def baseline():
-        pages, creators, ledger = candidate.read_context()
+        candidate.assert_current_main()
+        context = candidate.read_event_context()
         release_id = release.release_id()
         rows = release.list_assets(release_id)
         inventory = dict(_row_identity(row) for row in rows.values())
         _require(inventory.keys() == rows.keys() and len({v[0] for v in inventory.values()}) == len(inventory))
         candidate.assert_current_main()
         _require(release.release_id() == release_id)
-        return pages, creators, ledger, release_id, inventory
+        return commit, context, release_id, inventory
 
-    return plan_current_create(raw, lambda: _read_receipt(raw, token), baseline)
+    first = _read_receipt(raw, token)
+    initial = baseline()
+    pinned, context, release_id, inventory = initial
+    _require(pinned == commit and len(inventory) <= 512)
+    result = plan_create(raw, first, context, inventory, release_id)
+    _require(first == _read_receipt(raw, token) and initial == baseline()
+             and first == _read_receipt(raw, token))
+    # Do not stage, upload, create a PR or emit receipt bytes.
+    return result
 
 
 def main():

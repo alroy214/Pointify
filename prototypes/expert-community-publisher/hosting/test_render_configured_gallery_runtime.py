@@ -113,3 +113,32 @@ class ConfiguredRenderGalleryTest(TestCase):
                 self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
                 self.assertEqual(self.request(app, runtime.CREATOR_REGULAR_INVENTORY), expected)
                 adc.assert_not_called()
+
+        recovery = configured | {runtime._CREATOR_INVENTORY_ALIAS: runtime._REVIEWED_RECOVERY_ALIAS,
+                                 runtime._LIBRARY_WRITER_RUNTIME: "1",
+                                 runtime._SELECTED_LIBRARY_RUNTIME: "1",
+                                 runtime._CREATOR_REGULAR_RECOVERY_RUNTIME: "1"}
+        for env, expected in (
+            (SERVICE, "404 Not Found"),
+            (recovery | {runtime._CREATOR_REGULAR_RECOVERY_RUNTIME: "0"}, "404 Not Found"),
+            (recovery | {runtime._CREATOR_INVENTORY_ALIAS: "a"*32}, "404 Not Found"),
+            (recovery | {runtime._CREATOR_REGULAR_INVENTORY_RUNTIME: "0"}, "404 Not Found"),
+            (recovery | {runtime._CREATOR_GUEST_RUNTIME: "0"}, "404 Not Found"),
+            (recovery | {runtime._LIBRARY_RUNTIME: "0"}, "404 Not Found"),
+            (recovery | {runtime._LIBRARY_WRITER_RUNTIME: "0"}, "404 Not Found"),
+            (recovery | {runtime._SELECTED_LIBRARY_RUNTIME: "0"}, "404 Not Found"),
+            (recovery | {"GOOGLE_CLOUD_PROJECT": "other"}, "404 Not Found"),
+            (recovery | {"RENDER_SERVICE_ID": "srv-other"}, "404 Not Found"),
+            (recovery | {"RENDER_EXTERNAL_URL": "https://other.invalid"}, "404 Not Found"),
+            (recovery | {"FIRESTORE_EMULATOR_HOST": "localhost:8080"}, "404 Not Found"),
+            (recovery | {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099"}, "404 Not Found"),
+            (recovery, "403 Forbidden"),
+        ):
+            with self.subTest(recovery=expected, env=env), patch.dict(os.environ, env, clear=True), \
+                    patch("render_wsgi.staged_worker", return_value=worker), \
+                    patch("preview_mount.adc_supplier") as adc, patch("firestore_server.Firestore") as firestore:
+                app = runtime.create_app()
+                self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
+                self.assertEqual(self.request(app, runtime.CREATOR_REGULAR_RECOVERY_ASSET), expected)
+                adc.assert_not_called()
+                firestore.assert_not_called()

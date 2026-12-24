@@ -445,8 +445,7 @@ class ExactTopTest(unittest.TestCase):
         self.assertEqual([pairs[0], (pairs[0][0],)], paths_read)
 
     def test_failed_library_timing_is_coarse_and_does_not_add_reads_or_leak_identity(self):
-        from firebase_library_source_snapshot import SECONDS
-        from firebase_library_exact_top import EXPERT_MEDIA_MASK
+        from firebase_library_exact_top import EXPERT_MEDIA_MASK, WHOLE_LIBRARY_SECONDS
         from firestore_server import FirestoreError
 
         for fallback in (False, True):
@@ -458,7 +457,7 @@ class ExactTopTest(unittest.TestCase):
 
                 def timed_request(method, suffix, body):
                     # Model cumulative source-review time without extending the deadline.
-                    elapsed[0] = max(elapsed[0], SECONDS - 5)
+                    elapsed[0] = max(elapsed[0], WHOLE_LIBRARY_SECONDS - 5)
                     return request(method, suffix, body)
 
                 def timed_read(tx, *paths, mask=None, require_complete):
@@ -725,13 +724,48 @@ class ExactTopTest(unittest.TestCase):
                             raise RuntimeError("synthetic private value must be ignored")
                         if failure == "missing":
                             raise Unavailable()
-                        elapsed[0] = 46
+                        elapsed[0] = 50
                     return row.fields["payload"]
 
                 with self.assertRaises(Unavailable):
                     review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: elapsed[0],
                                                 expert_guest_read=guest, discovery_factory=lambda: db, note=note)
                 self.assertEqual([(phase, reason)], observed)
+
+    def test_final_guest_barrier_has_bounded_margin_without_extra_reads(self):
+        for completed_at in (46, 50, 51):
+            with self.subTest(completed_at=completed_at):
+                db, _, second, _ = populated()
+                row = db.rows[second]
+                fields_without_date = {key: value for key, value in row.fields.items() if key != "publishedAt"}
+                db.rows[second] = Document(row.version, fields_without_date)
+                elapsed, calls, notes = [0], [], []
+
+                def guest(ident):
+                    self.assertEqual(second[1], ident)
+                    calls.append(db.read_transactions)
+                    if db.read_transactions == 2:
+                        elapsed[0] = completed_at
+                    return row.fields["payload"]
+
+                def review():
+                    return review_exact_public_library(
+                        db, cutoff=CUTOFF, enabled=True, clock=lambda: elapsed[0],
+                        expert_guest_read=guest, discovery_factory=lambda: db,
+                        note=lambda phase, reason=None: notes.append(reason) if reason else None,
+                    )
+
+                if completed_at < 50:
+                    _, expert, assets = review()
+                    self.assertEqual(2, len(expert["rows"]))
+                    self.assertTrue(assets)
+                    self.assertEqual([], notes)
+                else:
+                    with self.assertRaises(Unavailable):
+                        review()
+                    self.assertEqual(["library-wall-deadline"], notes)
+                self.assertEqual([1, 2], calls)
+                self.assertEqual(2, db.read_transactions)
 
     def test_bracketed_full_library_rejects_changes_and_keeps_guest_outside(self):
         for outcome in ("current", "asset-changed", "version-changed", "owner-changed", "guest-denied"):
@@ -889,7 +923,7 @@ class ExactTopTest(unittest.TestCase):
 
                 original_read = db.read
                 db.read = read
-                clock = lambda: 45 if fault == "deadline" and db.read_transactions == 2 else 0
+                clock = lambda: 50 if fault == "deadline" and db.read_transactions == 2 else 0
                 def run_review():
                     return review_exact_public_library(
                         db, cutoff=CUTOFF, enabled=True, clock=clock, guest_read=guest,

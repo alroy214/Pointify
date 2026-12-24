@@ -60,7 +60,11 @@ internal object AppUpdateChecker {
         if (channel == AppReleaseChannel.CUSTOM) {
             val source = CustomUpdateSource.validate(settings.customSource)
                 ?: throw IOException("Invalid custom update source")
-            return@withContext CustomReleaseManifest.parse(request(source, allowed), source, packageName)
+            return@withContext CustomReleaseManifest.parse(
+                request(source, allowed),
+                source,
+                packageName
+            )
         }
         val found = mutableListOf<AppRelease>()
         for (page in 1..MAX_PAGES) {
@@ -98,7 +102,9 @@ internal object AppUpdateChecker {
             if (status != HttpURLConnection.HTTP_OK) {
                 throw IOException("Release metadata unavailable")
             }
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { readMetadata(it, allowed) }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                readMetadata(it, allowed)
+            }
         } finally {
             connection.disconnect()
         }

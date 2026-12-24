@@ -1,6 +1,15 @@
 name: Pointify checks
 on:
   workflow_call:
+    outputs:
+      shared_apks_artifact_id:
+        value: ${{ jobs.checks.outputs.shared_apks_artifact_id }}
+      shared_apks_source_sha:
+        value: ${{ jobs.checks.outputs.shared_apks_source_sha }}
+      shared_apks_run_id:
+        value: ${{ jobs.checks.outputs.shared_apks_run_id }}
+      shared_apks_manifest_sha:
+        value: ${{ jobs.checks.outputs.shared_apks_manifest_sha }}
   workflow_dispatch:
 permissions:
   contents: read
@@ -8,6 +17,11 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    outputs:
+      shared_apks_artifact_id: ${{ steps.shared_apks.outputs.artifact-id }}
+      shared_apks_source_sha: ${{ steps.prepared_apks.outputs.source_sha }}
+      shared_apks_run_id: ${{ steps.prepared_apks.outputs.run_id }}
+      shared_apks_manifest_sha: ${{ steps.prepared_apks.outputs.manifest_sha }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -69,6 +83,7 @@ jobs:
           python3 prototypes/expert-repro/preview-firebase-config.py "$config_dir"
           printf 'POINTIFY_PREVIEW_FIREBASE_DIR=%s\n' "$config_dir" >> "$GITHUB_ENV"
       - name: Prepare shared emulator APKs
+        id: prepared_apks
         run: |
           set -euo pipefail
           mkdir -p ci-apks
@@ -99,7 +114,11 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ci-apks/preview-release.apk
           (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
           python3 scripts/ci-instrumentation.py --self-test
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "run_id=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha=$(sha256sum ci-apks/SHA256SUMS.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
+        id: shared_apks
         with:
           name: Pointify-shared-test-apks-${{ github.run_attempt }}
           path: ci-apks/
@@ -133,14 +152,31 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: ${{ matrix.api == '31' && 'platform-tools platforms;android-37.0 build-tools;37.0.0' || 'platform-tools' }}
+      - name: Require exact shared APK producer identity
+        env:
+          PRODUCER_ARTIFACT_ID: ${{ needs.checks.outputs.shared_apks_artifact_id }}
+          PRODUCER_SOURCE_SHA: ${{ needs.checks.outputs.shared_apks_source_sha }}
+          PRODUCER_RUN_ID: ${{ needs.checks.outputs.shared_apks_run_id }}
+          PRODUCER_MANIFEST_SHA: ${{ needs.checks.outputs.shared_apks_manifest_sha }}
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PRODUCER_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$PRODUCER_SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$PRODUCER_SOURCE_SHA" == "$EXPECTED_SOURCE_SHA" ]]
+          [[ "$PRODUCER_RUN_ID" =~ ^[1-9][0-9]*$ && "$PRODUCER_RUN_ID" == "$GITHUB_RUN_ID" ]]
+          [[ "$PRODUCER_MANIFEST_SHA" =~ ^[a-f0-9]{64}$ ]]
       - uses: actions/download-artifact@v8
         with:
-          name: Pointify-shared-test-apks-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.checks.outputs.shared_apks_artifact_id }}
+          digest-mismatch: error
           path: ci-apks
       - name: Verify shared APK integrity
+        env:
+          PRODUCER_MANIFEST_SHA: ${{ needs.checks.outputs.shared_apks_manifest_sha }}
         run: |
           set -euo pipefail
           cd ci-apks
+          printf '%s  SHA256SUMS.txt\n' "$PRODUCER_MANIFEST_SHA" | sha256sum -c -
           sha256sum -c SHA256SUMS.txt
       # Resolve the pinned compiler before QEMU starts on the same Gradle runner.
       - name: Resolve the pinned Gradle plugin before API 31 emulator boot

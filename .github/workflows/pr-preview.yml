@@ -265,14 +265,31 @@ jobs:
        (github.event.pull_request.number != 95 && !(github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') && needs.preview-community-ui.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
+      - name: Require exact shared APK producer identity
+        env:
+          PRODUCER_ARTIFACT_ID: ${{ needs.validate.outputs.shared_apks_artifact_id }}
+          PRODUCER_SOURCE_SHA: ${{ needs.validate.outputs.shared_apks_source_sha }}
+          PRODUCER_RUN_ID: ${{ needs.validate.outputs.shared_apks_run_id }}
+          PRODUCER_MANIFEST_SHA: ${{ needs.validate.outputs.shared_apks_manifest_sha }}
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PRODUCER_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$PRODUCER_SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$PRODUCER_SOURCE_SHA" == "$EXPECTED_SOURCE_SHA" ]]
+          [[ "$PRODUCER_RUN_ID" =~ ^[1-9][0-9]*$ && "$PRODUCER_RUN_ID" == "$GITHUB_RUN_ID" ]]
+          [[ "$PRODUCER_MANIFEST_SHA" =~ ^[a-f0-9]{64}$ ]]
       - uses: actions/download-artifact@v8
         with:
-          name: Pointify-shared-test-apks-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.validate.outputs.shared_apks_artifact_id }}
+          digest-mismatch: error
           path: ci-apks
       - name: Verify tested APK checksums
+        env:
+          PRODUCER_MANIFEST_SHA: ${{ needs.validate.outputs.shared_apks_manifest_sha }}
         run: |
           set -euo pipefail
           cd ci-apks
+          printf '%s  SHA256SUMS.txt\n' "$PRODUCER_MANIFEST_SHA" | sha256sum -c -
           sha256sum -c SHA256SUMS.txt
       - uses: android-actions/setup-android@v4
         with:

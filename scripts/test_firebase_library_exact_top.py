@@ -1193,7 +1193,7 @@ class ExactTopTest(unittest.TestCase):
         db, _, _, expected = populated()
         original = db.read
         bindings = {path for path in db.rows if path[0] == "regularGalleryStableSlots"}
-        single, final, reverse = [], [], []
+        single, final, reverse, masked_native = [], [], [], []
 
         def read(tx, *paths, mask=None, require_complete):
             wire = {"transaction": tx, "documents": [db.path(path) for path in paths]}
@@ -1202,6 +1202,8 @@ class ExactTopTest(unittest.TestCase):
             self.assertTrue(allows_catalog_operation("POST", ":batchGet", wire), paths)
             if len(paths) == 1 and paths[0] in bindings:
                 single.extend(paths)
+            if mask == list(COLLECTIONS["designs"][1]) and all(path[0] == "designs" for path in paths):
+                masked_native.extend(paths)
             if len(paths) == 1 and paths[0][0] == "regularGalleryStableReverse":
                 for path in paths:
                     self.assertIn(("regularGalleryStableSlots", db.rows[path].fields["bindingKey"]), final)
@@ -1222,10 +1224,74 @@ class ExactTopTest(unittest.TestCase):
         self.assertTrue(regular["complete"] and expert["complete"])
         self.assertEqual(2, db.read_transactions)
         self.assertEqual([], single)  # native catalog reuses binding from full authority group
+        self.assertEqual([], masked_native)  # the full source projection is the exact native read
         self.assertCountEqual(final, bindings)
         self.assertEqual(len(bindings), len(reverse))
         self.assertEqual({expected[1], expected[3]}, {payloads[entry["row"]["stem"] + ".png"]
                          for entry in regular["rows"]})
+
+    def test_deferred_native_projection_rejects_same_version_field_mismatch_before_receipt(self):
+        for defect in ("changed", "missing"):
+            with self.subTest(defect=defect):
+                db, _, _, _ = populated()
+                key = ("designs", UID + "_1")
+                source = db.rows[key]
+                db.rows[key] = Document(source.version, source.fields | {"title": "Pointer 1"})
+                scan = _scan(db, TX, "designs", lambda: None)
+                expected = next(row for row in scan if row.name == db.path(key))
+                calls = []
+                original = db.read
+
+                def read(tx, *paths, mask=None, require_complete):
+                    self.assertEqual(TX, tx)
+                    self.assertTrue(require_complete)
+                    calls.append(paths)
+                    result = original(tx, *paths, mask=mask, require_complete=require_complete)
+                    if key in paths and mask is None:
+                        current = result[paths.index(key)]
+                        modified = dict(current.fields)
+                        if defect == "changed":
+                            modified["title"] = "Pointer 9"
+                        else:
+                            del modified["title"]
+                        result[paths.index(key)] = Document(current.version, modified)
+                    return result
+
+                db.read = read
+                from firebase_gallery_vector import Unavailable as InvalidAsset
+                with self.assertRaises(InvalidAsset):
+                    read_current_regular_catalog_assets(
+                        db, TX, key[1], source_version=expected.version,
+                        published_at=expected.published_at, catalog_fields=expected.fields,
+                    )
+                self.assertEqual(1, len(calls))
+                self.assertIn(key, calls[0])
+                with self.assertRaises(Unavailable):
+                    review_exact_public_library(
+                        db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, discovery_factory=lambda: db,
+                        read_legacy_asset_batch=legacy.read_legacy_asset_batch,
+                    )
+
+    def test_deferred_native_excluded_row_still_requires_exact_masked_read(self):
+        db, _, _, _ = populated()
+        source = _scan(db, TX, "designs", lambda: None)[0]
+        key = ("designs", source.name.rsplit("/", 1)[-1])
+        masked = []
+        original = db.read
+
+        def read(tx, *paths, mask=None, require_complete):
+            self.assertEqual(TX, tx)
+            self.assertTrue(require_complete)
+            self.assertEqual(list(COLLECTIONS["designs"][1]), mask)
+            masked.extend(paths)
+            return original(tx, *paths, mask=mask, require_complete=require_complete)
+
+        db.read = read
+        owners = {(UID, None, False): (GEN, False)}
+        self.assertFalse(_current_public_row(
+            db, TX, "designs", source, owners, defer_native_catalog_exact=True,
+        ))
+        self.assertEqual([key], masked)
 
     def test_bad_catalog_reverse_is_rejected_before_original_receipt_or_asset_reads(self):
         db, _, _, _ = populated()

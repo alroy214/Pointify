@@ -58,16 +58,24 @@ class MainActivity : MouseMotionActivity() {
     }
 
     private var backupRequested by mutableStateOf(false)
+    private var updatesRequested by mutableStateOf(false)
     private var incomingProfile by mutableStateOf<Uri?>(null)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         incomingProfile?.let { outState.putString("incomingPointifyProfile", it.toString()) }
+        outState.putBoolean("pendingAppUpdates", updatesRequested)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == BackupRestoreNotice.OPEN_BACKUP) backupRequested = true
+        if (intent.action == BackupRestoreNotice.OPEN_BACKUP) {
+            backupRequested = true
+            updatesRequested = false
+        } else if (intent.action == ForegroundUpdateChecks.OPEN_UPDATES && ForegroundUpdateChecks.canOpen(this)) {
+            updatesRequested = true
+            backupRequested = false
+        }
         profileFromIntent(intent)?.let { incomingProfile = it }
     }
 
@@ -76,10 +84,18 @@ class MainActivity : MouseMotionActivity() {
         super.onCreate(savedInstanceState)
         backupRequested =
             savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
+        updatesRequested = ForegroundUpdateChecks.canOpen(this) &&
+            (savedInstanceState?.getBoolean("pendingAppUpdates")
+                ?: (intent.action == ForegroundUpdateChecks.OPEN_UPDATES))
         incomingProfile = restoredProfileImport(savedInstanceState, intent)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                ForegroundUpdateChecks.observe(this@MainActivity)
+            }
+        }
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val dark = when (state?.theme) {
@@ -271,6 +287,8 @@ class MainActivity : MouseMotionActivity() {
                 model.images,
                 model.engine,
                 backupRequested = backupRequested,
+                updatesRequested = updatesRequested,
+                onUpdatesRequestHandled = { updatesRequested = false },
                 overlay = { incomingProfile?.let { ProfileImportConfirmation(it, model) } }
             ) { backupRequested = false }
         }

@@ -138,8 +138,98 @@ class ExactRegularVisibilityEmulatorTest {
         }
     }
 
+    // Deterministic acknowledgement-lost contract. The actual SDK fixture below is unchanged.
+    private suspend fun assertExactAcknowledgementModel() {
+        val published = OwnerVisibilitySnapshot(
+            "published", 7L, "same-incarnation", "t1", false, null,
+        )
+        val hidden = OwnerVisibilitySnapshot(
+            "hidden", 7L, "same-incarnation", "t2", true,
+            OwnerVisibilityProof("published", 7L, "same-incarnation", "t2"),
+        )
+        val hiddenObservation = ExactVisibilityObservation(hidden, true, true, true)
+        syntheticLostAcknowledgement(
+            published, hiddenObservation, staged = true, restore = false, accepted = true,
+        )
+        syntheticLostAcknowledgement(
+            published, hiddenObservation, staged = false, restore = false, accepted = false,
+        )
+        val invalid = listOf(
+            hiddenObservation.copy(sameOwner = false),
+            hiddenObservation.copy(unchangedSource = false),
+            hiddenObservation.copy(newerRevision = false),
+            hiddenObservation.copy(snapshot = hidden.copy(generationMs = 8L)),
+            hiddenObservation.copy(snapshot = hidden.copy(incarnation = "foreign-incarnation")),
+            hiddenObservation.copy(snapshot = hidden.copy(proof = null)),
+            hiddenObservation.copy(snapshot = hidden.copy(status = "published")),
+        )
+        invalid.forEach {
+            syntheticLostAcknowledgement(
+                published, it, staged = true, restore = false, accepted = false,
+            )
+        }
+        val restored = ExactVisibilityObservation(
+            published.copy(updatedAt = "t3"), true, true, true,
+        )
+        syntheticLostAcknowledgement(
+            hidden, restored, staged = true, restore = true, accepted = true,
+        )
+        syntheticLostAcknowledgement(
+            hidden.copy(proof = null), restored, staged = true, restore = true, accepted = false,
+        )
+        syntheticLostAcknowledgement(
+            hidden, restored.copy(snapshot = restored.snapshot.copy(proofPresent = true)),
+            staged = true, restore = true, accepted = false,
+        )
+        val acknowledged = resolveExactVisibilityAcknowledgement<OwnerVisibilitySnapshot, Unit>(
+            write = { Unit }, staged = { error("Unexpected staged read") },
+            confirm = { error("Unexpected readback") },
+        )
+        assertTrue(acknowledged is ExactVisibilityAcknowledgement.Acknowledged)
+    }
+
+    private suspend fun syntheticLostAcknowledgement(
+        before: OwnerVisibilitySnapshot,
+        observed: ExactVisibilityObservation,
+        staged: Boolean,
+        restore: Boolean,
+        accepted: Boolean,
+    ) {
+        val failure = IllegalStateException("Synthetic acknowledgement lost")
+        var writeCalls = 0
+        var readCalls = 0
+        var witness: OwnerVisibilitySnapshot? = null
+        var server: ExactVisibilityObservation? = null
+        val resolution = try {
+            resolveExactVisibilityAcknowledgement<OwnerVisibilitySnapshot, Unit>(
+                write = {
+                    writeCalls++
+                    if (staged) witness = before
+                    // Simulate a server transition followed by rejected acknowledgement.
+                    server = observed
+                    throw failure
+                },
+                staged = { witness },
+                confirm = { prior ->
+                    readCalls++
+                    if (confirmsExactVisibilityTarget(prior, checkNotNull(server), restore)) {
+                        ExactVisibilityAcknowledgement.ConfirmedCurrent(Unit)
+                    } else null
+                },
+            )
+        } catch (error: IllegalStateException) {
+            assertTrue(error === failure)
+            null
+        }
+        assertEquals(1, writeCalls)
+        assertEquals(if (staged) 1 else 0, readCalls)
+        if (accepted) assertTrue(resolution is ExactVisibilityAcknowledgement.ConfirmedCurrent)
+        else assertEquals(null, resolution)
+    }
+
     @Test
     fun exactRevisionHideRestoreAndLateCancelOnlyTouchOneSyntheticSource() = runBlocking {
+        assertExactAcknowledgementModel()
         withTimeout(60000) {
             try {
                 val app = session("owner")

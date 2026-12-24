@@ -156,7 +156,7 @@ private fun activeShareCancellation(
 }
 
 @Composable
-private fun EditorCommunityStatusAction(
+internal fun EditorCommunityStatusAction(
     label: Int,
     community: EditorCommunityIconContext,
     readStatus: () -> Unit
@@ -171,6 +171,11 @@ private fun EditorCommunityStatusAction(
             label,
             R.string.studio_community_publish_action,
             publish
+        )
+        explicit?.actionLabel == R.string.studio_community_check_status -> CommunityPublicationIcon(
+            label,
+            R.string.studio_community_check_status,
+            explicit.action
         )
         explicit != null -> ConfirmedCommunityActionIcon(
             label,

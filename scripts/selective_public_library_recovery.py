@@ -47,8 +47,10 @@ def _add_regular_cards(index, rows):
         if regular.strip() != empty:
             raise Unavailable()
         regular = "\n"
-    elif not regular.endswith("\n\n"):
+    elif not regular.endswith("\n"):
         raise Unavailable()
+    elif not regular.endswith("\n\n"):
+        regular += "\n"
     cards = "\n\n".join(_library_card_tables(rows))
     return before + start + regular + cards + "\n\n" + end[1:] + after
 
@@ -170,8 +172,11 @@ def recover_selected_public_library(bundle, *, selected, read_current_bundle, ca
     plan = plan_selected_recovery(baseline, selected=selected, index=index, pages=pages,
                                   prior_ledger=ledger, release_id=release_id, inventory=inventory)
     candidate.preflight(set(plan.files) | {LEDGER}, ())
+    if plan.missing:
+        assert_fresh()  # same full-writer freshness bracket before bounded create-only batch
+        if observe() != inventory:
+            raise Unavailable()
     for name in plan.missing:
-        assert_fresh()  # authoritative complete witness, not filtered selection
         if observe() != inventory:
             raise Unavailable()
         actual, identity = _row_identity(release.upload_asset(release_id, name, payloads[name]))

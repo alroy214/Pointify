@@ -11,8 +11,12 @@ on:
         description: Exact reviewed main SHA (recover-selected only)
         type: string
         required: false
+      reviewed_creator:
+        description: Exact reviewed public creator alias (recover-selected only)
+        type: string
+        required: false
       reviewed_selection:
-        description: Canonical compact JSON map stem to [PNG sha256, profile sha256] (recover-selected only)
+        description: Canonical compact JSON map stem to [PNG sha256, profile sha256, public cursor ID] (recover-selected only)
         type: string
         required: false
       wake:
@@ -54,6 +58,7 @@ jobs:
           POINTIFY_LIBRARY_WAKE: ${{ inputs.wake }}
           POINTIFY_LIBRARY_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           POINTIFY_LIBRARY_REVIEWED_SELECTION: ${{ inputs.reviewed_selection }}
+          POINTIFY_LIBRARY_REVIEWED_CREATOR: ${{ inputs.reviewed_creator }}
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python scripts/stage_cursor_library_publication_workflow.py

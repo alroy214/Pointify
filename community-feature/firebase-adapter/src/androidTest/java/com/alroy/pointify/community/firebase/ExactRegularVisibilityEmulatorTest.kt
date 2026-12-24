@@ -35,7 +35,7 @@ class ExactRegularVisibilityEmulatorTest {
         val app = requireNotNull(FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
             .setProjectId("demo-pointify-community")
             .setApplicationId("1:1234567890:android:1234567890abcdef")
-            .setApiKey("fake-demo-key").build(), "pointify-exact-visibility-" + name))
+            .setApiKey("fake-demo-key").build(), "pointify-demo-exact-visibility-" + name))
         apps.add(app)
         FirebaseAuth.getInstance(app).useEmulator("10.0.2.2", 9099)
         FirebaseFirestore.getInstance(app).apply {

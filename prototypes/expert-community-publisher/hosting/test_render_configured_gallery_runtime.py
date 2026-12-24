@@ -91,3 +91,25 @@ class ConfiguredRenderGalleryTest(TestCase):
                     self.assertIs(callback, sender.return_value if expected else None)
                 self.assertEqual(sender.call_count, int(expected))
                 sender.return_value.assert_not_called()
+
+    def test_creator_regular_inventory_gate_and_no_adc(self):
+        def worker(_, start):
+            start("200 OK", [])
+            return [b"ok"]
+        configured = SERVICE | {runtime._LIBRARY_RUNTIME: "1", runtime._CREATOR_GUEST_RUNTIME: "1",
+                               runtime._CREATOR_REGULAR_INVENTORY_RUNTIME: "1",
+                               runtime._CREATOR_INVENTORY_ALIAS: "a"*32}
+        for env, expected in (
+            (SERVICE, "404 Not Found"),
+            (configured | {runtime._CREATOR_REGULAR_INVENTORY_RUNTIME: "0"}, "404 Not Found"),
+            (configured | {runtime._CREATOR_INVENTORY_ALIAS: "invalid"}, "404 Not Found"),
+            (configured | {"RENDER_SERVICE_ID": "srv-other"}, "404 Not Found"),
+            (configured, "403 Forbidden"),
+        ):
+            with self.subTest(expected=expected), patch.dict(os.environ, env, clear=True), \
+                    patch("render_wsgi.staged_worker", return_value=worker), \
+                    patch("preview_mount.adc_supplier") as adc:
+                app = runtime.create_app()
+                self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
+                self.assertEqual(self.request(app, runtime.CREATOR_REGULAR_INVENTORY), expected)
+                adc.assert_not_called()

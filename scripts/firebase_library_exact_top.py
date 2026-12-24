@@ -154,6 +154,7 @@ class _LibraryReadTiming:
         self.counts = dict.fromkeys(self._PHASES, 0)
         self.last = "not-started"
         self.remaining_at_start = None
+        self.deadline_origin = "unknown"
 
     @staticmethod
     def _time_bucket(seconds):
@@ -202,9 +203,9 @@ class _LibraryReadTiming:
             for phase in self._PHASES
         )
         logging.getLogger(__name__).warning(
-            "library-read-timing last=%s remaining-at-start=%s remaining-now=%s %s",
+            "library-read-timing last=%s remaining-at-start=%s remaining-now=%s deadline-origin=%s %s",
             self.last, self._time_bucket(self.remaining_at_start),
-            self._time_bucket(max(0, self.deadline - self.clock())), phases,
+            self._time_bucket(max(0, self.deadline - self.clock())), self.deadline_origin, phases,
         )
 
 
@@ -221,7 +222,9 @@ def _expert_rows(db, tx, ids, check, *, timing=None):
             with _measure(timing, "expert-batch"):
                 rows = db.read(tx, *paths, mask=list(EXPERT_MEDIA_MASK), require_complete=True)
         except FirestoreError as error:
-            if error.code != "READ_CAP" or len(paths) == 1:
+            upstream_pair = (len(paths) == 2 and error.code == "DEADLINE_EXCEEDED"
+                             and error.deadline_origin == "upstream-http")
+            if len(paths) == 1 or (error.code != "READ_CAP" and not upstream_pair):
                 raise
             rows = []
             for path in paths:
@@ -570,6 +573,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         completed = True
         return result
     except _LibraryWallDeadline:
+        if timing is not None:
+            timing.deadline_origin = "local-budget"
         note(None, "library-wall-deadline")
         raise Unavailable() from None
     except _LibraryGuestWorkerFailure:
@@ -587,6 +592,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         }.get(error.args[0] if len(error.args) == 1 else None, "unavailable"))
         raise
     except FirestoreError as error:
+        if timing is not None and error.code == "DEADLINE_EXCEEDED":
+            timing.deadline_origin = error.deadline_origin
         note(None, {
             "UNAUTHENTICATED": "backend-access",
             "PERMISSION_DENIED": "backend-access",
@@ -601,6 +608,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         timeout = isinstance(error, TimeoutError) or (
             isinstance(error, URLError) and isinstance(error.reason, TimeoutError)
         )
+        if timing is not None and timeout:
+            timing.deadline_origin = "socket-timeout"
         note(None, "read-timeout" if timeout else "backend-transport")
         raise Unavailable() from None
     except (InvalidAsset, AttributeError, KeyError, OverflowError, TypeError, ValueError):

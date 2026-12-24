@@ -135,18 +135,23 @@ def _release_assets(release_id):
     return first + second
 
 
-def read_live_public_context(*, expected_main=None):
+def read_live_public_context(*, expected_main=None, note=lambda _: None):
     """Anonymous current main and fixed release inventory, with no write path."""
+    note("github-context-main")
     sha = _public_json("/git/ref/heads/main")["object"]["sha"]
     if not re.fullmatch(r"[a-f0-9]{40}", sha) or (expected_main is not None and sha != expected_main):
         raise Unavailable()
+    note("github-context-release")
     release = _public_json("/releases/tags/community-cursor-library")
     if (release.get("draft") is not False or release.get("prerelease") is not True or
             release.get("tag_name") != "community-cursor-library"):
         raise Unavailable()
     release_id = release["id"]
+    note("github-context-assets")
     inventory = _release_assets(release_id)
+    note("github-context-index")
     index = _text(f"{DOCS}/README.md", sha)
+    note("github-context-details")
     details = _public_json(f"/contents/{DOCS}/cursors?ref={sha}")
     if type(details) is not list or len(details) > 80:
         raise Unavailable()
@@ -156,7 +161,9 @@ def read_live_public_context(*, expected_main=None):
         if row["type"] != "file" or not name.endswith(".md") or not STEM.fullmatch(name[:-3]) or name[:-3] in pages:
             raise Unavailable()
         pages[name[:-3]] = _text(f"{DOCS}/cursors/{name}", sha)
+    note("github-context-ledger")
     ledger = _public_json(f"/contents/{DOCS}/asset-index.json?ref={sha}", allow_missing=True)
+    note("github-context-recheck")
     refreshed = _public_json("/releases/tags/community-cursor-library")
     if (_public_json("/git/ref/heads/main")["object"]["sha"] != sha or
             refreshed["id"] != release_id or refreshed.get("draft") is not False or

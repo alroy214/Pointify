@@ -53,7 +53,7 @@ jobs:
           arch: x86_64
           target: google_apis
           script: |
-            env -u GOOGLE_APPLICATION_CREDENTIALS -u FIREBASE_TOKEN npx --yes firebase-tools@14.0.0 emulators:exec --only auth,firestore --project demo-pointify-community --config "$RUNNER_TEMP/pointify-exact-visibility-demo/firebase.json" 'python3 prototypes/regular-gallery-first-publication/seed_exact_visibility_sdk.py && gradle :community-feature:firebase-adapter:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.community.firebase.ExactRegularVisibilityEmulatorTest'
+            env -u GOOGLE_APPLICATION_CREDENTIALS -u FIREBASE_TOKEN npx --yes firebase-tools@14.0.0 emulators:exec --only auth,firestore --project demo-pointify-community --config "$RUNNER_TEMP/pointify-exact-visibility-demo/firebase.json" 'python3 prototypes/regular-gallery-first-publication/seed_exact_visibility_sdk.py && gradle :community-feature:firebase-adapter:connectedDebugAndroidTest -PpointifyPreview=true -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.community.firebase.ExactRegularVisibilityEmulatorTest'
       - name: Require the exact real SDK test result, not merely a build
         run: |
           python3 - <<'PY'

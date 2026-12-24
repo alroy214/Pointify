@@ -63,7 +63,7 @@ private fun editableVectorCommunityState(
     val own = state.controllers?.ownPublications
     var reload by remember(owner, uid, profile.id) { mutableIntStateOf(0) }
     val phase = state.studioShares.phase(uid, profile)
-    val linkRevision = state.libraryLinkRevision
+    val revision = state.libraryLinkRevision
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, uid) {
         val observer = LifecycleEventObserver { _, event ->
@@ -72,17 +72,7 @@ private fun editableVectorCommunityState(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val loaded by key(
-        owner,
-        uid,
-        own,
-        profile,
-        exactSavedDesign,
-        online,
-        reload,
-        linkRevision,
-        phase
-    ) {
+    val loaded by key(owner, uid, own, profile, exactSavedDesign, online, reload, revision, phase) {
         produceState<EditorVectorServerState?>(null) {
             value = null
             if (!online || own == null) {

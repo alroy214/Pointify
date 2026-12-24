@@ -88,8 +88,14 @@ internal fun Studio(
 ) {
     CommunityStudioScope(store, images) {
         StudioSessionContent(
-            state, store, images, engine, backupRequested, onBackupRequestHandled,
-            updatesRequested, onUpdatesRequestHandled
+            state,
+            store,
+            images,
+            engine,
+            backupRequested,
+            onBackupRequestHandled,
+            updatesRequested,
+            onUpdatesRequestHandled
         )
         overlay()
     }
@@ -122,13 +128,7 @@ private fun StudioSessionContent(
         account::close,
         onBackupRequestHandled
     )
-    LaunchedEffect(updatesRequested, canNavigate) {
-        if (updatesRequested && canNavigate) {
-            account.close()
-            navigation.expand(Screen.Settings, DetailAnchor.Updates)
-            onUpdatesRequestHandled()
-        }
-    }
+    OpenUpdates(updatesRequested, canNavigate, account::close, navigation, onUpdatesRequestHandled)
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
     val keyboard = bindings.EditorKeyboard(!account.showing, actions.editorActions::saveCurrent)
@@ -169,6 +169,23 @@ private fun StudioSessionContent(
     }
     content.Dialogs()
     account.LoginPopup()
+}
+
+@Composable
+private fun OpenUpdates(
+    updatesRequested: Boolean,
+    canNavigate: Boolean,
+    closeAccount: () -> Unit,
+    navigation: StudioNavigationState,
+    onUpdatesRequestHandled: () -> Unit
+) {
+    LaunchedEffect(updatesRequested, canNavigate) {
+        if (updatesRequested && canNavigate) {
+            closeAccount()
+            navigation.expand(Screen.Settings, DetailAnchor.Updates)
+            onUpdatesRequestHandled()
+        }
+    }
 }
 
 private class StudioBindings(

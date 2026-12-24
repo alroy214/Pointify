@@ -91,7 +91,7 @@ class TypedEventPlanTest(TestCase):
 
     def test_mounted_readonly_plan_uses_exact_typed_ledger_and_current_main(self):
         from stage_typed_regular_candidate import TypedEventCandidate
-        from refresh_managed_public_cursor_library import ManagedPublicRelease, _ledger_text
+        from refresh_managed_public_cursor_library import _ledger_text
         index = "# Library\n\n## Regular\n\nNo cursors listed in this category yet.\n\n## Expert\n\nKeep.\n"
         context = (index, {}, {}, _ledger_text(17, {}), None)
         commit = "a" * 40
@@ -102,9 +102,9 @@ class TypedEventPlanTest(TestCase):
              patch.object(plan, "_read_receipt", return_value=self.receipt) as source, \
              patch.object(TypedEventCandidate, "read_event_context", return_value=context) as baseline, \
              patch.object(TypedEventCandidate, "assert_current_main") as exact, \
-             patch.object(ManagedPublicRelease, "release_id", return_value=17), \
-             patch.object(ManagedPublicRelease, "list_assets", return_value={}), \
-             patch.object(ManagedPublicRelease, "upload_asset") as upload, \
+             patch.object(plan.ReadOnlyRelease, "release_id", return_value=17), \
+             patch.object(plan.ReadOnlyRelease, "list_assets", return_value={}), \
+             patch.object(plan.ReadOnlyRelease, "upload_asset") as upload, \
              patch.object(TypedEventCandidate, "stage") as stage:
             result = plan.plan_from_workflow(env)
             self.assertEqual(result.record["stem"], self.meta["stem"])
@@ -120,6 +120,19 @@ class TypedEventPlanTest(TestCase):
             with self.assertRaises(plan.Unavailable):
                 plan.plan_from_workflow(env)
             upload.assert_not_called(); stage.assert_not_called()
+
+    def test_readonly_release_has_no_retirement_and_denies_mutations_before_transport(self):
+        release = plan.ReadOnlyRelease("syntheticFixtureToken")
+        self.assertFalse(hasattr(release, "retire_asset"))
+        with patch.object(release._http, "open") as transport:
+            with self.assertRaises(plan.Unavailable):
+                release.upload_asset(17, self.meta["stem"] + ".png", self.png)
+            for method in ("POST", "PATCH", "DELETE", "PUT"):
+                with self.subTest(method=method), self.assertRaises(plan.Unavailable):
+                    release._call(method, "https://api.github.com/repos/alroy214/Pointify/releases/assets/17")
+            with self.assertRaises(plan.Unavailable):
+                release._call("GET", "https://api.github.com/repos/alroy214/Pointify/releases/assets/17", b"not read-only")
+            transport.assert_not_called()
 
     def test_actual_public_at_name_is_commitment_bound_and_finite(self):
         self.assertEqual(self.receipt[0], plan._json(self.meta))

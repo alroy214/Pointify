@@ -9,6 +9,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
@@ -65,6 +66,23 @@ class ExactRegularVisibilityEmulatorTest {
         assertEquals(observed, read(repository, observed.id))
     }
 
+    private suspend fun assertServerRevision(source: DocumentReference, revision: String, stage: String) {
+        val current = source.get(Source.SERVER).await()
+        val stamp = requireNotNull(current.getTimestamp("updatedAt")) { "$stage: missing timestamp" }
+        val actual = java.time.Instant.ofEpochSecond(stamp.seconds, stamp.nanoseconds.toLong()).toString()
+        check(actual == revision) { "$stage: direct server revision differs from owner list" }
+    }
+
+    private suspend fun positiveTransition(stage: String, action: suspend () -> Unit) {
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw AssertionError("$stage: exact transaction rejected", failure)
+        }
+    }
+
     private suspend fun guestMustNotRead(guest: FirebaseFirestore, id: String) {
         try {
             guest.collection("designs").document(id).get(Source.SERVER).await()
@@ -108,7 +126,10 @@ class ExactRegularVisibilityEmulatorTest {
                 rejectUnchanged(repository, initial, incarnation, generation, revision, true)
                 assertTrue(guest.collection("designs").document(id).get(Source.SERVER).await().exists())
 
-                repository.changeExactLocalVisibility(id, incarnation, generation, revision, restore = false)
+                assertServerRevision(source, revision, "hide-before")
+                positiveTransition("hide-positive") {
+                    repository.changeExactLocalVisibility(id, incarnation, generation, revision, restore = false)
+                }
                 val hidden = read(repository, id)
                 val hiddenRevision = requireNotNull(hidden.sourceRevision)
                 assertEquals(PublicationStatus.HIDDEN, hidden.status)
@@ -121,7 +142,10 @@ class ExactRegularVisibilityEmulatorTest {
                 assertTrue(repository.hideNewPublication(id, incarnation, generation))
                 assertEquals(hidden, read(repository, id))
 
-                repository.changeExactLocalVisibility(id, incarnation, generation, hiddenRevision, restore = true)
+                assertServerRevision(source, hiddenRevision, "restore-before")
+                positiveTransition("restore-positive") {
+                    repository.changeExactLocalVisibility(id, incarnation, generation, hiddenRevision, restore = true)
+                }
                 val restored = read(repository, id)
                 assertEquals(PublicationStatus.PUBLISHED, restored.status)
                 assertEquals(incarnation, restored.incarnation)

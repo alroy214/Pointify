@@ -1,9 +1,11 @@
 """Unmounted, read-only inventory for ONE reviewed public creator alias, Regular only.
 
 Future protected owner workflow only. Existing creator transport and source
-seams; no alias enumeration, new DB permissions, title, payload, or private
-identifier leaves this module. Not a complete-library discovery or write grant.
+seams; no alias enumeration, new DB permissions, local title, or private
+identifier leaves this module. The existing inventory is metadata-only; the
+separate unmounted owner-writer recovery returns one proved canonical public pair.
 """
+from base64 import b64encode
 from dataclasses import dataclass, field
 from hashlib import sha256
 from hmac import digest
@@ -11,7 +13,7 @@ import json
 import re
 from time import monotonic
 
-from creator_portfolio_enrollment import ALIAS, PREFIX, resolve_creator_enrollment
+from creator_portfolio_enrollment import ALIAS, HANDLE, PREFIX, resolve_creator_enrollment
 from creator_portfolio_guest import _opaque, _regular_rows
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_library_legacy_assets import read_legacy_assets
@@ -20,7 +22,8 @@ from firebase_library_legacy_witness import (
     verify_legacy_public_guest,
 )
 from firestore_server import gallery_deadline_scope, gallery_read_deadline
-from regular_firestore_contract import read_current_regular_catalog_assets
+from regular_firestore_contract import MAX_REGULAR_PROFILE_BYTES, read_current_regular_catalog_assets
+from expert_media_ingest import MAX_BYTES
 
 HEX = re.compile(r"[a-f0-9]{64}")
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
@@ -140,7 +143,42 @@ def _regular(scope, row, revision, asset):
                   asset.get("pngSha256"), asset.get("profileSha256"))
 
 
-def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(), clock=monotonic):
+def _recovery_target(alias, revision, target):
+    fields = {"type", "publicId", "stem", "pngSha256", "profileSha256"}
+    if (type(target) is not dict or set(target) != fields or not _valid(target["stem"], STEM)
+            or not _valid(target["pngSha256"], HEX) or not _valid(target["profileSha256"], HEX)):
+        raise Unavailable()
+    keys = ({"type": target["type"], "publicId": target["publicId"]},)
+    _request(alias, revision, keys)
+    return keys
+
+
+def _recovery_name(scope):
+    name = scope.public_name
+    if type(name) is not str or not name.startswith("@") or HANDLE.fullmatch(name[1:]) is None:
+        raise Unavailable()
+    return name
+
+
+def _exact_recovery_row(scope, proof, asset, target):
+    # All target metadata must match the same current native/legacy receipt and
+    # exact canonical bytes already checked by _regular/_proof. No reconstruction.
+    if (any(proof[key] != value for key, value in target.items())
+            or not 1 <= proof["pngSize"] <= min(MAX_FILE, MAX_BYTES)
+            or not 1 <= proof["profileSize"] <= min(MAX_FILE, MAX_REGULAR_PROFILE_BYTES)):
+        raise Unavailable()
+    name = _recovery_name(scope)
+    # Same authenticated source transaction as the exact bytes/proof. Preserve the
+    # reviewed inventory revision and bind the current enrolled name to this target.
+    wire = json.dumps([proof["creatorAlias"], proof["revision"], target, name],
+                      sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return proof | {"creatorName": name, "creatorCommitment": sha256(wire).hexdigest(),
+                    "pngBase64": b64encode(asset["png"]).decode("ascii"),
+                    "profileBase64": b64encode(asset["profile"]).decode("ascii")}
+
+
+def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(), clock=monotonic,
+                                 _recovery=None):
     """One authenticated reviewed alias only; caller must enforce owner workflow gate.
 
     Candidate results are not exact asset evidence. Native and legacy use existing
@@ -148,6 +186,8 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
     this lane: no runQuery or broader access. No global completion or writes.
     """
     keys = _request(alias, expected_revision, targets)
+    if _recovery is not None and targets != _recovery_target(alias, expected_revision, _recovery):
+        raise Unavailable()
     if getattr(db, "prefix", None) != PREFIX:
         raise Unavailable()
     deadline = clock() + SECONDS
@@ -162,8 +202,13 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
     def discover(tx):
         return _enumerate(db, tx, alias, check), []
 
+    def projected(scope, row, revision, asset):
+        proof = _regular(scope, row, revision, asset)
+        return proof if _recovery is None else _exact_recovery_row(scope, proof, asset, _recovery)
+
     def run():
         before_legacy = {}
+        before_name = None
         if not keys or keys[0][0] == "legacy-regular":
             scope, candidates, revision, unresolved = db.transact(discover, read_only=True)
             if not keys:
@@ -172,6 +217,8 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
                         "rows": [_public_candidate(scope, row) for row in sorted(candidates.values(), key=lambda r: (r.kind, r.public_id))]}
             if revision != expected_revision:
                 raise Unavailable()
+            if _recovery is not None:
+                before_name = _recovery_name(scope)
             for row in _selected(candidates, keys):
                 check()
                 if row.kind == "legacy-regular":
@@ -180,13 +227,15 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
             scope, candidates, revision, _ = _enumerate(db, tx, alias, check)
             if revision != expected_revision:
                 raise Unavailable()
+            if before_name is not None and _recovery_name(scope) != before_name:
+                raise Unavailable()
             proofs, post_legacy = [], []
             for row in _selected(candidates, keys):
                 check()
                 if row.kind == "native-regular":
                     asset = read_current_regular_catalog_assets(db, tx, row.internal_id,
                               source_version=row.version, published_at=row.published)
-                    proofs.append(_regular(scope, row, revision, asset))
+                    proofs.append(projected(scope, row, revision, asset))
                 elif row.kind == "legacy-regular":
                     source = _capture_tx_source(db, tx, row.internal_id)
                     if (source.version != row.version or source.published_at is None
@@ -198,7 +247,7 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
                     asset = read_legacy_assets(db, tx, witness)
                     if asset.get("profile") != witness.profile or asset.get("profileSha256") != witness.profile_sha256:
                         raise Unavailable()
-                    proofs.append(_regular(scope, row, revision, asset))
+                    proofs.append(projected(scope, row, revision, asset))
                     post_legacy.append((source, witness))
                 else:
                     raise Unavailable()
@@ -209,7 +258,8 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
             if verify_legacy_public_guest(source) != prior:
                 raise Unavailable()
         check()
-        return {"schema": 1, "kind": "creator-regular-exact-proof-scope", "creatorAlias": alias,
+        kind = "creator-regular-exact-proof-scope" if _recovery is None else "creator-regular-exact-recovery-asset"
+        return {"schema": 1, "kind": kind, "creatorAlias": alias,
                 "revision": expected_revision, "rows": proofs}
 
     with gallery_deadline_scope(deadline):
@@ -226,7 +276,7 @@ def _pairs(items):
     return dict(items)
 
 
-def _parse_request(env, reviewed_alias):
+def _request_body(env):
     length = env.get("CONTENT_LENGTH")
     if (env.get("REQUEST_METHOD") != "POST" or env.get("QUERY_STRING", "")
             or env.get("CONTENT_TYPE") != "application/json"
@@ -237,7 +287,11 @@ def _parse_request(env, reviewed_alias):
     raw = env["wsgi.input"].read(int(length))
     if type(raw) is not bytes or len(raw) != int(length):
         raise Unavailable()
-    data = json.loads(raw.decode("ascii"), object_pairs_hook=_pairs)
+    return json.loads(raw.decode("ascii"), object_pairs_hook=_pairs)
+
+
+def _parse_request(env, reviewed_alias):
+    data = _request_body(env)
     if (type(data) is not dict or set(data) != {"schema", "creatorAlias", "expectedRevision", "targets"}
             or type(data["schema"]) is not int or data["schema"] != 1
             or data["creatorAlias"] != reviewed_alias or type(data["targets"]) is not list):
@@ -277,3 +331,56 @@ def make_github_creator_regular_inventory(db_factory, *, enabled=False, reviewed
     from regular_gallery_github_read import _FixedGithubKeys
     return _make_inventory(db_factory, _FixedGithubKeys() if enabled is True else None,
                            enabled=enabled, reviewed_alias=reviewed_alias)
+
+# Separate source-only route. No mount, setting, or authorization expansion.
+RECOVERY_ROUTE = "/api/expert/v2/gallery/library-creator-regular-recovery-asset"
+RECOVERY_FLAG = "POINTIFY_RENDER_GALLERY_CREATOR_REGULAR_RECOVERY_ASSET_V1"
+
+
+def read_creator_recovery_asset(db, alias, *, expected_revision, target, enabled=False, clock=monotonic):
+    if enabled is not True:
+        raise Unavailable()
+    targets = _recovery_target(alias, expected_revision, target)
+    return read_creator_inventory_scope(db, alias, expected_revision=expected_revision, targets=targets,
+                                        clock=clock, _recovery=target)
+
+
+def _parse_recovery_request(env, reviewed_alias):
+    data = _request_body(env)
+    if (type(data) is not dict or set(data) != {"schema", "creatorAlias", "expectedRevision", "target"}
+            or type(data["schema"]) is not int or data["schema"] != 1 or data["creatorAlias"] != reviewed_alias):
+        raise Unavailable()
+    _recovery_target(reviewed_alias, data["expectedRevision"], data["target"])
+    return data["expectedRevision"], data["target"]
+
+
+def _make_recovery_asset(db_factory, jwks, *, enabled=False, reviewed_alias=None):
+    from regular_gallery_github_read import _reply, _verify
+    from regular_gallery_github_library import WRITER_AUDIENCE, WRITER_CLAIMS
+
+    def app(env, start):
+        if (enabled is not True or not _valid(reviewed_alias, ALIAS)
+                or env.get("PATH_INFO") != RECOVERY_ROUTE):
+            return _reply(start, "404 Not Found", {"status": "not_found"})
+        # Same exact protected owner writer as the existing selected-native route.
+        if not _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=WRITER_AUDIENCE,
+                       required=WRITER_CLAIMS, allow_github_x5t=True):
+            return _reply(start, "403 Forbidden", {"status": "forbidden"})
+        try:
+            revision, target = _parse_recovery_request(env, reviewed_alias)
+        except Exception:
+            return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        try:
+            with gallery_deadline_scope(monotonic() + SECONDS):
+                result = read_creator_recovery_asset(db_factory(), reviewed_alias,
+                                expected_revision=revision, target=target, enabled=True)
+            return _reply(start, "200 OK", result)
+        except Exception:
+            return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+    return app
+
+
+def make_github_creator_regular_recovery_asset(db_factory, *, enabled=False, reviewed_alias=None):
+    from regular_gallery_github_read import _FixedGithubKeys
+    return _make_recovery_asset(db_factory, _FixedGithubKeys() if enabled is True else None,
+                                enabled=enabled, reviewed_alias=reviewed_alias)

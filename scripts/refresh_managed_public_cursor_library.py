@@ -7,6 +7,10 @@ from urllib.request import Request
 from github_cursor_library_candidate import LibraryCandidate, MAX_FILES, _sha
 from library_release_assets import API, NAME, STEM, LibraryRelease, Unavailable, _asset, _manifest
 from render_creator_github_files import LIBRARY_DIR, render_public_cursor_library
+from reviewed_regular_metadata import (
+    REVIEWED_ORIGINALS, REVIEWED_CREATOR_PATH, historical_detail_page,
+    project_reviewed_creator, reviewed_current_stems,
+)
 
 LEDGER = f"{LIBRARY_DIR}/asset-index.json"
 HANDLE = re.compile(r"[a-z][a-z0-9_]{2,63}")
@@ -318,7 +322,19 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release,
     )
     if frozenset(retiring) != stale:
         raise Unavailable()
-    creator_updates, hosts = _creator_projection(creators, stale)
+    # Exact reserved historical rows only; complete source already validated by _manifest.
+    try:
+        reviewed_active = reviewed_current_stems(regular, expected)
+        original_creator = creators.get(REVIEWED_CREATOR_PATH)
+        revised_creator = project_reviewed_creator(original_creator, reviewed_active)
+    except ValueError:
+        raise Unavailable() from None
+    projected_creators = dict(creators)
+    if revised_creator is not None:
+        projected_creators[REVIEWED_CREATOR_PATH] = revised_creator
+    creator_updates, hosts = _creator_projection(projected_creators, stale)
+    if revised_creator != original_creator:
+        creator_updates.setdefault(REVIEWED_CREATOR_PATH, revised_creator)
     files.update(creator_updates)
     main_doc = f"{LIBRARY_DIR}/README.md"
     files[main_doc] = _decorate_index(files[main_doc], hosts)
@@ -326,6 +342,12 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release,
         page = pages[stem]
         if set(CURSOR.findall(page)) & stale:
             raise Unavailable()
+        if stem in REVIEWED_ORIGINALS and stem not in reviewed_active:
+            if page == historical_detail_page(stem):
+                continue  # Keep the freshly generated generic detail, not stale historical attribution.
+            if (page.startswith("# " + REVIEWED_ORIGINALS[stem][2] + "\n")
+                    or "../creators/pixel_otter_0260/" in page):
+                raise Unavailable()  # Ambiguous edits need review, never silently overwrite.
         files[f"{LIBRARY_DIR}/cursors/{stem}.md"] = page
     if len(files) + len(retire_pages) + 1 > MAX_FILES:
         raise Unavailable()

@@ -40,10 +40,10 @@ import kotlinx.coroutines.launch
 import org.json.JSONException
 
 @Composable
-internal fun AppUpdateControls() {
+internal fun AppUpdateControls(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     if (!AppUpdates.enabled(context)) return
-    Panel(stringResource(R.string.updates_title)) {
+    Panel(stringResource(R.string.updates_title), modifier = modifier) {
         UpdateScreen()
     }
 }

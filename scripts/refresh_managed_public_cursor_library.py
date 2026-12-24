@@ -317,8 +317,11 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release,
         raise Unavailable()
 
     regular, expert, _ = bundle
+    from recover_exact_legacy_two_workflow import recovered_metadata_for_full_refresh
+    recovered = recovered_metadata_for_full_refresh(regular, expected, payloads, pages, creators, prior_assets)
     files, retire_pages, retiring = render_public_cursor_library(
         regular=regular, expert=expert, public_assets=expected, previous_stems=prior,
+        recovered_metadata=recovered,
     )
     if frozenset(retiring) != stale:
         raise Unavailable()

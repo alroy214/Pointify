@@ -149,14 +149,6 @@ class MainActivity : MouseMotionActivity() {
         incomingProfile = restoredProfileImport(savedInstanceState, intent)
     }
 
-    private fun observeForegroundUpdates() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                ForegroundUpdateChecks.observe(this@MainActivity)
-            }
-        }
-    }
-
     @Composable
     private fun ProfileImportConfirmation(uri: Uri, model: StudioViewModel) {
         val namedSync = LocalNamedCursorSync.current
@@ -302,6 +294,14 @@ class MainActivity : MouseMotionActivity() {
                 onUpdatesRequestHandled = { updatesRequested = false },
                 overlay = { incomingProfile?.let { ProfileImportConfirmation(it, model) } }
             ) { backupRequested = false }
+        }
+    }
+}
+
+private fun MainActivity.observeForegroundUpdates() {
+    lifecycleScope.launch {
+        repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ForegroundUpdateChecks.observe(this@observeForegroundUpdates)
         }
     }
 }

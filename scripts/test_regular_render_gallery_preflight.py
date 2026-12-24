@@ -134,3 +134,63 @@ class RegularPreflightTests(unittest.TestCase):
         reply.url = "https://different.invalid/"
         with self.assertRaises(Unavailable):
             self.prepare([reply])
+
+
+class IncrementalPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.stem = "cursor-" + hashlib.sha256(("pointify-regular-descriptor-stem-v1\n" + ID).encode("ascii")).hexdigest()
+        self.descriptor = DESCRIPTOR | {"stem": self.stem}
+        self.wire = ASSETS | {"descriptor": self.descriptor}
+        commitment = {"descriptor": self.descriptor, "pngSha256": CURRENT["pngSha256"],
+                      "profileSha256": CURRENT["profileSha256"]}
+        self.revision = hashlib.sha256(json.dumps(commitment, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+        self.event = {"schema": 1, "kind": "regular", "wake": ID, "revision": self.revision}
+        self.unrelated = {"cursor-" + "b" * 64 + ".png": (7, 5, "c" * 64),
+                          "cursor-" + "b" * 64 + ".pointify": (8, 6, "d" * 64)}
+
+    def plan(self, *, envelope=None, captured=None, fresh=None, inventory=None, ledger=None):
+        return client.plan_incremental_regular(
+            self.event if envelope is None else envelope,
+            self.wire if captured is None else captured,
+            self.wire if fresh is None else fresh,
+            self.unrelated if inventory is None else inventory,
+            self.unrelated if ledger is None else ledger,
+        )
+
+    def test_only_exact_pair_is_planned_and_unrelated_inventory_is_unchanged(self):
+        before = dict(self.unrelated)
+        plan = self.plan()
+        self.assertEqual((self.stem, self.revision), (plan.stem, plan.revision))
+        self.assertEqual({self.stem + ".png": PNG, self.stem + ".pointify": PROFILE}, dict(plan.uploads))
+        self.assertEqual(before, dict(plan.baseline))
+        self.assertEqual(before, self.unrelated)
+        self.assertNotIn(ID, repr(plan))
+
+    def test_exact_existing_pair_is_noop_and_exact_partial_pair_resumes(self):
+        first = self.unrelated | {self.stem + ".png": (9, len(PNG), CURRENT["pngSha256"])}
+        self.assertEqual(((self.stem + ".pointify", PROFILE),), self.plan(inventory=first).uploads)
+        complete = first | {self.stem + ".pointify": (10, len(PROFILE), CURRENT["profileSha256"])}
+        self.assertEqual((), self.plan(inventory=complete).uploads)
+        self.assertEqual(complete, dict(self.plan(inventory=complete).baseline))
+
+    def test_conflicting_inventory_or_ledger_never_plans_overwrite_or_delete(self):
+        for inventory, ledger in (
+            (self.unrelated | {self.stem + ".png": (9, len(PNG), "f" * 64)}, self.unrelated),
+            ({}, self.unrelated),
+            (self.unrelated | {self.stem + ".png": (7, len(PNG), CURRENT["pngSha256"])}, self.unrelated),
+        ):
+            with self.subTest(inventory=inventory), self.assertRaises(Unavailable):
+                self.plan(inventory=inventory, ledger=ledger)
+
+    def test_old_wake_wrong_revision_cross_stem_retired_or_changed_bytes_fail_closed(self):
+        for envelope, captured, fresh in (
+            ({"wake": ID}, self.wire, self.wire),
+            (self.event | {"revision": "f" * 64}, self.wire, self.wire),
+            (self.event | {"kind": "expert-event"}, self.wire, self.wire),
+            (self.event, self.wire, RETIRED),
+            (self.event, self.wire | {"descriptor": DESCRIPTOR}, self.wire),
+            (self.event, self.wire, self.wire | {"pngBase64": b64encode(b"changed").decode()}),
+            (self.event, self.wire, self.wire | {"descriptor": self.descriptor | {"creatorAlias": "b" * 32}}),
+        ):
+            with self.subTest(envelope=envelope), self.assertRaises(Unavailable):
+                self.plan(envelope=envelope, captured=captured, fresh=fresh)

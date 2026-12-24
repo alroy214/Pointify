@@ -366,7 +366,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
 
     @lru_cache(maxsize=1)
     def library_gateway():
-        from firebase_library_source_snapshot import SECONDS
+        from firebase_library_exact_top import WHOLE_LIBRARY_SECONDS
         from firestore_server import Firestore, gallery_read_deadline
         from regular_gallery_github_library import make_github_gallery_library
 
@@ -375,10 +375,10 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             if shared is None:
                 raise ValueError("missing library deadline")
             # Preserve the existing 40s privileged transport cap, measured
-            # from the one 45s request deadline rather than each new client.
+            # from the whole-library request deadline rather than each new client.
             return Firestore(
                 PROJECT, oauth_token=lambda: preview_token_supplier()(),
-                read_deadline=shared - (SECONDS - 40), catalog_snapshot=True,
+                read_deadline=shared - (WHOLE_LIBRARY_SECONDS - 40), catalog_snapshot=True,
             )
 
         from firebase_library_legacy_assets import read_legacy_asset_batch

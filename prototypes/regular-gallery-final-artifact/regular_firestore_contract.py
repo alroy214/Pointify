@@ -351,6 +351,7 @@ def _public_descriptor(stable_id, published_at):
 def _observe_regular_visibility(
     db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None,
     with_assets=False, with_descriptor=False, creator_alias_hint=None, checkpoint=None,
+    require_catalog_reverse=False,
 ):
     if checkpoint is None:
         checkpoint = lambda _: None
@@ -423,6 +424,14 @@ def _observe_regular_visibility(
                           "operationId": work.operation, "sourceVersion": head.version, "pngSha256": png_hash,
                           "stableId": stable}):
         raise Unavailable()
+    if require_catalog_reverse:
+        # The full authority read already includes the exact stable binding.
+        # Attest its reverse in the same transaction before reading any receipt/assets.
+        reverse, = db.read(txn, ("regularGalleryStableReverse", stable), require_complete=True)
+        if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
+                or reverse.fields != {"schema": 1, "bindingKey": binding_path[1]}
+                or binding.version != reverse.version):
+            raise Unavailable()
     checkpoint("original-receipt")
     (receipt,) = db.read(txn, ("regularGalleryOperations", nonce), require_complete=True)
     if (receipt is None or receipt.version != head.version or type(receipt.fields.get("schema")) is not int
@@ -607,27 +616,11 @@ def read_current_regular_catalog_assets(db, txn, design, *, source_version, publ
             or DESIGN.fullmatch(design) is None or not _version(source_version)):
         raise Unavailable()
     stamp = _canonical_instant(published_at)
-    key = _opaque("pointify-regular-private-slot-v1", design)
-    (binding,) = db.read(txn, ("regularGalleryStableSlots", key), require_complete=True)
-    stable_id = binding.fields.get("stableId") if binding else None
-    if not _hex(stable_id):
-        raise Unavailable()
-    # This catalog path already owns the exact design and slot binding in this
-    # same transaction. Verify the reverse, then use the unchanged complete
-    # visibility/artifact proof with the reverse-attested binding version.
-    # Avoid re-reading an identical binding as a separate RPC.
-    reverse, = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
-    if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
-            or reverse.fields != {"schema": 1, "bindingKey": key}
-            or binding.version != reverse.version or binding.fields.get("designId") != design):
-        raise Unavailable()
     match = DESIGN.fullmatch(design)
     observed, assets, current_version = _observe_regular_visibility(
-        db, txn, match[1], int(match[2]), binding_version=reverse.version,
-        with_assets=True, with_descriptor=True,
+        db, txn, match[1], int(match[2]),
+        with_assets=True, with_descriptor=True, require_catalog_reverse=True,
     )
-    if observed["stableId"] != stable_id:
-        raise Unavailable()
     if _canonical_instant(current_version) != _canonical_instant(source_version):
         raise Unavailable()
     record = {name: value for name, value in observed.items() if name != "stableId"} | assets

@@ -176,9 +176,18 @@ class LibraryRoutesTest(unittest.TestCase):
         self.assertEqual(offset, len(body))
         self.stage.assert_called_once_with()
 
-    def test_bundle_fails_closed_if_complete_bytes_arrive_after_shared_deadline(self):
+    def test_bundle_materialized_after_old_deadline_stays_within_new_bound(self):
         from firestore_server import gallery_read_deadline
         with patch.object(library, "monotonic", side_effect=[100, 146]):
+            status, headers, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("200 OK", status)
+        self.assertEqual("application/octet-stream", headers["Content-Type"])
+        self.assertTrue(body.startswith(library.BUNDLE_MAGIC))
+        self.assertIsNone(gallery_read_deadline())
+
+    def test_bundle_fails_closed_if_complete_bytes_arrive_after_shared_deadline(self):
+        from firestore_server import gallery_read_deadline
+        with patch.object(library, "monotonic", side_effect=[100, 150]):
             status, headers, body = self.request(library.BUNDLE_ROUTE)
         self.assertEqual("503 Service Unavailable", status)
         self.assertEqual("application/json", headers["Content-Type"])
@@ -198,7 +207,7 @@ class LibraryRoutesTest(unittest.TestCase):
             return [b"ok"]
 
         def staged(db, *, discovery_factory, **_kwargs):
-            self.assertEqual(145, gallery_read_deadline())
+            self.assertEqual(150, gallery_read_deadline())
             self.assertEqual(140, db.read_deadline)
             fresh = discovery_factory()
             self.assertIsNot(db, fresh)

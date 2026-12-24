@@ -5,8 +5,8 @@ import json
 import re
 from time import monotonic
 
-from firebase_library_exact_top import MAX_FILE_BYTES, MAX_LIBRARY_BYTES
-from firebase_library_source_snapshot import PREFIX, SECONDS
+from firebase_library_exact_top import MAX_FILE_BYTES, MAX_LIBRARY_BYTES, WHOLE_LIBRARY_SECONDS
+from firebase_library_source_snapshot import PREFIX
 from firestore_server import gallery_deadline_scope, gallery_read_deadline
 from public_cursor_library_manifest_wsgi import (
     _manifest, _respond, _unavailable, library_stage_error, make_library_manifest_wsgi,
@@ -222,7 +222,7 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
     def app(env, start):
         # One absolute read budget for discovery, both guest barriers and the
         # authoritative snapshot. A fresh transport cannot reset this budget.
-        with gallery_deadline_scope(monotonic() + SECONDS):
+        with gallery_deadline_scope(monotonic() + WHOLE_LIBRARY_SECONDS):
             return dispatch(env, start)
 
     return app

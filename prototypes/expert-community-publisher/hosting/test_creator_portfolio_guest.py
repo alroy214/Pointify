@@ -275,3 +275,218 @@ class GuestCreatorReaderTest(unittest.TestCase):
         del db.rows[job]
         self.assertEqual(self.json(app, alias, "regular/latest"), ("404 Not Found", {"status": "not_found"}))
         self.assertEqual(self.json(app, alias, "expert/latest"), ("404 Not Found", {"status": "not_found"}))
+
+    def selected_fixture(self):
+        from regular_firestore_contract import read_current_regular_catalog_assets
+        db, alias, app = self.fixture()
+        _, data = self.json(app, alias, "regular/latest")
+        item, = data["items"]
+        ident = UID + "_1"
+        source = db.rows[("designs", ident)]
+        asset = db.transact(lambda tx: (read_current_regular_catalog_assets(
+            db, tx, ident, source_version=source.version, published_at=source.fields["publishedAt"].value,
+        ), []), read_only=True)
+        target = {"id": item["id"], "stem": asset["descriptor"]["stem"],
+                  "pngSha256": asset["pngSha256"], "profileSha256": asset["profileSha256"]}
+        return db, {"schema": 1, "creatorAlias": alias, "targets": [target]}, source, asset
+
+    def test_selected_native_pair_is_exact_and_does_not_read_sibling_assets(self):
+        from base64 import b64decode
+        from regular_gallery_selected import read_selected_regular, _canonical
+        from regular_firestore_contract import read_current_regular_catalog_assets
+        db, request, source, asset = self.selected_fixture()
+        db.rows[("designs", UID + "_2")] = Document(source.version, source.fields | {"slot": "2"})
+        before = dict(db.rows)
+        with (
+            patch.object(db, "request", side_effect=AssertionError("unrelated Expert query")) as expert,
+            patch("regular_gallery_selected.read_current_regular_catalog_assets",
+                  wraps=read_current_regular_catalog_assets) as native,
+        ):
+            out = read_selected_regular(db, request)
+            expert.assert_not_called()
+            native.assert_called_once_with(db, "fixture", UID + "_1", source_version=source.version,
+                                           published_at=source.fields["publishedAt"].value)
+        row, = out["rows"]
+        self.assertEqual(b64decode(row["pngBase64"]), fixture_render())
+        self.assertEqual(b64decode(row["profileBase64"]), asset["profile"])
+        meta = {key: value for key, value in row.items() if not key.endswith("Base64")}
+        manifest = {"schema": 1, "kind": "selected-regular", "creatorAlias": request["creatorAlias"],
+                    "rows": [meta]}
+        self.assertEqual(out["revision"], sha256(_canonical(manifest)).hexdigest())
+        self.assertEqual(meta["row"]["stem"], request["targets"][0]["stem"])
+        self.assertNotIn(UID, json.dumps(out))
+        self.assertNotIn("stableId", json.dumps(out))
+        self.assertEqual(db.rows, before)
+
+    def test_selected_native_denies_unknown_hidden_duplicate_stale_and_erasure(self):
+        from regular_gallery_selected import read_selected_regular
+        db, request, source, _ = self.selected_fixture()
+        target, = request["targets"]
+        for invalid in (
+            request | {"targets": [target, target]},
+            request | {"targets": [target | {"id": "f" * 32}]},
+            request | {"creatorAlias": "f" * 32},
+            request | {"targets": [target | {"stem": "cursor-" + "f" * 64}]},
+            request | {"targets": [target | {"pngSha256": "f" * 64}]},
+            request | {"targets": [target | {"profileSha256": "f" * 64}]},
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(Exception):
+                    read_selected_regular(db, invalid)
+        db.rows[("designs", UID + "_1")] = Document(source.version, source.fields | {"status": "hidden"})
+        with patch("regular_gallery_selected.read_current_regular_catalog_assets") as native:
+            with self.assertRaises(Exception):
+                read_selected_regular(db, request)
+            native.assert_not_called()
+        db.rows[("designs", UID + "_1")] = Document(CREATED, source.fields)
+        with self.assertRaises(Exception):
+            read_selected_regular(db, request)
+        db.rows[("designs", UID + "_1")] = source
+        with patch("regular_gallery_selected._opaque", return_value=target["id"]):
+            with self.assertRaises(Exception):
+                read_selected_regular(db, request)
+        _, erase = native_erasure_operation_path(UID)
+        db.rows[("communityAccountErasureOwnerFences", erase.upper())] = Document(AT, {})
+        with self.assertRaises(Exception):
+            read_selected_regular(db, request)
+
+    def test_selected_wsgi_is_default_off_and_reuses_exact_owner_writer_claims(self):
+        from io import BytesIO
+        from regular_gallery_github_library import WRITER_AUDIENCE, WRITER_CLAIMS
+        from regular_gallery_selected import ROUTE, _make_selected
+        db, request, _, _ = self.selected_fixture()
+        factory_calls = []
+
+        def factory():
+            factory_calls.append(True)
+            return db
+
+        def call(app):
+            body = json.dumps(request).encode("ascii")
+            statuses = []
+            raw = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                               "CONTENT_LENGTH": str(len(body)), "wsgi.input": BytesIO(body),
+                               "HTTP_AUTHORIZATION": "synthetic"}, lambda status, _: statuses.append(status)))
+            return statuses[0], json.loads(raw)
+
+        self.assertEqual(call(_make_selected(factory, None)), ("404 Not Found", {"status": "not_found"}))
+        with patch("regular_gallery_selected._verify", return_value=False) as verify:
+            self.assertEqual(call(_make_selected(factory, None, enabled=True)),
+                             ("403 Forbidden", {"status": "forbidden"}))
+            verify.assert_called_once_with("synthetic", None, audience=WRITER_AUDIENCE,
+                                           required=WRITER_CLAIMS, allow_github_x5t=True)
+        self.assertFalse(factory_calls)
+        with patch("regular_gallery_selected._verify", return_value=True):
+            status, out = call(_make_selected(factory, None, enabled=True))
+            self.assertEqual(status, "200 OK")
+            self.assertEqual(out["kind"], "selected-regular")
+        self.assertEqual(factory_calls, [True])
+
+    def test_selected_runtime_requires_all_flags_and_exact_preview_service(self):
+        from render_wsgi import _LIBRARY_RUNTIME, _LIBRARY_WRITER_RUNTIME, _SELECTED_LIBRARY_RUNTIME
+        from regular_gallery_selected import ROUTE
+        full = _PREVIEW_RENDER | {_LIBRARY_RUNTIME: "1", _LIBRARY_WRITER_RUNTIME: "1",
+                                  _SELECTED_LIBRARY_RUNTIME: "1", _CREATOR_GUEST_RUNTIME: "1"}
+        cases = [(True, full, True), (False, full, False)]
+        for flag in (_LIBRARY_RUNTIME, _LIBRARY_WRITER_RUNTIME, _SELECTED_LIBRARY_RUNTIME, _CREATOR_GUEST_RUNTIME):
+            cases += [(True, full | {flag: "01"}, False), (True, {k: v for k, v in full.items() if k != flag}, False)]
+        cases += [(True, full | {key: "other"}, False) for key in _PREVIEW_RENDER]
+        for preview, environment, expected in cases:
+            with (
+                self.subTest(preview=preview, environment=environment),
+                patch.dict(os.environ, environment, clear=True),
+                patch("render_wsgi.enabled", return_value=preview),
+                patch("render_wsgi.staged_worker"),
+                patch("regular_gallery_selected._verify", return_value=False) as verify,
+                patch("firestore_server.Firestore") as transport,
+            ):
+                statuses = []
+                app = create_app()
+                body = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST"},
+                                    lambda status, _: statuses.append(status)))
+                self.assertEqual(statuses, ["403 Forbidden" if expected else "404 Not Found"])
+                self.assertEqual(json.loads(body), {"status": "forbidden" if expected else "not_found"})
+                self.assertEqual(verify.called, expected)
+                transport.assert_not_called()  # No credentials or database before authentication.
+
+    def test_selected_mounted_route_uses_exact_preview_read_deadline_and_original_pair(self):
+        from io import BytesIO
+        from time import monotonic
+        from render_wsgi import _LIBRARY_RUNTIME, _LIBRARY_WRITER_RUNTIME, _SELECTED_LIBRARY_RUNTIME
+        from regular_gallery_selected import ROUTE, _READ_SECONDS
+        db, request, _, asset = self.selected_fixture()
+        env = _PREVIEW_RENDER | {_LIBRARY_RUNTIME: "1", _LIBRARY_WRITER_RUNTIME: "1",
+                                 _SELECTED_LIBRARY_RUNTIME: "1", _CREATOR_GUEST_RUNTIME: "1"}
+        body = json.dumps(request).encode("ascii")
+        before = monotonic()
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("render_wsgi.enabled", return_value=True),
+            patch("render_wsgi.staged_worker"),
+            patch("regular_gallery_selected._verify", return_value=True),
+            patch("firestore_server.Firestore", return_value=db) as transport,
+        ):
+            app = create_app()
+            statuses = []
+            raw = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                               "CONTENT_LENGTH": str(len(body)), "wsgi.input": BytesIO(body)},
+                               lambda status, _: statuses.append(status)))
+            after = monotonic()
+        self.assertEqual(statuses, ["200 OK"])
+        row, = json.loads(raw)["rows"]
+        self.assertEqual((row["pngSha256"], row["profileSha256"]), (asset["pngSha256"], asset["profileSha256"]))
+        transport.assert_called_once()
+        self.assertEqual(transport.call_args.args, ("pointify-community-preview",))
+        kwargs = transport.call_args.kwargs
+        self.assertEqual(set(kwargs), {"oauth_token", "read_deadline"})
+        self.assertTrue(callable(kwargs["oauth_token"]))
+        self.assertLessEqual(before + _READ_SECONDS, kwargs["read_deadline"])
+        self.assertLessEqual(kwargs["read_deadline"], after + _READ_SECONDS)
+
+    def test_selected_route_cannot_fall_through_to_public_gallery_or_full_library(self):
+        from regular_gallery_selected import ROUTE
+        from unittest.mock import Mock
+        generic, full = Mock(), Mock()
+        app = create_render_wsgi(lambda *_: [], gallery=generic, library_snapshot=full)
+        statuses = []
+        body = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "GET"}, lambda status, _: statuses.append(status)))
+        self.assertEqual(statuses, ["404 Not Found"])
+        self.assertEqual(json.loads(body), {"status": "not_found"})
+        generic.assert_not_called()
+        full.assert_not_called()
+
+
+    def test_selected_rejects_bad_http_frames_before_database_access(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+        from regular_gallery_selected import ROUTE, _make_selected, _MAX_REQUEST
+        _, request, _, _ = self.selected_fixture()
+        valid = json.dumps(request, separators=(",", ":")).encode("ascii")
+        target, = request["targets"]
+        cases = (
+            (valid, {"REQUEST_METHOD": "GET"}),
+            (valid, {"QUERY_STRING": "unexpected=1"}),
+            (valid, {"CONTENT_TYPE": "text/plain"}),
+            (valid, {"HTTP_TRANSFER_ENCODING": "chunked"}),
+            (valid, {"HTTP_CONTENT_ENCODING": "gzip"}),
+            (valid, {"CONTENT_LENGTH": str(len(valid) + 1)}),
+            (b"x" * (_MAX_REQUEST + 1), {}),
+            (b'{"schema":1,' + valid[1:], {}),
+            (valid.replace(b'"id":', b'"id":"' + b'a' * 32 + b'","id":', 1), {}),
+            (json.dumps(request | {"schema": True}).encode("ascii"), {}),
+            (json.dumps(request | {"targets": []}).encode("ascii"), {}),
+            (json.dumps(request | {"targets": [target] * 5}).encode("ascii"), {}),
+            (json.dumps(request | {"extra": "unsupported"}).encode("ascii"), {}),
+        )
+        factory = Mock(side_effect=AssertionError("invalid frame must not access database"))
+        app = _make_selected(factory, None, enabled=True)
+        with patch("regular_gallery_selected._verify", return_value=True):
+            for raw, overrides in cases:
+                with self.subTest(overrides=overrides, bytes=len(raw)):
+                    env = {"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                           "CONTENT_LENGTH": str(len(raw)), "wsgi.input": BytesIO(raw)} | overrides
+                    statuses = []
+                    result = b"".join(app(env, lambda status, _: statuses.append(status)))
+                    self.assertEqual(statuses, ["400 Bad Request"])
+                    self.assertEqual(json.loads(result), {"status": "invalid_request"})
+        factory.assert_not_called()

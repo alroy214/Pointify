@@ -23,6 +23,7 @@ from firebase_library_visibility_review import _current_public_row
 from firestore_server import Document, Firestore, Timestamp, decode_fields, fields, native_erasure_operation_path
 from regular_firestore_contract import (
     VerifiedRegularOwner, observe_regular_first_publication, prepare_regular_first_writes, render_observed_regular,
+    read_current_regular_catalog_assets,
 )
 
 UID = "SyntheticOwner"
@@ -453,6 +454,7 @@ class ExactTopTest(unittest.TestCase):
                 db, first, second, _ = populated()
                 request, read = db.request, db.read
                 elapsed = [0]
+                db.read_deadline = 40  # Preserve the original privileged cutoff in the combined fixture.
                 counts = []
 
                 def timed_request(method, suffix, body):
@@ -483,6 +485,7 @@ class ExactTopTest(unittest.TestCase):
                 self.assertIn("last=expert-singleton" if fallback else "last=expert-batch", message)
                 self.assertIn("remaining-at-start=4to10s remaining-now=1to4s", message)
                 self.assertIn("source-review=ge20s/1", message)
+                self.assertIn("privileged-remaining-now=zero", message)
                 self.assertIn("expert-singleton=1to4s/1" if fallback else "expert-singleton=zero/0", message)
                 for private in (UID, OWNER, first[1], second[1], TX, CUTOFF):
                     self.assertNotIn(private, message)
@@ -1200,6 +1203,8 @@ class ExactTopTest(unittest.TestCase):
             if len(paths) == 1 and paths[0] in bindings:
                 single.extend(paths)
             if len(paths) == 1 and paths[0][0] == "regularGalleryStableReverse":
+                for path in paths:
+                    self.assertIn(("regularGalleryStableSlots", db.rows[path].fields["bindingKey"]), final)
                 reverse.extend(paths)
             if (any(path[0] == "designs" for path in paths) and
                     any(path in bindings for path in paths) and len(paths) > 1):
@@ -1216,11 +1221,43 @@ class ExactTopTest(unittest.TestCase):
         )
         self.assertTrue(regular["complete"] and expert["complete"])
         self.assertEqual(2, db.read_transactions)
-        self.assertCountEqual(single, bindings)  # previously twice per exact native row
+        self.assertEqual([], single)  # native catalog reuses binding from full authority group
         self.assertCountEqual(final, bindings)
         self.assertEqual(len(bindings), len(reverse))
         self.assertEqual({expected[1], expected[3]}, {payloads[entry["row"]["stem"] + ".png"]
                          for entry in regular["rows"]})
+
+    def test_bad_catalog_reverse_is_rejected_before_original_receipt_or_asset_reads(self):
+        db, _, _, _ = populated()
+        binding_path = next(path for path in db.rows if path[0] == "regularGalleryStableSlots")
+        binding = db.rows[binding_path]
+        reverse_path = ("regularGalleryStableReverse", binding.fields["stableId"])
+        reverse = db.rows[reverse_path]
+        db.rows[reverse_path] = Document(reverse.version, reverse.fields | {"bindingKey": "f" * 64})
+        design = binding.fields["designId"]
+        source = db.rows[("designs", design)]
+        read = db.read
+        calls = []
+
+        def observed(tx, *paths, mask=None, require_complete):
+            self.assertEqual(TX, tx)
+            self.assertTrue(require_complete)
+            self.assertIsNone(mask)
+            self.assertTrue(allows_catalog_operation("POST", ":batchGet", {
+                "transaction": tx, "documents": [db.path(path) for path in paths],
+            }))
+            calls.append(paths)
+            return read(tx, *paths, mask=mask, require_complete=require_complete)
+
+        db.read = observed
+        from firebase_gallery_vector import Unavailable as InvalidAsset
+        with self.assertRaises(InvalidAsset):
+            read_current_regular_catalog_assets(
+                db, TX, design, source_version=source.version, published_at=source.fields["publishedAt"].value,
+            )
+        self.assertEqual(2, len(calls))
+        self.assertIn(binding_path, calls[0])
+        self.assertEqual((reverse_path,), calls[1])
 
     def test_current_regular_direct_catalog_rejects_bad_reverse_and_final_binding(self):
         for defect in ("wrong-reverse-key", "wrong-reverse-version", "changed-final-binding"):

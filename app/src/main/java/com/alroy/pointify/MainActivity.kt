@@ -72,7 +72,10 @@ class MainActivity : MouseMotionActivity() {
         if (intent.action == BackupRestoreNotice.OPEN_BACKUP) {
             backupRequested = true
             updatesRequested = false
-        } else if (intent.action == ForegroundUpdateChecks.OPEN_UPDATES && ForegroundUpdateChecks.canOpen(this)) {
+        } else if (
+            intent.action == ForegroundUpdateChecks.OPEN_UPDATES &&
+            ForegroundUpdateChecks.canOpen(this)
+        ) {
             updatesRequested = true
             backupRequested = false
         }
@@ -82,20 +85,11 @@ class MainActivity : MouseMotionActivity() {
     private val gifTrial = GifTrialController(this)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        backupRequested =
-            savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
-        updatesRequested = ForegroundUpdateChecks.canOpen(this) &&
-            (savedInstanceState?.getBoolean("pendingAppUpdates")
-                ?: (intent.action == ForegroundUpdateChecks.OPEN_UPDATES))
-        incomingProfile = restoredProfileImport(savedInstanceState, intent)
+        restoreLaunchRequests(savedInstanceState)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                ForegroundUpdateChecks.observe(this@MainActivity)
-            }
-        }
+        observeForegroundUpdates()
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val dark = when (state?.theme) {
@@ -142,6 +136,23 @@ class MainActivity : MouseMotionActivity() {
                         PrivateExpertContent(state, model)
                     }
                 }
+            }
+        }
+    }
+
+    private fun restoreLaunchRequests(savedInstanceState: Bundle?) {
+        backupRequested =
+            savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
+        val requested = savedInstanceState?.getBoolean("pendingAppUpdates")
+            ?: (intent.action == ForegroundUpdateChecks.OPEN_UPDATES)
+        updatesRequested = ForegroundUpdateChecks.canOpen(this) && requested
+        incomingProfile = restoredProfileImport(savedInstanceState, intent)
+    }
+
+    private fun observeForegroundUpdates() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                ForegroundUpdateChecks.observe(this@MainActivity)
             }
         }
     }

@@ -60,7 +60,8 @@ def plan_selected_recovery(bundle, *, selected, index, pages, prior_ledger, rele
 
     selected is a mapping of stable public stems to exact (pngDigest, profileDigest).
     Existing linked/canonical pairs may seed an absent ledger; unlinked existing
-    pairs are never silently admitted. Only reviewed pairs may resume partial uploads.
+    pairs are never silently admitted. Initial recovery requires all selected pairs
+    wholly absent from the fixed release and existing moderated pages.
     """
     if (type(bundle) is not tuple or len(bundle) != 3 or type(selected) is not dict
             or not 1 <= len(selected) <= MAX_GITHUB_OPS // 2 or type(index) is not str
@@ -93,8 +94,10 @@ def plan_selected_recovery(bundle, *, selected, index, pages, prior_ledger, rele
         if (not _names(stem) <= inventory.keys() & expected.keys()
                 or any(LIBRARY_RELEASE + name not in pages[stem] for name in _names(stem))):
             raise Unavailable()
-    # Existing explicitly suppressed or unlinked pages are not adopted by selecting them.
-    if set(selected) & (prior - browsed):
+    # Initial create-only operation: no selected existing page or even one asset
+    # may be adopted. Any interrupted batch needs a separate reviewed resume.
+    selected_names = {name for stem in selected for name in _names(stem)}
+    if set(selected) & prior or selected_names & inventory.keys():
         raise Unavailable()
     regular, expert, _ = bundle
     dates, undated = _library_source(regular, kind="vector", public_assets=expected, stems=set())
@@ -115,8 +118,7 @@ def plan_selected_recovery(bundle, *, selected, index, pages, prior_ledger, rele
     files[INDEX] = _add_regular_cards(index, fresh_rows)
     if len(files) + 1 > MAX_FILES:
         raise Unavailable()
-    selected_names = {name for stem in selected for name in _names(stem)}
-    missing = tuple(sorted(selected_names - inventory.keys()))
+    missing = tuple(sorted(selected_names))
     if len(missing) > MAX_GITHUB_OPS:
         raise Unavailable()
     # Explicit old ledger rows survive, even if unlinked; no new unlinked adoption.
@@ -140,8 +142,9 @@ class SelectivePublicCandidate(ManagedPublicCandidate):
 def recover_selected_public_library(bundle, *, selected, read_current_bundle, candidate, release):
     """Create only reviewed missing assets; stage only after exact final fresh proof.
 
-    A partial failure leaves confirmed uploads intact for the same reviewed mapping;
-    no page or ledger is staged until every selected pair has independent identity.
+    A partial failure leaves confirmed uploads intact, requiring separately reviewed
+    recovery. No implicit resume or adoption, and no page or ledger is staged until
+    every selected pair has independent identity.
     """
     if not callable(read_current_bundle):
         raise Unavailable()

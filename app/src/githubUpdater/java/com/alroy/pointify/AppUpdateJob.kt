@@ -128,12 +128,13 @@ internal object UpdateNotification {
             context,
             PointifyNotice(
                 identity,
-                context.getString(R.string.updates_title),
+                context.getString(R.string.updates_system_channel),
                 context.getString(R.string.updates_available, release.version.toString()),
                 context.getString(R.string.updates_notification_message),
                 android.R.drawable.stat_sys_download_done,
                 NotificationManager.IMPORTANCE_DEFAULT,
-                Intent(context, MainActivity::class.java)
+                Intent(context, MainActivity::class.java).setAction(ForegroundUpdateChecks.OPEN_UPDATES)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         )
         if (posted) store.markNotified(settings, release)
@@ -148,6 +149,8 @@ internal object ForegroundUpdateChecks {
     private val identity = PointifyNotification.APP_UPDATE
 
     private fun prefs(context: Context) = context.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
+
+    fun canOpen(context: Context): Boolean = AppUpdates.enabled(context)
 
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(PREF, false)
 

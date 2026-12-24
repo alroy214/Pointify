@@ -1,0 +1,33 @@
+name: Pointify selective public library fixtures
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/selective-public-library-fixtures.yml
+      - scripts/selective_public_library_recovery.py
+      - scripts/test_selective_public_library_recovery.py
+      - scripts/refresh_managed_public_cursor_library.py
+      - scripts/library_release_assets.py
+      - scripts/render_creator_github_files.py
+permissions:
+  contents: read
+jobs:
+  synthetic-selective-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Run existing fake release and new selection fixtures with no network
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_bin="$(command -v python3)"
+          fixture_home="$RUNNER_TEMP/pointify-selective-fixture-home"
+          mkdir -p "$fixture_home"
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts" PYTHONNOUSERSITE=1 \
+            "$python_bin" -m unittest -v test_selective_public_library_recovery test_refresh_managed_public_cursor_library

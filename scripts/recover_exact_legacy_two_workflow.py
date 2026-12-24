@@ -170,8 +170,19 @@ def _rows(assets):
     return [dict(name=name,id=ident,size=size,sha256=digest) for name,(ident,size,digest) in sorted(assets.items())]
 
 
+def _assert_no_typed_index(candidate):
+    candidate.assert_current_main()
+    docs_tree=candidate._subtree(candidate._tree_for(candidate.main),"docs")
+    need(docs_tree is not None)
+    entries=candidate._entries(docs_tree)  # exact SHA, untruncated validated tree
+    need(type(entries) is dict and "community-cursor-event-index.json" not in entries)
+    candidate.assert_current_main()
+    return True
+
+
 def snapshot(candidate, release):
     candidate.assert_current_main()
+    typed_absent=_assert_no_typed_index(candidate)
     need(release.release_id() == OLD_RELEASE)
     docs, ledger_text = candidate.complete_docs()
     details = {path.rsplit("/",1)[-1][:-3] for path in docs if path.startswith(LIBRARY+"/cursors/")}
@@ -183,7 +194,7 @@ def snapshot(candidate, release):
     exact = [s for s in details if all(ORIGIN+s+suffix in docs[f"{LIBRARY}/cursors/{s}.md"] for suffix in (".png",".pointify"))]
     value = dict(inventory=dict(complete=True,main=candidate.main,releaseTag="community-cursor-library",releaseId=OLD_RELEASE,
               assets=_rows(assets),ledger=_rows(ledger),browsed=sorted(browsed),details=sorted(details),detailPairs=sorted(exact)),
-              documents=docs,completeManagedDocuments=True,unlisted=LIBRARY_UNLISTED_STEMS,typedIndexAbsent=True)
+              documents=docs,completeManagedDocuments=True,unlisted=LIBRARY_UNLISTED_STEMS,typedIndexAbsent=typed_absent)
     _inventory(value["inventory"])
     candidate.assert_current_main()
     return value
@@ -256,7 +267,7 @@ def _upload_missing(release, candidate, before, missing, source, observe):
              and {k:v for k,v in current.items() if k!="inventory"}=={k:v for k,v in before.items() if k!="inventory"}
              and {k:v for k,v in current["inventory"].items() if k!="assets"}=={k:v for k,v in before["inventory"].items() if k!="assets"}
              and all(r["name"]!=name for r in rows))
-        candidate.assert_current_main(); need(release.release_id()==OLD_RELEASE)
+        candidate.assert_current_main(); need(release.release_id()==OLD_RELEASE and candidate._staging_tip() is None)
         payload=source[label]
         need(len(payload)==missing[label+"Size"] and sha256(payload).hexdigest()==missing[label+"Sha256"])
         name2, identity=_row_identity(release.upload_asset(OLD_RELEASE,name,payload))
@@ -286,10 +297,11 @@ def run_from_workflow(env, *, commit, selected, writer_identity, audience, token
     need(all(env.get(k)==v for k,v in writer_identity.items()))
     reviewed_mode(env,commit,selected)
     deadline=monotonic()+420
-    oidc=_mint_job_token(env,audience)
     candidate=ExactLegacyCandidate(GitHub(token,commit),commit)
     release=LibraryRelease(token)  # deliberately no retire_asset method
     def proofs():
+        need(monotonic()<deadline)
+        oidc=_mint_job_token(env,audience)  # same protected claims; bounded fresh short-lived token
         result=[]
         for stem,png,profile,ident in TARGETS:
             need(monotonic()<deadline)
@@ -413,11 +425,12 @@ if __name__ == "__main__":
         def test_whole_preflight_both_and_partial_failure(self):
             self.assertEqual(_preflight(self.before,self.old,self.missing),self.before)
             changed=deepcopy(self.before); changed["inventory"]["assets"].append(dict(name=MISSING_STEM+".png",id=5,sha256=MISSING_PNG,size=7))
+            changed["inventory"]["assets"].sort(key=lambda r:r["name"])
             with self.assertRaises(Unavailable): _preflight(changed,self.old,self.missing)
             changed=deepcopy(self.before); changed["documents"][INDEX]+=OLD_STEM+"\n"
             with self.assertRaises(ReconciliationUnavailable): _preflight(changed,self.old,self.missing)
         def test_only_missing_upload_and_no_resume(self):
-            release=Mock(); candidate=Mock(); release.release_id.return_value=OLD_RELEASE
+            release=Mock(); candidate=Mock(spec=ExactLegacyCandidate); candidate._staging_tip.return_value=None; release.release_id.return_value=OLD_RELEASE
             with self.assertRaises(Unavailable): _upload_missing(release,candidate,self.before,self.old,{},lambda:self.before)
             release.upload_asset.assert_not_called()
             # Synthetic bytes are never claimed as real source. Test only the actual
@@ -439,5 +452,35 @@ if __name__ == "__main__":
             self.assertEqual(recovered_metadata_for_full_refresh(regular,{}, {},{OLD_STEM:_placeholder(OLD_STEM)}, {},{}),{})
             with self.assertRaises(Unavailable): recovered_metadata_for_full_refresh(regular,{}, {},{OLD_STEM:_placeholder(OLD_STEM)},
               {CREATOR_PAGE:OLD_STEM}, {})
+        def test_only_exact_previously_moderated_override_in_full_renderer(self):
+            from render_creator_github_files import render_public_cursor_library
+            other=next(iter(LIBRARY_UNLISTED_STEMS-{OLD_STEM}))
+            stems=(OLD_STEM,other)
+            assets={OLD_STEM+".png":OLD_PNG, OLD_STEM+".pointify":OLD_PROFILE,
+                    other+".png":"a"*64,other+".pointify":"b"*64}
+            rows=[dict(row=dict(kind="vector",stem=s,caption="Vector",publishedAt=None),
+                       pngDigest=assets[s+".png"],profileDigest=assets[s+".pointify"]) for s in stems]
+            regular=dict(complete=True,revision="fixture",rows=rows)
+            expert=dict(complete=True,revision="fixture",rows=[])
+            kwargs=dict(regular=regular,expert=expert,public_assets=assets,previous_stems=frozenset())
+            self.assertNotIn(OLD_STEM,render_public_cursor_library(**kwargs)[0][INDEX])
+            # Finite synthetic display label; not claimed as the real legacy name.
+            files=render_public_cursor_library(**kwargs,recovered_metadata={OLD_STEM:("White Arrow",CREATOR)})[0]
+            self.assertIn(OLD_STEM,files[INDEX]); self.assertNotIn(other,files[INDEX])
+            self.assertIn(CREATOR,files[INDEX])
+            with self.assertRaises(Unavailable): render_public_cursor_library(**kwargs,recovered_metadata={other:("White Arrow",CREATOR)})
+        def test_exact_docs_root_typed_index_guard_before_any_release_access(self):
+            candidate=Mock(spec=ExactLegacyCandidate); candidate.main="a"*40
+            candidate._tree_for.return_value="b"*40; candidate._subtree.return_value="c"*40
+            candidate._entries.return_value={}
+            self.assertTrue(_assert_no_typed_index(candidate))
+            candidate._entries.assert_called_with("c"*40)
+            release=Mock()
+            for value in ({"type":"blob","sha":"d"*40},{"type":"tree"},None):
+                candidate._entries.return_value={"community-cursor-event-index.json":value}
+                with self.assertRaises(Unavailable): snapshot(candidate,release)
+            candidate._subtree.return_value=None
+            with self.assertRaises(Unavailable): snapshot(candidate,release)
+            self.assertEqual(release.mock_calls,[])
     result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests))
-    raise SystemExit(0 if result.wasSuccessful() and result.testsRun==4 else 1)
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun==6 else 1)

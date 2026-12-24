@@ -4,11 +4,15 @@
 
 ## Regular
 
+<!-- pointify-reviewed-original-trio:start -->
+
 | **[Mint Frame](../../cursors/cursor-0fc1a70906149b0088a94106d156bcd14090d5bc1436ad052c21d626d645ce7f.md)** | **[Ivory Tide](../../cursors/cursor-8169bac2b142a819c2a39475cfd02af8e8cddc4e58d02968d34cd567eb514fbc.md)** | **[Amber Cut](../../cursors/cursor-a0eb740d3332d79915a466094d4a61af08247aa05c21e16b248c882ae39879ae.md)** |
 | :---: | :---: | :---: |
 | <a href="../../cursors/cursor-0fc1a70906149b0088a94106d156bcd14090d5bc1436ad052c21d626d645ce7f.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-0fc1a70906149b0088a94106d156bcd14090d5bc1436ad052c21d626d645ce7f.png" alt="Mint Frame cursor" width="47" height="47"></a> | <a href="../../cursors/cursor-8169bac2b142a819c2a39475cfd02af8e8cddc4e58d02968d34cd567eb514fbc.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-8169bac2b142a819c2a39475cfd02af8e8cddc4e58d02968d34cd567eb514fbc.png" alt="Ivory Tide cursor" width="47" height="47"></a> | <a href="../../cursors/cursor-a0eb740d3332d79915a466094d4a61af08247aa05c21e16b248c882ae39879ae.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-a0eb740d3332d79915a466094d4a61af08247aa05c21e16b248c882ae39879ae.png" alt="Amber Cut cursor" width="47" height="47"></a> |
 | `pixel_otter_0260` | `pixel_otter_0260` | `pixel_otter_0260` |
 | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-0fc1a70906149b0088a94106d156bcd14090d5bc1436ad052c21d626d645ce7f.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-8169bac2b142a819c2a39475cfd02af8e8cddc4e58d02968d34cd567eb514fbc.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-a0eb740d3332d79915a466094d4a61af08247aa05c21e16b248c882ae39879ae.pointify) |
+
+<!-- pointify-reviewed-original-trio:end -->
 
 ## Expert
 

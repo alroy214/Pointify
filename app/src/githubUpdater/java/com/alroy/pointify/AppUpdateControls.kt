@@ -4,7 +4,11 @@ import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,11 +24,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -34,10 +41,10 @@ import kotlinx.coroutines.launch
 import org.json.JSONException
 
 @Composable
-internal fun AppUpdateControls() {
+internal fun AppUpdateControls(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     if (!AppUpdates.enabled(context)) return
-    Panel(stringResource(R.string.updates_title)) {
+    Panel(stringResource(R.string.updates_title), modifier = modifier) {
         UpdateScreen()
     }
 }
@@ -63,6 +70,13 @@ private class UpdateScreenState(context: Context) {
         }
         if (UpdateNotificationPolicy.shouldClear(previous, saved)) UpdateNotification.clear(context)
         AppUpdateSchedule.refresh(context, saved)
+    }
+
+    fun observeSnapshot(): () -> Unit = store.observeSnapshot({ settings }) { result ->
+        if (snapshot != result) {
+            snapshot = result
+            if (status != CheckStatus.CHECKING) status = CheckStatus.IDLE
+        }
     }
 
     fun stopLegacyAutomaticChecks(context: Context) {
@@ -111,6 +125,10 @@ private fun UpdateScreen() {
     val validUrl = if (custom) CustomUpdateSource.validate(input) else null
     val dirty = custom && validUrl != state.settings.customSource
     val checking = state.status == CheckStatus.CHECKING && !dirty
+    DisposableEffect(state) {
+        val stop = state.observeSnapshot()
+        onDispose(stop)
+    }
     LaunchedEffect(state) { state.stopLegacyAutomaticChecks(context) }
     LaunchedEffect(state.settings.sourceRevision) {
         if (canUpdate) safely { AppUpdateDownload(context.applicationContext).discardStale() }
@@ -145,10 +163,33 @@ private fun UpdateScreen() {
     ) {
         Text(stringResource(if (checking) R.string.updates_checking else R.string.updates_check))
     }
+    ForegroundUpdateCheckbox()
     if (!dirty) {
         UpdateSummary(state, installed, canUpdate)
     }
     UpdateFeedback(canUpdate)
+}
+
+@Composable
+private fun ForegroundUpdateCheckbox() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(ForegroundUpdateChecks.enabled(context)) }
+    val change: (Boolean) -> Unit = { next ->
+        ForegroundUpdateChecks.setEnabled(context, next)
+        enabled = next
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+            value = enabled,
+            role = Role.Checkbox,
+            onValueChange = change
+        ).testTag("update-auto-check"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Checkbox(checked = enabled, onCheckedChange = null)
+        Text(stringResource(R.string.updates_automatic))
+    }
 }
 
 @Composable

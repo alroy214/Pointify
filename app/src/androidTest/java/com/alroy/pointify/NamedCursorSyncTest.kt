@@ -25,6 +25,7 @@ import com.alroy.pointify.core.StudioStore
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,10 +64,8 @@ class NamedCursorSyncTest {
         try {
             compose.runOnIdle { online.value = false }
             compose.waitForIdle()
-            runBlocking { persistence.saveDesign(localId, expected, StudioState().draft) }
-            compose.waitUntil(8_000) {
-                compose.onAllNodesWithText("Pending: 1").fetchSemanticsNodes().isNotEmpty()
-            }
+            awaitFixtureSave { persistence.saveDesign(localId, expected, StudioState().draft) }
+            awaitStagedOfflineSave(first)
             assertEquals(1, service.writes)
             compose.runOnIdle { service.session.value = null }
             compose.waitUntil(8_000) {
@@ -100,6 +99,31 @@ class NamedCursorSyncTest {
             assertEquals(2, service.writes)
         } finally {
             runBlocking { persistence.removeDesign(localId) }
+        }
+    }
+
+    // Keep the instrumentation thread available to advance Compose while the fixture save
+    // waits for an IO-backed queue update that may already hold the shared mutex.
+    private fun awaitFixtureSave(save: suspend () -> Unit) {
+        val result = AtomicReference<Result<Unit>?>(null)
+        val job = CoroutineScope(Dispatchers.Main).launch {
+            result.set(runCatching { save() })
+        }
+        try {
+            compose.waitUntil(8_000) { result.get() != null }
+            checkNotNull(result.get()).getOrThrow()
+        } finally {
+            job.cancel()
+        }
+    }
+
+    private fun awaitStagedOfflineSave(sync: NamedCursorSync) {
+        compose.runOnIdle {
+            assertTrue("Queue staging failed", !sync.queueFailed)
+            assertEquals(1, sync.pending)
+        }
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText("Pending: 1").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -211,7 +235,7 @@ class NamedCursorSyncTest {
             val save = compose.runOnIdle { checkNotNull(sync.captureSave()) }
             val cursor =
                 SavedPointer(UUID.randomUUID().toString(), "Saved $index", StudioState().draft)
-            runBlocking { save(cursor) }
+            awaitFixtureSave { save(cursor) }
             compose.waitUntil(8_000) { service.writes == index + 1 && sync.pending == 0 }
         }
         val profiles = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)

@@ -140,12 +140,16 @@ class DesignerSharedPromptTest {
                 .mapIndexed { index, word -> word to index + 3 }.toMap(),
             mapOf("אש אדומה" to "red fire", "קרח כחול" to "blue ice", "עלה ירוק" to "green leaf")
         )
+        val inspected = AtomicReference<String>()
         val modelInput = AtomicReference<String>()
         val png = samplePreviewPng()
         val images = LocalImages(localized)
         val expert = ExpertRasterSession(object : ExpertRasterBackend {
             override val validatesVocabulary = true
-            override fun inspectPrompt(description: String) = lexicon.inspect(description)
+            override fun inspectPrompt(description: String) = lexicon.inspect(description).also {
+                inspected.set(description)
+            }
+
             override suspend fun generate(description: String): ByteArray {
                 modelInput.set(description)
                 return png
@@ -164,12 +168,9 @@ class DesignerSharedPromptTest {
         }
         val prompt = awaitPrompt("designer-expert-prompt")
         prompt.performTextReplacement("אש אדומה")
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("expert-vocabulary").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitVocabulary(inspected, "אש אדומה")
         compose.onNodeWithTag("designer-generate").performSemanticsAction(SemanticsActions.OnClick)
-        awaitPrompt("designer-expert-preview").assertExists()
-        assertEquals("red fire", modelInput.get())
+        awaitGeneratedPreview(modelInput, "red fire")
         compose.onNodeWithTag("designer-footer").assertIsDisplayed()
         val header = compose.onNodeWithTag("designer-inspiration-header")
         val chips = compose.onNodeWithTag("designer-inspiration-chips")
@@ -179,12 +180,23 @@ class DesignerSharedPromptTest {
         prompt.assertTextContains("עלה ירוק")
         compose.onNodeWithTag("designer-expert-preview").assertDoesNotExist()
         compose.onNodeWithTag("designer-footer").assertIsDisplayed()
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("expert-vocabulary").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitVocabulary(inspected, "עלה ירוק")
         compose.onNodeWithTag("designer-generate").performSemanticsAction(SemanticsActions.OnClick)
-        awaitPrompt("designer-expert-preview").assertExists()
-        assertEquals("green leaf", modelInput.get())
+        awaitGeneratedPreview(modelInput, "green leaf")
+    }
+
+    private fun awaitVocabulary(inspected: AtomicReference<String>, expected: String) {
+        // Wait for the fixture's IO completion without querying semantics during a frame.
+        compose.waitUntil(5_000) { inspected.get() == expected }
+        compose.waitForIdle()
+        compose.onNodeWithTag("expert-vocabulary").assertExists()
+    }
+
+    private fun awaitGeneratedPreview(modelInput: AtomicReference<String>, expected: String) {
+        compose.waitUntil(5_000) { modelInput.get() == expected }
+        compose.waitForIdle()
+        compose.onNodeWithTag("designer-expert-preview").assertExists()
+        assertEquals(expected, modelInput.get())
     }
 
     private fun switchingTestLexicon(): ExpertPromptLexicon = ExpertPromptLexicon(

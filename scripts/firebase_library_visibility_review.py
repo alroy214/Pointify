@@ -42,7 +42,8 @@ def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
 
 
 def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None,
-                        exact_expert_media_later=False, resolved_expert=None, note=lambda *_: None):
+                        exact_expert_media_later=False, resolved_expert=None, note=lambda *_: None,
+                        defer_native_catalog_exact=False):
     def deny(stage):
         if collection == "designs":
             _note_regular_denial(stage)
@@ -51,10 +52,14 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
     if not _name(collection, source.name):
         deny("current-source-name")
     ident = source.name.rsplit("/", 1)[-1]
-    if not (collection == "expertV2PublicMedia" and exact_expert_media_later):
+    def verify_current():
         current, = db.read(tx, (collection, ident), mask=list(COLLECTIONS[collection][1]), require_complete=True)
         if current is None or current.version != source.version or current.fields != source.fields:
             deny("current-source-mismatch")
+
+    deferred = collection == "designs" and defer_native_catalog_exact
+    if not deferred and not (collection == "expertV2PublicMedia" and exact_expert_media_later):
+        verify_current()
     fields = source.fields
     if fields.get("status") != "published":
         deny("current-source-state")
@@ -103,6 +108,9 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
             deny("current-owner-gate")
     generation, allowed = owners[key]
     if not allowed:
+        # Excluded rows never reach the final asset proof. Keep the original exact read.
+        if deferred:
+            verify_current()
         return False
     # Document createTime proves incarnation age, not a publication date.
     # It can prove that an unstamped design is not from a prior generation.
@@ -140,7 +148,7 @@ def _catalog_regular_links(db, tx, rows, check):
 
 
 def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witnesses=None, guest_read=None,
-                            legacy_expert_full=False, bracketed=False):
+                            legacy_expert_full=False, bracketed=False, defer_regular_exact=False):
     """Private in-transaction seam. Do not serialize the returned source rows."""
     if db.prefix != PREFIX or not _transaction(tx):
         raise Unavailable()
@@ -222,7 +230,8 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                     continue
             if _current_public_row(db, tx, collection, row, owners, expert_owners=expert_owners,
                                    legacy_regular_owners=regular_owners if legacy_expert_full else None,
-                                   exact_expert_media_later=bracketed, resolved_expert=resolved_expert, note=note):
+                                   exact_expert_media_later=bracketed, resolved_expert=resolved_expert, note=note,
+                                   defer_native_catalog_exact=defer_regular_exact and links is not None):
                 current.append(row)
             check()
         eligible[collection] = tuple(current)

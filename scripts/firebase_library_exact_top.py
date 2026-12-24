@@ -195,17 +195,22 @@ class _LibraryReadTiming:
             except Exception:
                 pass  # Preserve the original outcome, even when timing fails.
 
-    def report(self):
+    def report(self, privileged_deadline=None):
         # One line per failed whole-library attempt, emitted internally only.
         # Only fixed phase keys, coarse timing/count buckets, no source identifiers.
         phases = " ".join(
             f"{phase}={self._time_bucket(self.elapsed[phase])}/{self._count_bucket(self.counts[phase])}"
             for phase in self._PHASES
         )
+        now = self.clock()
+        privileged = (max(0, privileged_deadline - now)
+                      if type(privileged_deadline) in (int, float) else None)
         logging.getLogger(__name__).warning(
-            "library-read-timing last=%s remaining-at-start=%s remaining-now=%s deadline-origin=%s %s",
+            "library-read-timing last=%s remaining-at-start=%s remaining-now=%s deadline-origin=%s "
+            "privileged-remaining-now=%s %s",
             self.last, self._time_bucket(self.remaining_at_start),
-            self._time_bucket(max(0, self.deadline - self.clock())), self.deadline_origin, phases,
+            self._time_bucket(max(0, self.deadline - now)), self.deadline_origin,
+            self._time_bucket(privileged), phases,
         )
 
 
@@ -617,7 +622,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
     finally:
         if timing is not None and not completed:
             try:
-                timing.report()
+                timing.report(getattr(db, "read_deadline", None))
             except Exception:
                 # Diagnostic output must not mask the original failure.
                 pass

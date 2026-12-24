@@ -1,0 +1,72 @@
+name: Pointify exact Regular loopback SDK fixture
+on:
+  pull_request:
+    branches: [review/studio-regular-exact-visibility]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/regular-exact-visibility-demo-sdk.yml'
+      - 'prototypes/regular-gallery-first-publication/exact-visibility-sdk.fixture.rules'
+      - 'prototypes/regular-gallery-first-publication/seed_exact_visibility_sdk.py'
+      - 'community-feature/firebase-adapter/src/androidTest/java/com/alroy/pointify/community/firebase/ExactRegularVisibilityEmulatorTest.kt'
+permissions:
+  contents: read
+jobs:
+  exact-local-visibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Enable KVM and stage immutable demo-only rules
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          work="$RUNNER_TEMP/pointify-exact-visibility-demo"
+          mkdir -p "$work"
+          cp prototypes/regular-gallery-first-publication/exact-visibility-sdk.fixture.rules "$work/fixture.rules"
+          printf '%s\n' '{"firestore":{"rules":"fixture.rules"},"emulators":{"auth":{"host":"127.0.0.1","port":9099},"firestore":{"host":"127.0.0.1","port":8080},"ui":{"enabled":false},"singleProjectMode":true}}' > "$work/firebase.json"
+      - name: Run one installed SDK test against disposable loopback Auth and Firestore
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099'
+          FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080'
+          GOOGLE_CLOUD_PROJECT: demo-pointify-community
+          GCLOUD_PROJECT: demo-pointify-community
+          FIREBASE_CLI_DISABLE_TELEMETRY: 'true'
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            env -u GOOGLE_APPLICATION_CREDENTIALS -u FIREBASE_TOKEN npx --yes firebase-tools@14.0.0 emulators:exec --only auth,firestore --project demo-pointify-community --config "$RUNNER_TEMP/pointify-exact-visibility-demo/firebase.json" 'python3 prototypes/regular-gallery-first-publication/seed_exact_visibility_sdk.py && gradle :community-feature:firebase-adapter:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.community.firebase.ExactRegularVisibilityEmulatorTest'
+      - name: Require the exact real SDK test result, not merely a build
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          results = []
+          for path in Path('community-feature/firebase-adapter/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'):
+              for case in ET.parse(path).iter('testcase'):
+                  if case.get('classname') == 'com.alroy.pointify.community.firebase.ExactRegularVisibilityEmulatorTest':
+                      results.append(case)
+          assert len(results) == 1, 'Expected one exact demo SDK test'
+          case = results[0]
+          assert case.get('name') == 'exactRevisionHideRestoreAndLateCancelOnlyTouchOneSyntheticSource'
+          assert not any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped'))
+          print('Exact demo SDK visibility transaction passed')
+          PY

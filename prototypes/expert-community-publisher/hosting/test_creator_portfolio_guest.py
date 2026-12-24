@@ -275,6 +275,7 @@ class GuestCreatorReaderTest(unittest.TestCase):
         del db.rows[job]
         self.assertEqual(self.json(app, alias, "regular/latest"), ("404 Not Found", {"status": "not_found"}))
         self.assertEqual(self.json(app, alias, "expert/latest"), ("404 Not Found", {"status": "not_found"}))
+
     def selected_fixture(self):
         from regular_firestore_contract import read_current_regular_catalog_assets
         db, alias, app = self.fixture()
@@ -381,7 +382,6 @@ class GuestCreatorReaderTest(unittest.TestCase):
             self.assertEqual(out["kind"], "selected-regular")
         self.assertEqual(factory_calls, [True])
 
-
     def test_selected_runtime_requires_all_flags_and_exact_preview_service(self):
         from render_wsgi import _LIBRARY_RUNTIME, _LIBRARY_WRITER_RUNTIME, _SELECTED_LIBRARY_RUNTIME
         from regular_gallery_selected import ROUTE
@@ -454,3 +454,39 @@ class GuestCreatorReaderTest(unittest.TestCase):
         self.assertEqual(json.loads(body), {"status": "not_found"})
         generic.assert_not_called()
         full.assert_not_called()
+
+
+    def test_selected_rejects_bad_http_frames_before_database_access(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+        from regular_gallery_selected import ROUTE, _make_selected, _MAX_REQUEST
+        _, request, _, _ = self.selected_fixture()
+        valid = json.dumps(request, separators=(",", ":")).encode("ascii")
+        target, = request["targets"]
+        cases = (
+            (valid, {"REQUEST_METHOD": "GET"}),
+            (valid, {"QUERY_STRING": "unexpected=1"}),
+            (valid, {"CONTENT_TYPE": "text/plain"}),
+            (valid, {"HTTP_TRANSFER_ENCODING": "chunked"}),
+            (valid, {"HTTP_CONTENT_ENCODING": "gzip"}),
+            (valid, {"CONTENT_LENGTH": str(len(valid) + 1)}),
+            (b"x" * (_MAX_REQUEST + 1), {}),
+            (b'{"schema":1,' + valid[1:], {}),
+            (valid.replace(b'"id":', b'"id":"' + b'a' * 32 + b'","id":', 1), {}),
+            (json.dumps(request | {"schema": True}).encode("ascii"), {}),
+            (json.dumps(request | {"targets": []}).encode("ascii"), {}),
+            (json.dumps(request | {"targets": [target] * 5}).encode("ascii"), {}),
+            (json.dumps(request | {"extra": "unsupported"}).encode("ascii"), {}),
+        )
+        factory = Mock(side_effect=AssertionError("invalid frame must not access database"))
+        app = _make_selected(factory, None, enabled=True)
+        with patch("regular_gallery_selected._verify", return_value=True):
+            for raw, overrides in cases:
+                with self.subTest(overrides=overrides, bytes=len(raw)):
+                    env = {"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                           "CONTENT_LENGTH": str(len(raw)), "wsgi.input": BytesIO(raw)} | overrides
+                    statuses = []
+                    result = b"".join(app(env, lambda status, _: statuses.append(status)))
+                    self.assertEqual(statuses, ["400 Bad Request"])
+                    self.assertEqual(json.loads(result), {"status": "invalid_request"})
+        factory.assert_not_called()

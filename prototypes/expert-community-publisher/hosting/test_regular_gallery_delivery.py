@@ -12,11 +12,15 @@ from urllib.error import HTTPError
 from PIL import Image
 
 from creator_portfolio_enrollment import resolve_creator_enrollment
+from firebase_gallery_vector import Unavailable as InvalidVector
+from regular_committed_event import prepare_committed_regular_event
 from firestore_server import Document, Firestore, Timestamp, decode_fields, fields, native_erasure_operation_path
 from gallery_event_app_sender import DISPATCH, INSTALL, REPOSITORY, REPO_ID, _log_gallery_event_phase, make_gallery_event_sender
 from publication_gateway import _publish
 from preview_mount import BASE, PROJECT
-from regular_firestore_contract import VerifiedRegularOwner, prepare_regular_reconcile_delivery
+from regular_firestore_contract import (
+    VerifiedRegularOwner, prepare_regular_reconcile_delivery, read_trusted_regular_stable_asset_descriptor,
+)
 from regular_publication_mount import make_regular_wsgi
 
 UID = "synthetic_owner"
@@ -130,6 +134,64 @@ def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollmen
 
 
 class DurableRegularDeliveryTest(unittest.TestCase):
+    def test_exact_committed_event_envelope_from_native_receipt_without_extra_writes(self):
+        db = skewed_first_publish_fixture()
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize")[0], "200 OK")
+        key, = (path for path in db.rows if path[0] == "regularGalleryDelivery")
+        stored = read_trusted_regular_stable_asset_descriptor(db, key[1], enabled=True)
+        expected = sha256(json.dumps({"descriptor": stored["descriptor"], "pngSha256": stored["pngSha256"],
+                                      "profileSha256": stored["profileSha256"]}, sort_keys=True,
+                                     separators=(",", ":")).encode("ascii")).hexdigest()
+        before = dict(db.rows)
+        commits = list(db.commits)
+        event = prepare_committed_regular_event(db, key[1], enabled=True)
+        self.assertEqual(event.source_version, db.rows[db.marker].version)
+        self.assertEqual(event.delivery_revision, 1)
+        self.assertEqual(event.content_envelope(), {"schema": 1, "kind": "regular", "wake": key[1], "revision": expected})
+        self.assertEqual(event.content_revision, expected)
+        self.assertNotIn(UID, repr(event))
+        self.assertNotIn(key[1], repr(event))
+        self.assertEqual(before, db.rows)
+        self.assertEqual(commits, db.commits)
+        self.assertEqual(sender.call_count, 1)  # no new dispatch by event preparation
+        sender.return_value = True
+        self.assertEqual(invoke(db, sender, "reconcile")[1]["delivery"], "accepted")
+        accepted = prepare_committed_regular_event(db, key[1], enabled=True)
+        self.assertEqual(event, accepted)  # ACK does not change logical event revision
+
+    def test_committed_event_default_off_and_current_durable_fences(self):
+        for fault in ("missing-delivery", "old-delivery", "missing-receipt", "missing-profile", "hidden", "erasure"):
+            with self.subTest(fault=fault):
+                db = FirestoreFixture()
+                sender = Mock(return_value=False)
+                self.assertEqual(invoke(db, sender, "finalize")[0], "200 OK")
+                key, = (path for path in db.rows if path[0] == "regularGalleryDelivery")
+                with self.assertRaises(InvalidVector):
+                    prepare_committed_regular_event(db, key[1])
+                if fault == "missing-delivery":
+                    del db.rows[key]
+                elif fault == "old-delivery":
+                    row = db.rows[key]
+                    db.rows[key] = Document(row.version, row.fields | {"sourceVersion": CREATED})
+                elif fault == "missing-receipt":
+                    del db.rows[("regularGalleryOperations", NONCE)]
+                elif fault == "missing-profile":
+                    path, = (path for path in db.rows if path[0] == "regularGalleryCanonicalProfile")
+                    del db.rows[path]
+                elif fault == "hidden":
+                    db.hide()
+                else:
+                    collection, fence = native_erasure_operation_path(UID)
+                    db.rows[(collection, fence)] = Document(AT, {})
+                snapshot = dict(db.rows)
+                writes = list(db.commits)
+                with self.assertRaises(InvalidVector):
+                    prepare_committed_regular_event(db, key[1], enabled=True)
+                self.assertEqual(snapshot, db.rows)
+                self.assertEqual(writes, db.commits)
+                self.assertEqual(sender.call_count, 1)
+
     def test_original_request_time_precision_skew_delivers_and_reconciles_without_new_artifact(self):
         db = skewed_first_publish_fixture()
         sender = Mock(return_value=False)

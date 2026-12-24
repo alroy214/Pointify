@@ -279,7 +279,10 @@ def _self_tests():
             base["documents"][path] = base["documents"][path].replace("Sample cursor", "Different creator")
             with self.assertRaises(ReconciliationUnavailable): _baseline(base, self.main, OLD_RELEASE, expected, OLD_IDS, lift=True)
 
-    unittest.main(argv=["adoption-fixtures"], exit=True)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Tests)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.wasSuccessful() or result.testsRun != 11:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

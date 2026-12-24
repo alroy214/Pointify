@@ -380,3 +380,77 @@ class GuestCreatorReaderTest(unittest.TestCase):
             self.assertEqual(status, "200 OK")
             self.assertEqual(out["kind"], "selected-regular")
         self.assertEqual(factory_calls, [True])
+
+
+    def test_selected_runtime_requires_all_flags_and_exact_preview_service(self):
+        from render_wsgi import _LIBRARY_RUNTIME, _LIBRARY_WRITER_RUNTIME, _SELECTED_LIBRARY_RUNTIME
+        from regular_gallery_selected import ROUTE
+        full = _PREVIEW_RENDER | {_LIBRARY_RUNTIME: "1", _LIBRARY_WRITER_RUNTIME: "1",
+                                  _SELECTED_LIBRARY_RUNTIME: "1", _CREATOR_GUEST_RUNTIME: "1"}
+        cases = [(True, full, True), (False, full, False)]
+        for flag in (_LIBRARY_RUNTIME, _LIBRARY_WRITER_RUNTIME, _SELECTED_LIBRARY_RUNTIME, _CREATOR_GUEST_RUNTIME):
+            cases += [(True, full | {flag: "01"}, False), (True, {k: v for k, v in full.items() if k != flag}, False)]
+        cases += [(True, full | {key: "other"}, False) for key in _PREVIEW_RENDER]
+        for preview, environment, expected in cases:
+            with (
+                self.subTest(preview=preview, environment=environment),
+                patch.dict(os.environ, environment, clear=True),
+                patch("render_wsgi.enabled", return_value=preview),
+                patch("render_wsgi.staged_worker"),
+                patch("regular_gallery_selected._verify", return_value=False) as verify,
+                patch("firestore_server.Firestore") as transport,
+            ):
+                statuses = []
+                app = create_app()
+                body = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST"},
+                                    lambda status, _: statuses.append(status)))
+                self.assertEqual(statuses, ["403 Forbidden" if expected else "404 Not Found"])
+                self.assertEqual(json.loads(body), {"status": "forbidden" if expected else "not_found"})
+                self.assertEqual(verify.called, expected)
+                transport.assert_not_called()  # No credentials or database before authentication.
+
+    def test_selected_mounted_route_uses_exact_preview_read_deadline_and_original_pair(self):
+        from io import BytesIO
+        from time import monotonic
+        from render_wsgi import _LIBRARY_RUNTIME, _LIBRARY_WRITER_RUNTIME, _SELECTED_LIBRARY_RUNTIME
+        from regular_gallery_selected import ROUTE, _READ_SECONDS
+        db, request, _, asset = self.selected_fixture()
+        env = _PREVIEW_RENDER | {_LIBRARY_RUNTIME: "1", _LIBRARY_WRITER_RUNTIME: "1",
+                                 _SELECTED_LIBRARY_RUNTIME: "1", _CREATOR_GUEST_RUNTIME: "1"}
+        body = json.dumps(request).encode("ascii")
+        before = monotonic()
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("render_wsgi.enabled", return_value=True),
+            patch("render_wsgi.staged_worker"),
+            patch("regular_gallery_selected._verify", return_value=True),
+            patch("firestore_server.Firestore", return_value=db) as transport,
+        ):
+            app = create_app()
+            statuses = []
+            raw = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                               "CONTENT_LENGTH": str(len(body)), "wsgi.input": BytesIO(body)},
+                               lambda status, _: statuses.append(status)))
+            after = monotonic()
+        self.assertEqual(statuses, ["200 OK"])
+        row, = json.loads(raw)["rows"]
+        self.assertEqual((row["pngSha256"], row["profileSha256"]), (asset["pngSha256"], asset["profileSha256"]))
+        transport.assert_called_once()
+        self.assertEqual(transport.call_args.args, ("pointify-community-preview",))
+        kwargs = transport.call_args.kwargs
+        self.assertEqual(set(kwargs), {"oauth_token", "read_deadline"})
+        self.assertTrue(callable(kwargs["oauth_token"]))
+        self.assertLessEqual(before + _READ_SECONDS, kwargs["read_deadline"])
+        self.assertLessEqual(kwargs["read_deadline"], after + _READ_SECONDS)
+
+    def test_selected_route_cannot_fall_through_to_public_gallery_or_full_library(self):
+        from regular_gallery_selected import ROUTE
+        from unittest.mock import Mock
+        generic, full = Mock(), Mock()
+        app = create_render_wsgi(lambda *_: [], gallery=generic, library_snapshot=full)
+        statuses = []
+        body = b"".join(app({"PATH_INFO": ROUTE, "REQUEST_METHOD": "GET"}, lambda status, _: statuses.append(status)))
+        self.assertEqual(statuses, ["404 Not Found"])
+        self.assertEqual(json.loads(body), {"status": "not_found"})
+        generic.assert_not_called()
+        full.assert_not_called()

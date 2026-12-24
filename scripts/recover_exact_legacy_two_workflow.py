@@ -453,7 +453,7 @@ if __name__ == "__main__":
             with self.assertRaises(Unavailable): recovered_metadata_for_full_refresh(regular,{}, {},{OLD_STEM:_placeholder(OLD_STEM)},
               {CREATOR_PAGE:OLD_STEM}, {})
         def test_only_exact_previously_moderated_override_in_full_renderer(self):
-            from render_creator_github_files import render_public_cursor_library
+            from render_creator_github_files import render_public_cursor_library, Unavailable as RenderUnavailable
             other=next(iter(LIBRARY_UNLISTED_STEMS-{OLD_STEM}))
             stems=(OLD_STEM,other)
             assets={OLD_STEM+".png":OLD_PNG, OLD_STEM+".pointify":OLD_PROFILE,
@@ -468,7 +468,7 @@ if __name__ == "__main__":
             files=render_public_cursor_library(**kwargs,recovered_metadata={OLD_STEM:("White Arrow",CREATOR)})[0]
             self.assertIn(OLD_STEM,files[INDEX]); self.assertNotIn(other,files[INDEX])
             self.assertIn(CREATOR,files[INDEX])
-            with self.assertRaises(Unavailable): render_public_cursor_library(**kwargs,recovered_metadata={other:("White Arrow",CREATOR)})
+            with self.assertRaises(RenderUnavailable): render_public_cursor_library(**kwargs,recovered_metadata={other:("White Arrow",CREATOR)})
         def test_exact_docs_root_typed_index_guard_before_any_release_access(self):
             candidate=Mock(spec=ExactLegacyCandidate); candidate.main="a"*40
             candidate._tree_for.return_value="b"*40; candidate._subtree.return_value="c"*40

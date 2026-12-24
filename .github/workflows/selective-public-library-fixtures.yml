@@ -21,13 +21,18 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned fixture dependency
+        run: python -m pip install --disable-pip-version-check --only-binary=:all: 'Pillow==13.0.0'
       - name: Run existing fake release and new selection fixtures with no network
         shell: bash
         run: |
           set -euo pipefail
-          python_bin="$(command -v python3)"
+          python_bin="$(command -v python)"
           fixture_home="$RUNNER_TEMP/pointify-selective-fixture-home"
           mkdir -p "$fixture_home"
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
-            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts" PYTHONNOUSERSITE=1 \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
             "$python_bin" -m unittest -v test_selective_public_library_recovery test_refresh_managed_public_cursor_library

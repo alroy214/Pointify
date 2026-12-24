@@ -168,7 +168,9 @@ private fun ForegroundUpdateCheckbox() {
     }
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-            value = enabled, role = Role.Checkbox, onValueChange = change
+            value = enabled,
+            role = Role.Checkbox,
+            onValueChange = change
         ).testTag("update-auto-check"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)

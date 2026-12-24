@@ -729,3 +729,99 @@ class SharedCreatorPublicationTest(unittest.TestCase):
             self.assertEqual(request(app), ("503 Service Unavailable", {"status": "unavailable"}))
             self.assertFalse(callback({"kind": "regular", "stableId": stable}))
         self.assertEqual(requests, [INSTALL, DISPATCH])
+
+    def test_typed_native_current_and_positively_retired_are_disjoint(self):
+        from regular_event_runtime import _typed_post_commit
+        from regular_firestore_contract import attempt_regular_delivery
+        db = self.new_fixture()
+        exact, retirement = Mock(return_value=True), Mock(return_value=True)
+        callback = _typed_post_commit(db, exact, retirement)
+        self.assertEqual(invoke(db, callback, "finalize", creator_enrollment=True, finalize_receipt=True),
+                         ("200 OK", {"status":"ready", "delivery":"accepted"}))
+        key, = [key for key in db.rows if key[0] == "regularGalleryDelivery"]
+        stable = key[1]
+        exact.assert_called_once()
+        event = exact.call_args.args[0]
+        self.assertEqual(event.metadata["title"], "White Arrow")
+        self.assertNotIn(stable, str(event.envelope.wire()))
+        retirement.assert_not_called()
+        self.assertEqual(attempt_regular_delivery(db, stable, callback), "accepted")
+        exact.assert_called_once()
+        db.hide()
+        self.assertEqual(invoke(db, callback, "reconcile")[1]["delivery"], "accepted")
+        retirement.assert_called_once_with({"kind":"regular", "stableId":stable})
+        exact.assert_called_once()
+        self.assertEqual((db.rows[key].fields["visibility"], db.rows[key].fields["revision"],
+                          db.rows[key].fields["state"]), ("retired", 2, "accepted"))
+        self.assertFalse(callback({"kind":"regular", "stableId":stable}))
+
+    def test_typed_current_stale_choice_never_falls_back_to_retirement(self):
+        from regular_event_runtime import _typed_post_commit
+        from regular_event_v2_adapter import prepare_from_committed
+        from regular_firestore_contract import attempt_regular_delivery, CommittedRegularChoice
+        db = self.new_fixture()
+        self.assertEqual(invoke(db, Mock(return_value=False), "finalize", creator_enrollment=True)[0], "200 OK")
+        key, = [key for key in db.rows if key[0] == "regularGalleryDelivery"]
+        stable = key[1]
+        old = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        exact, retirement = Mock(return_value=True), Mock(return_value=True)
+        callback = _typed_post_commit(db, exact, retirement)
+        def race(*args, **kwargs):
+            db.hide()
+            db.transact(lambda tx: prepare_regular_reconcile_delivery(
+                db, tx, ACTOR, slot=1, incarnation_hint=INCARNATION, enabled=True))
+            return prepare_from_committed(*args, **kwargs)
+        with patch("regular_event_runtime.prepare_from_committed", side_effect=race):
+            self.assertEqual(attempt_regular_delivery(db, stable, callback), "pending")
+        exact.assert_not_called()
+        retirement.assert_not_called()
+        self.assertFalse(callback(old))
+        self.assertEqual((db.rows[key].fields["visibility"], db.rows[key].fields["state"]), ("retired", "pending"))
+        # Only a new positively verified retired attempt uses the original wake.
+        self.assertEqual(attempt_regular_delivery(db, stable, callback), "accepted")
+        retirement.assert_called_once_with({"kind":"regular", "stableId":stable})
+
+    def test_typed_revision_mismatch_and_erasure_fail_without_any_sink(self):
+        from dataclasses import replace
+        from regular_event_runtime import _typed_post_commit
+        from regular_firestore_contract import attempt_regular_delivery, CommittedRegularChoice
+        db = self.new_fixture()
+        self.assertEqual(invoke(db, Mock(return_value=False), "finalize", creator_enrollment=True)[0], "200 OK")
+        key, = [key for key in db.rows if key[0] == "regularGalleryDelivery"]
+        stable = key[1]
+        choice = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        exact, retirement = Mock(return_value=False), Mock(return_value=True)
+        callback = _typed_post_commit(db, exact, retirement)
+        self.assertFalse(callback(replace(choice, revision=choice.revision+1)))
+        self.assertFalse(callback(replace(choice, visibility="retired")))
+        exact.assert_not_called(); retirement.assert_not_called()
+        # Real current transport rejection remains pending; no retirement fallback.
+        self.assertEqual(attempt_regular_delivery(db, stable, callback), "pending")
+        exact.assert_called_once(); retirement.assert_not_called()
+        db.hide()
+        db.transact(lambda tx: prepare_regular_reconcile_delivery(
+            db, tx, ACTOR, slot=1, incarnation_hint=INCARNATION, enabled=True))
+        retired = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        parent, operation = native_erasure_operation_path(UID)
+        db.rows[(parent, operation)] = Document(HIDDEN, {"state":"pending"})
+        self.assertFalse(callback(retired))
+        retirement.assert_not_called()
+        self.assertEqual(db.rows[key].fields["state"], "pending")
+
+    def test_typed_sender_has_separate_default_off_gate(self):
+        from gallery_event_app_sender import FLAG as APP_FLAG, SCOPE
+        from regular_event_runtime import FLAG, TYPED_SENDER_FLAG, configured_typed_regular_sender
+        base = SCOPE | {FLAG:"1", APP_FLAG:"1", "GOOGLE_CLOUD_PROJECT":"pointify-community-preview",
+                        "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1":"1", "POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1":"1"}
+        retirement = Mock(return_value=True)
+        with patch("regular_event_runtime.make_gallery_event_sender") as exact:
+            self.assertIsNone(configured_typed_regular_sender(self.new_fixture(), retirement, base, preview_enabled=True))
+            self.assertIsNone(configured_typed_regular_sender(self.new_fixture(), retirement, base | {
+                TYPED_SENDER_FLAG:"1", "POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1":"0"}, preview_enabled=True))
+            exact.assert_not_called()
+            typed = configured_typed_regular_sender(self.new_fixture(), retirement, base | {
+                TYPED_SENDER_FLAG:"1"}, preview_enabled=True)
+            self.assertTrue(callable(typed))
+            exact.assert_called_once_with(exact_regular=True)
+            retirement.assert_not_called()
+

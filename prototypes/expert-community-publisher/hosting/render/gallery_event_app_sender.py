@@ -50,7 +50,7 @@ def configured_gallery_event_sender(env=None, *, preview_enabled=False):
     return make_gallery_event_sender(diagnostic=_log_gallery_event_phase)
 
 
-def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, diagnostic=None):
+def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, diagnostic=None, exact_regular=False):
     transport = open_request or build_opener(ProxyHandler({}), _NoRedirect()).open
 
     def post(url, bearer, data):
@@ -72,10 +72,22 @@ def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, d
             diagnostic(phase, status)
 
     def send(event):
-        if (type(event) is not dict or set(event) != {"kind", "stableId"}
-                or event["kind"] not in ("regular", "expert-event") or type(event["stableId"]) is not str
-                or not STABLE.fullmatch(event["stableId"])):
-            return False
+        # Exact mode is internal-only and never accepts a caller-supplied wire or stable selector.
+        if exact_regular is True:
+            from regular_event_v2_adapter import RegularEvent, _decode
+            try:
+                if type(event) is not RegularEvent:
+                    return False
+                inputs = event.dispatch_inputs()
+                _decode(inputs["event"])
+            except Exception:
+                return False
+        else:
+            if (type(event) is not dict or set(event) != {"kind", "stableId"}
+                    or event["kind"] not in ("regular", "expert-event") or type(event["stableId"]) is not str
+                    or not STABLE.fullmatch(event["stableId"])):
+                return False
+            inputs = {"wake": event["stableId"]}
         phase = "key-file"
         try:
             key = (load_key or read_key)()
@@ -112,7 +124,7 @@ def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, d
                 report("installation-bearer-syntax")
                 return False
             phase = "workflow-dispatch"
-            with post(DISPATCH, token, {"ref": "main", "inputs": {"wake": event["stableId"]}}) as response:
+            with post(DISPATCH, token, {"ref": "main", "inputs": inputs}) as response:
                 accepted = response.geturl() == DISPATCH and response.status in (200, 204)
                 if not accepted:
                     report(phase, response.status)

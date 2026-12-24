@@ -6,6 +6,7 @@ from unicodedata import category
 from firebase_gallery_catalog import Unavailable, timestamp
 from stage_github_gallery import ASSETS, CAPTIONS
 from stage_firebase_gallery import approved_public_catalog_title
+from reviewed_regular_metadata import reviewed_regular_metadata
 
 PAGE_BASE = "https://alroy214.github.io/Pointify/creator/?creator="
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
@@ -199,11 +200,19 @@ LIBRARY_DISPLAY_TITLES = {
 }
 
 
-def _library_title(row):
-    return LIBRARY_DISPLAY_TITLES.get(row["stem"], row["caption"])
+def _library_title(row, public_assets=None):
+    reviewed = reviewed_regular_metadata(row, public_assets)
+    return reviewed[0] if reviewed is not None else LIBRARY_DISPLAY_TITLES.get(row["stem"], row["caption"])
 
 
-def _library_card_tables(rows):
+def _library_creator(row, public_assets=None, *, prefix=""):
+    reviewed = reviewed_regular_metadata(row, public_assets)
+    if reviewed is None:
+        return LIBRARY_CREATOR_PLACEHOLDER
+    return f"[`{reviewed[1]}`]({prefix}creators/{reviewed[1]}/)"
+
+
+def _library_card_tables(rows, public_assets=None):
     tables = []
     for offset in range(0, len(rows), 3):
         cards = rows[offset:offset + 3]
@@ -212,11 +221,11 @@ def _library_card_tables(rows):
             cells = [cell(row) for row in cards] + [" "] * (3 - len(cards))
             return "| " + " | ".join(cells) + " |"
 
-        names = table_row(lambda r: f"**[{_library_title(r)}](cursors/{r['stem']}.md)**")
+        names = table_row(lambda r: f"**[{_library_title(r, public_assets)}](cursors/{r['stem']}.md)**")
         images = table_row(lambda r: f'<a href="cursors/{r["stem"]}.md">'
-                           + _library_image(r["stem"], _library_title(r), 47, square=True) + "</a>")
+                           + _library_image(r["stem"], _library_title(r, public_assets), 47, square=True) + "</a>")
         downloads = table_row(lambda r: f"[Download]({LIBRARY_RELEASE}{r['stem']}.pointify)")
-        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(lambda _: LIBRARY_CREATOR_PLACEHOLDER), downloads]))
+        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(lambda r: _library_creator(r, public_assets)), downloads]))
     return tables
 
 
@@ -243,10 +252,10 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
             "[Back to Pointify](../../README.md)"]
 
     def append_cursor(row, name):
-        stem, caption = row["stem"], _library_title(row)
+        stem, caption = row["stem"], _library_title(row, public_assets)
         href = f"cursors/{stem}.md"
         files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
-            f"# {caption}", f"Type: {name}", LIBRARY_CREATOR_PLACEHOLDER,
+            f"# {caption}", f"Type: {name}", _library_creator(row, public_assets, prefix="../"),
             f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
             (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
              f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
@@ -259,8 +268,8 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
         visible_undated = [row for row in undated if row["stem"] not in LIBRARY_UNLISTED_STEMS]
         if not (visible_dated or visible_undated):
             body += ["No cursors listed in this category yet."]
-        body.extend(_library_card_tables(visible_dated))
-        body.extend(_library_card_tables(visible_undated))
+        body.extend(_library_card_tables(visible_dated, public_assets))
+        body.extend(_library_card_tables(visible_undated, public_assets))
         for row in dated + undated:
             append_cursor(row, name)
     files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"

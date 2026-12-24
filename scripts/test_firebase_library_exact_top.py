@@ -365,25 +365,34 @@ class ExactTopTest(unittest.TestCase):
                 )
 
     def test_full_expert_reads_six_current_rows_in_three_pairs(self):
+        from urllib.error import URLError
+        from firebase_library_exact_top import EXPERT_MEDIA_MASK
         from firestore_server import FirestoreError
         from firebase_library_transport_scope import allows_catalog_operation
         db, _, _, expected = populated()
         for index in range(3, 7):
             db.insert_expert(index, date(12 - index), expected[0])
         original = db.read
-        counts = []
+        counts, paths_read = [], []
         fail = [None]
+        singleton_fail = [None]
 
         def read(tx, *paths, mask=None, require_complete):
             if all(path[0] == "expertV2PublicMedia" for path in paths) and "payload" in (mask or ()):
                 counts.append(len(paths))
+                paths_read.append(paths)
+                self.assertEqual(TX, tx)
+                self.assertEqual(list(EXPERT_MEDIA_MASK), mask)
+                self.assertIs(True, require_complete)
                 self.assertTrue(allows_catalog_operation("POST", ":batchGet", {
                     "transaction": tx,
                     "documents": [db.prefix + "/" + "/".join(path) for path in paths],
                     "mask": {"fieldPaths": mask},
                 }))
                 if len(paths) > 1 and fail[0]:
-                    raise FirestoreError(fail[0])
+                    raise fail[0]
+                if len(paths) == 1 and singleton_fail[0]:
+                    raise singleton_fail[0]
             return original(tx, *paths, mask=mask, require_complete=require_complete)
 
         def review():
@@ -393,15 +402,47 @@ class ExactTopTest(unittest.TestCase):
         result = review()
         self.assertEqual(6, len(result[1]["rows"]))
         self.assertEqual([2, 2, 2], counts)
+        pairs = list(paths_read)
+        for error in (FirestoreError("READ_CAP"),
+                      FirestoreError("DEADLINE_EXCEEDED", deadline_origin="upstream-http")):
+            counts.clear()
+            paths_read.clear()
+            fail[0] = error
+            self.assertEqual(result, review())
+            self.assertEqual([2, 1, 1] * 3, counts)
+            self.assertEqual([part for pair in pairs for part in (pair, (pair[0],), (pair[1],))], paths_read)
+        for error, origin in (
+            (FirestoreError("DEADLINE_EXCEEDED"), "unknown"),
+            (FirestoreError("DEADLINE_EXCEEDED", deadline_origin="local-budget"), "local-budget"),
+            (FirestoreError("DEADLINE_EXCEEDED", deadline_origin="private-origin"), "unknown"),
+            (TimeoutError("private-socket"), "socket-timeout"),
+            (URLError(TimeoutError("private-socket")), "socket-timeout"),
+        ):
+            with self.subTest(origin=origin):
+                counts.clear()
+                paths_read.clear()
+                fail[0] = error
+                notes = []
+                with self.assertLogs("firebase_library_exact_top", level="WARNING") as logs:
+                    with self.assertRaises(Unavailable):
+                        review_exact_public_library(
+                            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                            note=lambda phase, reason=None: notes.append((phase, reason)),
+                        )
+                self.assertEqual([2], counts)
+                self.assertEqual(pairs[:1], paths_read)
+                self.assertIn((None, "read-timeout"), notes)
+                self.assertEqual(1, len(logs.output))
+                self.assertIn("deadline-origin=" + origin, logs.output[0])
+                self.assertNotIn("private-", logs.output[0])
         counts.clear()
-        fail[0] = "READ_CAP"
-        self.assertEqual(result, review())
-        self.assertEqual([2, 1, 1] * 3, counts)
-        counts.clear()
-        fail[0] = "DEADLINE_EXCEEDED"
+        paths_read.clear()
+        fail[0] = FirestoreError("DEADLINE_EXCEEDED", deadline_origin="upstream-http")
+        singleton_fail[0] = FirestoreError("DEADLINE_EXCEEDED", deadline_origin="upstream-http")
         with self.assertRaises(Unavailable):
             review()
-        self.assertEqual([2], counts)
+        self.assertEqual([2, 1], counts)
+        self.assertEqual([pairs[0], (pairs[0][0],)], paths_read)
 
     def test_failed_library_timing_is_coarse_and_does_not_add_reads_or_leak_identity(self):
         from firebase_library_source_snapshot import SECONDS
@@ -540,6 +581,7 @@ class ExactTopTest(unittest.TestCase):
                     with self.assertRaises(FirestoreError) as expired:
                         db.request("POST", ":rollback", {"transaction": "synthetic"})
                     self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
+                    self.assertEqual("local-budget", expired.exception.deadline_origin)
                 self.assertEqual(1, opener.call_count)
             self.assertIsNone(gallery_read_deadline())
 
@@ -561,6 +603,46 @@ class ExactTopTest(unittest.TestCase):
             with gallery_deadline_scope(105), self.assertRaises(FirestoreError) as expired:
                 db.request("POST", ":batchGet", {"transaction": "synthetic"})
             self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
+            self.assertEqual("local-budget", expired.exception.deadline_origin)
+
+    def test_http_deadline_origin_requires_typed_status_and_redacts_body(self):
+        from urllib.error import HTTPError
+        from unittest.mock import patch
+        from firestore_server import FirestoreError
+
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "synthetic", read_deadline=105)
+        for payload, code, origin in (
+            ({"status": "DEADLINE_EXCEEDED", "message": "private-http"}, "DEADLINE_EXCEEDED", "upstream-http"),
+            ({"message": "private-http"}, "504", "unknown"),
+            ({"status": "INTERNAL", "message": "private-http"}, "INTERNAL", "unknown"),
+        ):
+            with self.subTest(code=code):
+                response = HTTPError("https://firestore.googleapis.com/synthetic", 504, "private-http", {},
+                                     BytesIO(json.dumps({"error": payload}).encode()))
+                with patch("firestore_server.monotonic", return_value=100), \
+                        patch("firestore_server.urlopen", side_effect=response) as opener:
+                    with self.assertRaises(FirestoreError) as raised:
+                        db.request("POST", ":batchGet", {"transaction": TX})
+                self.assertEqual(1, opener.call_count)
+                self.assertEqual(code, raised.exception.code)
+                self.assertEqual(origin, raised.exception.deadline_origin)
+                self.assertNotIn("private-http", str(raised.exception))
+
+        elapsed = [100]
+
+        class LateReply(BytesIO):
+            def read(self, *args):
+                elapsed[0] = 106
+                return super().read(*args)
+
+        response = HTTPError("https://firestore.googleapis.com/synthetic", 504, "private-http", {},
+                             LateReply(b'{"error":{"status":"DEADLINE_EXCEEDED"}}'))
+        with patch("firestore_server.monotonic", side_effect=lambda: elapsed[0]), \
+                patch("firestore_server.urlopen", side_effect=response):
+            with self.assertRaises(FirestoreError) as raised:
+                db.request("POST", ":batchGet", {"transaction": TX})
+        self.assertEqual("DEADLINE_EXCEEDED", raised.exception.code)
+        self.assertEqual("local-budget", raised.exception.deadline_origin)
 
     def test_expert_first_transport_failure_has_fixed_stage_and_reason(self):
         from urllib.error import URLError

@@ -200,6 +200,8 @@ internal fun ExpertGuestGallery(
     val mediaRevision = images?.revision ?: recent
     val thumbnails = remember(client, mediaRevision) { client?.let(::ExpertGuestThumbnails) }
     val share = client?.let { rememberExpertImageShare(it) }.takeIf { client?.canShare == true }
+    var query by remember(feed, motion) { mutableStateOf("") }
+    val search = rememberExpertLoadedSearch(thumbnails, recent, feed.invalidAnimations, query)
     var selected by remember(feed, motion, revision) {
         mutableStateOf<ExpertGuestRecipe?>(null)
     }
@@ -212,10 +214,16 @@ internal fun ExpertGuestGallery(
         verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "expert-header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExpertGalleryHeader(recent?.isSuccess == true, images != null)
-                if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
-            }
+            ExpertDiscoveryCatalogHeader(
+                motion,
+                recent?.isSuccess == true,
+                images != null,
+                query,
+                { query = it },
+                favorites,
+                canRefresh = recent != null,
+                onRefresh = { refreshExpertCatalog(feed, images, revision) }
+            )
         }
         expertGalleryResults(
             recent,
@@ -226,6 +234,7 @@ internal fun ExpertGuestGallery(
             share,
             feed.invalidAnimations,
             images,
+            search,
             { selected = it },
             retry = { ExpertGuestRetry(feed, images, revision) }
         )
@@ -246,6 +255,7 @@ private fun LazyGridScope.expertGalleryResults(
     share: ((ExpertGuestRecipe) -> Unit)?,
     invalidAnimations: Set<String>,
     images: ExpertImagePager?,
+    search: ExpertLoadedSearch,
     onSelect: (ExpertGuestRecipe) -> Unit,
     retry: @Composable () -> Unit
 ) {
@@ -264,8 +274,8 @@ private fun LazyGridScope.expertGalleryResults(
             val records = recent.getOrThrow().filter {
                 motion.acceptsTrustedArt(it.mime) && it.id !in invalidAnimations
             }
-            guestRecipeCards(records, motion, thumbnails, favorites, stars, share) {
-                onSelect(it)
+            expertSearchResults(records, search, retry)?.let { matches ->
+                guestRecipeCards(matches, motion, thumbnails, favorites, stars, share, onSelect)
             }
             if (images != null && (images.hasOlder || images.olderLoading)) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -161,6 +161,7 @@ internal fun StudioCursorMotionPreviews(
     hotspotX: Float,
     hotspotY: Float,
     compactCard: Boolean = false,
+    cycleLabel: Boolean = false,
     content: @Composable (Modifier) -> Unit
 ) {
     var localMode by remember(designKey) { mutableStateOf(CursorMotionMode.Off) }
@@ -193,7 +194,20 @@ internal fun StudioCursorMotionPreviews(
                 Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_action_motion), contentDescription = null)
                 }
-                CursorMotionLabels(mode, appliesToCursor, compactCard, Modifier.weight(1f))
+                val labelAction = if (cycleLabel) {
+                    Modifier.clickable(role = Role.Button) {
+                        val modes = CursorMotionMode.entries
+                        change(modes[(mode.ordinal + 1) % modes.size])
+                    }
+                } else {
+                    Modifier
+                }
+                CursorMotionLabels(
+                    mode,
+                    appliesToCursor,
+                    compactCard,
+                    Modifier.weight(1f).then(labelAction)
+                )
                 CursorMotionModeSlider(mode, change, compactCard)
             }
         }
@@ -300,19 +314,12 @@ private fun CursorMotionPill(mode: CursorMotionMode, focused: Boolean) {
             val thumbOrigin = Offset(thumbCenter - radius, center.y - radius)
             val thumbSize = Size(radius * 2, radius * 2)
             val thumbCorner = CornerRadius(radius)
-            drawRoundRect(colors.secondaryContainer, thumbOrigin, thumbSize, thumbCorner)
-            drawRoundRect(
-                colors.outlineVariant,
-                thumbOrigin,
-                thumbSize,
-                thumbCorner,
-                style = Stroke(width = 1.dp.toPx())
-            )
+            drawRoundRect(colors.surface, thumbOrigin, thumbSize, thumbCorner)
             options.forEach { option ->
                 val x = 12.dp.toPx() + physicalIndex(option.ordinal.toFloat()) * 24.dp.toPx()
                 val selected = option == mode
                 drawCircle(
-                    color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    color = if (selected) colors.onSurface else colors.onSurfaceVariant,
                     radius = if (selected) 4.5.dp.toPx() else 3.dp.toPx(),
                     center = Offset(x, center.y)
                 )

@@ -72,7 +72,17 @@ private fun editableVectorCommunityState(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val loaded by key(owner, uid, own, profile, exactSavedDesign, online, reload, linkRevision, phase) {
+    val loaded by key(
+        owner,
+        uid,
+        own,
+        profile,
+        exactSavedDesign,
+        online,
+        reload,
+        linkRevision,
+        phase
+    ) {
         produceState<EditorVectorServerState?>(null) {
             value = null
             if (!online || own == null) {
@@ -80,8 +90,9 @@ private fun editableVectorCommunityState(
                 return@produceState
             }
             value = try {
-                val stored =
-                    withContext(Dispatchers.IO) { readStoredPublicationLink(context, uid, profile.id) }
+                val stored = withContext(Dispatchers.IO) {
+                    readStoredPublicationLink(context, uid, profile.id)
+                }
                 val known = (stored as? StoredPublicationLink.Known)?.link
                 val found = known?.let { own.readForLocalLink(it.id) }
                 check(state.owner === owner && owner.ownsExpertSlot(uid))

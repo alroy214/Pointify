@@ -546,3 +546,80 @@ class SharedCreatorPublicationTest(unittest.TestCase):
         self.assertEqual("409 Conflict",
                          invoke(db, None, "finalize", claims=wrong, creator_enrollment=True)[0])
         self.assertEqual([], db.commits)
+
+
+    def test_v2_public_locator_roundtrip_exact_committed_native_original(self):
+        from regular_event_v2_adapter import VerifiedTitle, prepare_from_committed, receive_current
+        from gallery_event_v2_contract import classify_against_current
+        db = self.new_fixture()
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize", creator_enrollment=True)[0], "200 OK")
+        stable, = [key for collection, key in db.rows if collection == "regularGalleryDelivery"]
+        before = dict(db.rows)
+        commits = list(db.commits)
+
+        def title_reader(_db, tx, stable_id, version, uid, generation):
+            self.assertIs(_db, db)
+            self.assertEqual(tx, "fixture")
+            self.assertEqual((stable_id, version, uid, generation),
+                             (stable, db.rows[db.marker].version, UID, 1740000000000))
+            # Synthetic explicit public metadata witness, not production title authority.
+            return VerifiedTitle(stable_id, version, uid, generation, "Fixture original", True)
+
+        event = prepare_from_committed(db, stable, title_reader=title_reader, enabled=True)
+        inputs = event.dispatch_inputs()
+        self.assertEqual(set(inputs), {"event"})
+        raw = inputs["event"]
+        for private in (stable, UID, NONCE, db.rows[db.marker].version, "Fixture original"):
+            self.assertNotIn(private, raw)
+        self.assertEqual(json.loads(raw)["event"]["revision"], 1)
+        self.assertEqual(event.png, fixture_render())
+        self.assertEqual(event.metadata["creatorName"], "@lunar_otter_1234")
+        public_id = event.locator.publication_id
+        self.assertEqual(len(public_id), 32)
+        fresh = receive_current(db, raw, title_reader=title_reader, enabled=True)
+        self.assertEqual(event, fresh)
+        self.assertEqual(classify_against_current(event.envelope, fresh.envelope, event.envelope), "duplicate")
+        self.assertEqual(db.rows, before)
+        self.assertEqual(db.commits, commits)
+        self.assertEqual(sender.call_count, 1)
+        sender.return_value = True
+        self.assertEqual(invoke(db, sender, "reconcile")[1]["delivery"], "accepted")
+        self.assertEqual(event, receive_current(db, raw, title_reader=title_reader, enabled=True))
+
+    def test_v2_public_locator_fails_closed_without_title_or_fresh_authority(self):
+        from dataclasses import replace
+        from regular_event_v2_adapter import VerifiedTitle, prepare_from_committed, receive_current, _json
+        db = self.new_fixture()
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize", creator_enrollment=True)[0], "200 OK")
+        stable, = [key for collection, key in db.rows if collection == "regularGalleryDelivery"]
+        witness = VerifiedTitle(stable, db.rows[db.marker].version, UID, 1740000000000, "Fixture original", True)
+        title_reader = lambda *_: witness
+        with self.assertRaises(ValueError):
+            prepare_from_committed(db, stable, title_reader=title_reader)
+        with self.assertRaises(ValueError):
+            prepare_from_committed(db, stable, enabled=True)
+        for wrong in (replace(witness, explicitly_public=False), replace(witness, source_version=CREATED),
+                      replace(witness, owner_uid="another_owner"), replace(witness, generation=1)):
+            with self.assertRaises(ValueError):
+                prepare_from_committed(db, stable, title_reader=lambda *_: wrong, enabled=True)
+        event = prepare_from_committed(db, stable, title_reader=title_reader, enabled=True)
+        raw = event.dispatch_inputs()["event"]
+        wire = json.loads(raw)
+        for altered in (
+            wire | {"privateStableId": stable},
+            wire | {"publicationId": "f" * 32},
+            wire | {"creatorAlias": "f" * 32},
+            wire | {"event": wire["event"] | {"revision": 2}},
+            wire | {"event": wire["event"] | {"commitment": "f" * 64}},
+            wire | {"event": wire["event"] | {"fence": "f" * 64}},
+        ):
+            with self.subTest(altered=altered), self.assertRaises(Exception):
+                receive_current(db, _json(altered).decode("ascii"), title_reader=title_reader, enabled=True)
+        with self.assertRaises(ValueError):
+            receive_current(db, raw, title_reader=lambda *_: replace(witness, title="Another title"), enabled=True)
+        db.hide()
+        with self.assertRaises(Exception):
+            receive_current(db, raw, title_reader=title_reader, enabled=True)
+        self.assertEqual(sender.call_count, 1)

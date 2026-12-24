@@ -112,6 +112,50 @@ class UpdateNotificationPolicyTest {
     }
 
     @Test
+    fun foregroundAcceptsCurrentNewReleaseWithoutLegacyPeriodicFlags() {
+        val foreground = settings.copy(automatic = false, notify = false)
+        assertEquals(
+            latest,
+            UpdateNotificationPolicy.foregroundRelease(foreground, foreground, installed, latest)
+        )
+        assertNull(
+            UpdateNotificationPolicy.foregroundRelease(
+                foreground,
+                foreground.copy(sourceRevision = "changed"),
+                installed,
+                latest
+            )
+        )
+        assertNull(UpdateNotificationPolicy.foregroundRelease(foreground, foreground, installed, null))
+        assertNull(UpdateNotificationPolicy.foregroundRelease(foreground, foreground, latest.version, latest))
+    }
+
+    @Test
+    fun foregroundOfficialPreviewNeedsNewCodeAndHashAndUsesDedupIdentity() {
+        val preview = settings.copy(channel = AppReleaseChannel.PREVIEW, automatic = false, notify = false)
+        val release = latest.copy(apkVersionCode = 100784L, sha256 = "a".repeat(64))
+        assertEquals(
+            release,
+            UpdateNotificationPolicy.foregroundRelease(preview, preview, release.version, release, 100783L)
+        )
+        assertNull(
+            UpdateNotificationPolicy.foregroundRelease(preview, preview, release.version, release, 100784L)
+        )
+        assertNull(
+            UpdateNotificationPolicy.foregroundRelease(
+                preview,
+                preview,
+                release.version,
+                release.copy(sha256 = null),
+                100783L
+            )
+        )
+        assertEquals("official-preview|100784", UpdateNotificationPolicy.identity(preview, release, true))
+        assertFalse(UpdateNotificationPolicy.canPost(true, true, true, true))
+        assertFalse(UpdateNotificationPolicy.canPost(false, false, true, true))
+    }
+
+    @Test
     fun honorsPermissionAppAndChannelWithoutSuppressingNextEligibleCheck() {
         assertTrue(UpdateNotificationPolicy.canPost(false, true, true, true))
         assertFalse(UpdateNotificationPolicy.canPost(true, true, true, true))

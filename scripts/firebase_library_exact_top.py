@@ -21,6 +21,9 @@ from firestore_server import FirestoreError, gallery_deadline_scope, gallery_rea
 from regular_firestore_contract import read_current_regular_catalog_assets
 
 TOP = 3
+# Whole-library guest proofs may need five more seconds after the fixed
+# privileged cutoff. Keep the independent read-only proof client at 55s.
+WHOLE_LIBRARY_SECONDS = 50
 EXPERT_MEDIA_COLLECTION = "expertV2PublicMedia"
 EXPERT_MEDIA_MASK = (*COLLECTIONS[EXPERT_MEDIA_COLLECTION][1], "payload", "sha256")
 EXPERT_ASSET_BATCH = 2
@@ -401,7 +404,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             or (expert_guest_read is not None and (not whole or not callable(expert_guest_read)))
             or (discovery_factory is not None and (not whole or not callable(discovery_factory)))):
         raise Unavailable()
-    deadline = clock() + SECONDS
+    deadline = clock() + (WHOLE_LIBRARY_SECONDS if whole else SECONDS)
     shared = gallery_read_deadline()
     if shared is not None:
         deadline = min(deadline, shared)

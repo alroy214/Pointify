@@ -1,4 +1,4 @@
-"""Unmounted, read-only inventory for ONE reviewed public creator alias.
+"""Unmounted, read-only inventory for ONE reviewed public creator alias, Regular only.
 
 Future protected owner workflow only. Existing creator transport and source
 seams; no alias enumeration, new DB permissions, title, payload, or private
@@ -12,23 +12,20 @@ import re
 from time import monotonic
 
 from creator_portfolio_enrollment import ALIAS, PREFIX, resolve_creator_enrollment
-from creator_portfolio_guest import _born, _opaque, _regular_rows, _scan_expert, EXPERT_FIELDS
-from firebase_gallery_artifacts import _expert_png, profile_artifact
-from firebase_gallery_attribution import resolve_expert_owner
+from creator_portfolio_guest import _opaque, _regular_rows
 from firebase_gallery_catalog import Unavailable, timestamp
-from firebase_gallery_projection import token
 from firebase_library_legacy_assets import read_legacy_assets
 from firebase_library_legacy_witness import (
     _capture_tx_source, read_legacy_public_regular_witness, read_public_legacy_vector,
     verify_legacy_public_guest,
 )
-from firestore_server import Timestamp, gallery_deadline_scope, gallery_read_deadline
+from firestore_server import gallery_deadline_scope, gallery_read_deadline
 from regular_firestore_contract import read_current_regular_catalog_assets
 
 HEX = re.compile(r"[a-f0-9]{64}")
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
-KINDS = frozenset(("native-regular", "legacy-regular", "expert"))
-MAX_ROWS = 80
+KINDS = frozenset(("native-regular", "legacy-regular"))
+MAX_ROWS = 10
 MAX_TARGETS = 4
 MAX_FILE = 2_000_000
 # Do not increase the current protected private authority allowance.
@@ -42,7 +39,6 @@ class _Candidate:
     internal_id: str = field(repr=False)
     version: str = field(repr=False)
     published: str | None = field(repr=False)
-    fields: dict | None = field(default=None, repr=False)
 
 
 def _valid(value, pattern):
@@ -105,31 +101,6 @@ def _enumerate(db, tx, alias, check):
         if public in candidates:
             raise Unavailable()
         candidates[public] = _Candidate(kind, public, ident, version, published)
-    policy, = db.read(tx, ("config", "expertRecipeQueue"), mask=["enabled"], require_complete=True)
-    if policy is None or policy.fields.get("enabled") is not True:
-        raise Unavailable()
-    owner_key = sha256(scope.uid.encode("ascii")).hexdigest()
-    for ident, created, version, fields in _scan_expert(db, tx, owner_key, check):
-        check()
-        status = fields.get("status")
-        visibility = fields.get("publicationVisibility", "visible")
-        if status in ("hidden", "withdrawn", "deleted") or visibility == "hidden":
-            continue
-        if (status != "published" or visibility != "visible" or timestamp(created) < _born(scope)
-                or timestamp(version) < timestamp(created)):
-            raise Unavailable()
-        date = fields.get("publishedAt")
-        if ("publishedAt" in fields and (type(date) is not Timestamp or timestamp(date.value) < _born(scope)
-                                        or timestamp(date.value) > timestamp(version))):
-            raise Unavailable()
-        published = date.value if date is not None else None
-        public = _opaque(scope, "expert", ident)
-        if public in candidates:
-            raise Unavailable()
-        # Candidate only: exact owner-job and saved-media proof is deliberately
-        # deferred to the selected transaction, never inferred from ownerKey.
-        candidates[public] = _Candidate("expert", public, ident, version, published, fields)
-        evidence.append([public, "expert", version, published or "", created, ""])
     if len(evidence) > MAX_ROWS or len({e[0] for e in evidence}) != len(evidence):
         raise Unavailable()
     check()
@@ -169,37 +140,15 @@ def _regular(scope, row, revision, asset):
                   asset.get("pngSha256"), asset.get("profileSha256"))
 
 
-def _expert(db, tx, scope, row, revision, guest_png):
-    owner_key = sha256(scope.uid.encode("ascii")).hexdigest()
-    if resolve_expert_owner(db, tx, row.internal_id, owner_key, require_complete=True) != scope.uid:
-        raise Unavailable()
-    saved, = db.read(tx, ("expertV2PublicMedia", row.internal_id),
-                     mask=[*EXPERT_FIELDS, "mime", "payload", "sha256", "hotspotX", "hotspotY"], require_complete=True)
-    if (saved is None or saved.version != row.version
-            or {key: saved.fields[key] for key in EXPERT_FIELDS if key in saved.fields} != row.fields):
-        raise Unavailable()
-    png = _expert_png(saved.fields)
-    profile = profile_artifact("expert", saved.fields, owner_visible=True)
-    if row.published is None and (type(guest_png) is not bytes or guest_png != png):
-        raise Unavailable()
-    opaque = (token("expert", row.internal_id, row.published) if row.published is not None
-              else sha256(("pointify-undated-expert-v1\n" + row.internal_id).encode("ascii")).hexdigest())
-    png_hex, profile_hex = sha256(png).hexdigest(), sha256(profile).hexdigest()
-    stem = "cursor-" + sha256((opaque + png_hex + profile_hex).encode("ascii")).hexdigest()
-    return _proof(scope, row, revision, stem, png, profile, png_hex, profile_hex), png
-
-
-def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(), clock=monotonic,
-                                 expert_guest_read=None):
+def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(), clock=monotonic):
     """One authenticated reviewed alias only; caller must enforce owner workflow gate.
 
-    Candidate results are not exact asset evidence. Expert/legacy target proof
-    uses existing canonical serializers, native receipts and independent public
-    before/after witnesses; undated Expert without that existing guest reader is
-    explicitly unresolved. No global coverage, caller-supplied source IDs or writes.
+    Candidate results are not exact asset evidence. Native and legacy use existing
+    receipt/sidecar and independent guest brackets. Expert is deliberately outside
+    this lane: no runQuery or broader access. No global completion or writes.
     """
     keys = _request(alias, expected_revision, targets)
-    if getattr(db, "prefix", None) != PREFIX or (expert_guest_read is not None and not callable(expert_guest_read)):
+    if getattr(db, "prefix", None) != PREFIX:
         raise Unavailable()
     deadline = clock() + SECONDS
     shared = gallery_read_deadline()
@@ -214,12 +163,12 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
         return _enumerate(db, tx, alias, check), []
 
     def run():
-        before_legacy, before_expert = {}, {}
-        if not keys or keys[0][0] != "native-regular":
+        before_legacy = {}
+        if not keys or keys[0][0] == "legacy-regular":
             scope, candidates, revision, unresolved = db.transact(discover, read_only=True)
             if not keys:
-                return {"schema": 1, "kind": "creator-candidate-scope", "creatorAlias": alias,
-                        "completeWithinCreator": True, "revision": revision, "unresolvedCount": unresolved,
+                return {"schema": 1, "kind": "creator-regular-candidate-scope", "creatorAlias": alias,
+                        "completeWithinRegular": True, "revision": revision, "unresolvedCount": unresolved,
                         "rows": [_public_candidate(scope, row) for row in sorted(candidates.values(), key=lambda r: (r.kind, r.public_id))]}
             if revision != expected_revision:
                 raise Unavailable()
@@ -227,13 +176,11 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
                 check()
                 if row.kind == "legacy-regular":
                     before_legacy[row.internal_id] = read_public_legacy_vector(row.internal_id)
-                elif row.published is None and expert_guest_read is not None:
-                    before_expert[row.internal_id] = expert_guest_read(row.internal_id)
         def selected_read(tx):
             scope, candidates, revision, _ = _enumerate(db, tx, alias, check)
             if revision != expected_revision:
                 raise Unavailable()
-            proofs, post_legacy, post_expert = [], [], []
+            proofs, post_legacy = [], []
             for row in _selected(candidates, keys):
                 check()
                 if row.kind == "native-regular":
@@ -253,26 +200,80 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
                         raise Unavailable()
                     proofs.append(_regular(scope, row, revision, asset))
                     post_legacy.append((source, witness))
-                elif row.published is None and expert_guest_read is None:
-                    proofs.append(dict(_public_candidate(scope, row), status="unresolved", revision=revision))
                 else:
-                    item, png = _expert(db, tx, scope, row, revision, before_expert.get(row.internal_id))
-                    proofs.append(item)
-                    if row.published is None:
-                        post_expert.append((row.internal_id, png))
-            return (proofs, post_legacy, post_expert), []
-        proofs, post_legacy, post_expert = db.transact(selected_read, read_only=True)
+                    raise Unavailable()
+            return (proofs, post_legacy), []
+        proofs, post_legacy = db.transact(selected_read, read_only=True)
         for source, prior in post_legacy:
             check()
             if verify_legacy_public_guest(source) != prior:
                 raise Unavailable()
-        for ident, png in post_expert:
-            check()
-            if expert_guest_read(ident) != png:
-                raise Unavailable()
         check()
-        return {"schema": 1, "kind": "creator-exact-proof-scope", "creatorAlias": alias,
+        return {"schema": 1, "kind": "creator-regular-exact-proof-scope", "creatorAlias": alias,
                 "revision": expected_revision, "rows": proofs}
 
     with gallery_deadline_scope(deadline):
         return run()
+
+# Mounted only by the separate exact Preview read-only runtime gate.
+ROUTE = "/api/expert/v2/gallery/library-creator-regular-inventory"
+MAX_REQUEST = 1024
+
+
+def _pairs(items):
+    if len({key for key, _ in items}) != len(items):
+        raise Unavailable()
+    return dict(items)
+
+
+def _parse_request(env, reviewed_alias):
+    length = env.get("CONTENT_LENGTH")
+    if (env.get("REQUEST_METHOD") != "POST" or env.get("QUERY_STRING", "")
+            or env.get("CONTENT_TYPE") != "application/json"
+            or env.get("HTTP_CONTENT_ENCODING") or env.get("HTTP_TRANSFER_ENCODING")
+            or type(length) is not str or not length.isascii() or not length.isdecimal()
+            or len(length) > 4 or not 1 <= int(length) <= MAX_REQUEST):
+        raise Unavailable()
+    raw = env["wsgi.input"].read(int(length))
+    if type(raw) is not bytes or len(raw) != int(length):
+        raise Unavailable()
+    data = json.loads(raw.decode("ascii"), object_pairs_hook=_pairs)
+    if (type(data) is not dict or set(data) != {"schema", "creatorAlias", "expectedRevision", "targets"}
+            or type(data["schema"]) is not int or data["schema"] != 1
+            or data["creatorAlias"] != reviewed_alias or type(data["targets"]) is not list):
+        raise Unavailable()
+    targets = tuple(data["targets"])
+    _request(reviewed_alias, data["expectedRevision"], targets)
+    return data["expectedRevision"], targets
+
+
+def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None):
+    from regular_gallery_github_read import _reply, _verify
+    from regular_gallery_github_library import AUDIENCE, CLAIMS, OWNER_ID
+
+    def app(env, start):
+        if (enabled is not True or not _valid(reviewed_alias, ALIAS)
+                or env.get("PATH_INFO") != ROUTE):
+            return _reply(start, "404 Not Found", {"status": "not_found"})
+        # Existing protected readonly workflow identity + repository owner only.
+        if not _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE,
+                       required=CLAIMS | {"actor_id": OWNER_ID}, allow_github_x5t=True):
+            return _reply(start, "403 Forbidden", {"status": "forbidden"})
+        try:
+            revision, targets = _parse_request(env, reviewed_alias)
+        except Exception:
+            return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        try:
+            with gallery_deadline_scope(monotonic() + SECONDS):
+                report = read_creator_inventory_scope(db_factory(), reviewed_alias,
+                            expected_revision=revision, targets=targets)
+            return _reply(start, "200 OK", report)
+        except Exception:
+            return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+    return app
+
+
+def make_github_creator_regular_inventory(db_factory, *, enabled=False, reviewed_alias=None):
+    from regular_gallery_github_read import _FixedGithubKeys
+    return _make_inventory(db_factory, _FixedGithubKeys() if enabled is True else None,
+                           enabled=enabled, reviewed_alias=reviewed_alias)

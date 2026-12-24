@@ -1,7 +1,11 @@
 """Synthetic selective recovery, using only offline exact release fixtures."""
 from copy import deepcopy
 from hashlib import sha256
+import json
 from unittest import TestCase
+from unittest.mock import patch
+
+import stage_cursor_library_publication_workflow as writer
 
 from library_release_assets import Unavailable, _manifest
 from refresh_managed_public_cursor_library import LEDGER, _ledger_ids
@@ -133,3 +137,57 @@ class SelectiveRecoveryTest(TestCase):
         for stem in selected:
             self.assertIn(stem, second_files[INDEX])
         self.assertFalse(any(action == "retire" for action, _ in self.trace))
+
+    def test_established_batch_and_stage_freshness_exact_baseline(self):
+        calls = []
+        def fresh():
+            calls.append(len(self.release.assets))
+            return self.bundle
+        self.run_recovery(fresh=fresh)
+        self.assertEqual([len(self.initial), len(self.initial) + 2], calls)
+        self.trace.clear()
+        calls.clear()
+        def changed_baseline():
+            calls.append(None)
+            if len(calls) == 2:
+                self.candidate.read_selective_context = lambda: (self.index + "\n", self.pages, None)
+            return self.bundle
+        with self.assertRaises(Unavailable):
+            self.run_recovery(fresh=changed_baseline)
+        self.assertIsNone(self.candidate.staged)
+        self.assertTrue(all(self.release.assets[name] == original for name, original in self.initial.items()))
+
+    def test_owner_mode_rejects_unreviewed_input_before_oidc_and_routes_exact_selected_map(self):
+        commit = "a" * 40
+        mapping = self.approval(self.selected)
+        canonical = json.dumps(mapping, sort_keys=True, separators=(",", ":"))
+        env = writer.WRITER_ID | {"GITHUB_SHA": commit, "GITHUB_WORKFLOW_SHA": commit,
+                                  "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "ghs_fixture",
+                                  "POINTIFY_LIBRARY_OPERATION": "recover-selected",
+                                  "POINTIFY_LIBRARY_REVIEWED_SHA": commit,
+                                  "POINTIFY_LIBRARY_REVIEWED_SELECTION": canonical}
+        with patch.object(writer, "_open_verified_session") as session:
+            for change in ({"GITHUB_RUN_ATTEMPT": "2"}, {"GITHUB_WORKFLOW_SHA": "b" * 40},
+                           {"POINTIFY_LIBRARY_REVIEWED_SHA": "b" * 40},
+                           {"POINTIFY_LIBRARY_REVIEWED_SELECTION": canonical + " "},
+                           {"POINTIFY_LIBRARY_REVIEWED_SELECTION": "{}"},
+                           {"POINTIFY_LIBRARY_REVIEWED_SELECTION": canonical[:-1] + "," + canonical[1:]},
+                           {"POINTIFY_LIBRARY_WAKE": "f" * 64},
+                           {"POINTIFY_LIBRARY_OPERATION": "refresh-public"}, {"GITHUB_ACTOR_ID": "0"}):
+                with self.assertRaises(Unavailable):
+                    writer.stage_from_workflow(env | change)
+            session.assert_not_called()
+        with (patch.object(writer, "_open_verified_session", return_value=(self.bundle, lambda: None)) as session,
+              patch.object(writer, "GitHub"), patch.object(writer, "SelectivePublicCandidate") as candidate,
+              patch.object(writer, "ManagedPublicRelease") as release,
+              patch.object(writer, "recover_selected_public_library", return_value=(commit, 2)) as recover,
+              patch.object(writer, "refresh_existing_public_library") as full):
+            self.assertEqual(("selective", commit, 2), writer.stage_from_workflow(env))
+            self.assertEqual(writer.AUDIENCE, session.call_args.kwargs["audience"])
+            self.assertEqual(writer.WRITER_ID, session.call_args.kwargs["job_identity"])
+            kwargs = recover.call_args.kwargs
+            self.assertEqual(mapping, kwargs["selected"])
+            self.assertIs(candidate.return_value, kwargs["candidate"])
+            self.assertIs(release.return_value, kwargs["release"])
+            self.assertEqual(self.bundle, kwargs["read_current_bundle"]())
+            full.assert_not_called()

@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/selective-public-library-fixtures.yml
       - scripts/selective_public_library_recovery.py
+      - scripts/selected_regular_library_client.py
       - scripts/test_selective_public_library_recovery.py
       - scripts/refresh_managed_public_cursor_library.py
       - scripts/stage_cursor_library_publication_workflow.py

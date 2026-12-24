@@ -14,7 +14,7 @@ ALIAS = "a" * 32
 PUBLIC = "b" * 32
 REV = "c" * 64
 DATE = "2026-01-01T00:00:00.000000000Z"
-SCOPE = NS(alias=ALIAS, generation=1, uid="synthetic-owner", cursor_key=b"x"*32)
+SCOPE = NS(alias=ALIAS, generation=1, uid="synthetic-owner", cursor_key=b"x"*32, public_name="@lunar_otter_1234")
 
 
 class FakeDB:
@@ -189,10 +189,20 @@ class CreatorInventoryScopeTest(TestCase):
             self.assertEqual(b64decode(proof["profileBase64"]), stored["profile"])
             self.assertEqual(proof["pngSize"], len(stored["png"]))
             self.assertEqual(proof["profileSize"], len(stored["profile"]))
+            self.assertEqual(proof["creatorName"], SCOPE.public_name)
+            wire = json.dumps([ALIAS, REV, target, SCOPE.public_name], sort_keys=True,
+                              separators=(",", ":"), ensure_ascii=True).encode("ascii")
+            self.assertEqual(proof["creatorCommitment"], sha256(wire).hexdigest())
             self.assertNotIn("synthetic-private-source", str(result))
             self.assertNotIn("not exported", str(result))
             metadata = selected(db, "native-regular")
             self.assertNotIn("Base64", str(metadata))
+            self.assertNotIn("creatorName", metadata["rows"][0])
+            self.assertNotIn("creatorCommitment", metadata["rows"][0])
+            invalid = NS(**(vars(SCOPE) | {"public_name":"local arbitrary name"}))
+            with patch.object(inventory, "_enumerate", return_value=(invalid, {PUBLIC:row}, REV, 1)), \
+                    self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
             for change in ({"stem":"cursor-"+"f"*64}, {"pngSha256":"f"*64},
                            {"profileSha256":"f"*64}, {"publicId":"f"*32}, {"sourceId":"private"}):
                 with self.subTest(change=change), self.assertRaises(inventory.Unavailable):
@@ -224,6 +234,11 @@ class CreatorInventoryScopeTest(TestCase):
             with self.assertRaises(inventory.Unavailable):
                 inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
             post.return_value = witness
+            changed = NS(**(vars(SCOPE) | {"public_name":"@lunar_otter_1235"}))
+            with patch.object(inventory, "_enumerate", side_effect=[(SCOPE, {PUBLIC:row}, REV, 1),
+                                                                      (changed, {PUBLIC:row}, REV, 1)]), \
+                    self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
             read.return_value = stored | {"profile":b"changed"}
             with self.assertRaises(inventory.Unavailable):
                 inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)

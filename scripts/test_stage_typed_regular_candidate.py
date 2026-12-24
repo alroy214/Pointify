@@ -42,7 +42,7 @@ class WriterTest(TestCase):
         self.assertEqual(previous[self.old + ".png"], self.release.assets[self.old + ".png"])
         self.assertNotIn(self.old, files[LEDGER])
         creator = writer._creator_path("a" * 32)
-        self.assertIn("fixture_creator", files[creator])
+        self.assertIn("lunar_otter_1234", files[creator])
         self.assertIn(self.stem, files[creator])
         self.assertIn("Mint Arrow", files[writer.INDEX])
         self.assertEqual(len(writer._read_events(files[writer.EVENT_LEDGER])), 1)
@@ -102,7 +102,7 @@ class WriterTest(TestCase):
         self.receipt = wire.validate_receipt(self.raw, response)
 
     def test_exact_historical_bridge_preserves_reserved_block_and_expert(self):
-        self._bridge_receipt(writer.BRIDGE_NAME)
+        self._bridge_receipt("@" + writer.BRIDGE_NAME)
         path = writer._creator_path(writer.BRIDGE_ALIAS)
         present = ("# pixel_otter_0260\n\n## Regular\n\n<!-- pointify-reviewed-original-trio:start -->\n\n"
                    "No cursors listed in this category yet.\n\n<!-- pointify-reviewed-original-trio:end -->\n\n## Expert\n\nOriginal bytes\n")
@@ -115,11 +115,11 @@ class WriterTest(TestCase):
         self.assertNotIn("creator_" + writer.BRIDGE_ALIAS, self.candidate.staged[0][writer.INDEX])
 
     def test_wrong_bridge_name_or_legacy_collision_never_uploads(self):
-        legacy = f"{writer.LIBRARY_DIR}/creators/fixture_creator/README.md"
-        self.context = (*self.context[:2], {legacy: "# fixture_creator\n"}, *self.context[3:])
+        legacy = f"{writer.LIBRARY_DIR}/creators/lunar_otter_1234/README.md"
+        self.context = (*self.context[:2], {legacy: "# lunar_otter_1234\n"}, *self.context[3:])
         with self.assertRaises(writer.Unavailable):
             self.run_stage()
-        self._bridge_receipt("another_creator")
+        self._bridge_receipt("@swift_fox_0001")
         with self.assertRaises(writer.Unavailable):
             self.run_stage()
         self.assertFalse(self.trace)
@@ -149,7 +149,8 @@ class WriterTest(TestCase):
         creators = {path: body for path, body in files.items() if "/creators/" in path}
         context = (files[writer.INDEX], pages, creators, files[LEDGER], files[writer.EVENT_LEDGER])
         inventory = dict(_row_identity(item) for item in self.release.assets.values())
-        baseline = context, 17, inventory
+        main = "a" * 40
+        baseline = main, context, 17, inventory
         current = wire.decode_typed_event(self.raw)
         event = current["event"] | {"visibility":"retired", "commitment":None,
                                     "revision":current["event"]["revision"]+1, "fence":"e"*64}
@@ -164,7 +165,8 @@ class WriterTest(TestCase):
         with self.assertRaises(writer.Unavailable):
             plan_retirement(raw, source, base, read)
         source.assert_not_called(); base.assert_not_called(); read.assert_not_called()
-        plan = plan_retirement(raw, source, base, read, enabled=True)
+        plan = plan_retirement(raw, source, base, read, expected_main=main, enabled=True)
+        self.assertEqual(plan.main_sha, main)
         self.assertEqual(plan.stem, self.stem)
         self.assertEqual(plan.wake, event["wake"])
         self.assertEqual(plan.revision, plan.prior_revision + 1)
@@ -175,28 +177,32 @@ class WriterTest(TestCase):
         self.assertFalse(self.trace)
         # Reused slot, same wake but different stable-derived stem is never removal authority.
         with self.assertRaises(writer.Unavailable):
-            plan_retirement(raw, lambda:proof | {"stem":self.old}, base, read, enabled=True)
+            plan_retirement(raw, lambda:proof | {"stem":self.old}, base, read, expected_main=main, enabled=True)
         # Current, equal/older retired revisions, absent prior, wrong asset identity/bytes and source drift fail.
         for revision in (current["event"]["revision"], max(1, current["event"]["revision"]-1)):
             value = event | {"revision":revision}
             with self.assertRaises(writer.Unavailable):
                 plan_retirement(wire._json(retired_wire | {"event":value}).decode("ascii"),
-                                lambda:proof | {"event":value}, base, read, enabled=True)
+                                lambda:proof | {"event":value}, base, read, expected_main=main, enabled=True)
         with self.assertRaises(writer.Unavailable):
-            plan_retirement(self.raw, source, base, read, enabled=True)
+            plan_retirement(self.raw, source, base, read, expected_main=main, enabled=True)
         absent = (*context[:-1], writer._event_text({}))
         with self.assertRaises(writer.Unavailable):
-            plan_retirement(raw, source, lambda:(absent, 17, inventory), read, enabled=True)
+            plan_retirement(raw, source, lambda:(main, absent, 17, inventory), read, expected_main=main, enabled=True)
         name = writer._names(self.stem)[0]
         bad_identity = (9999, *inventory[name][1:])
         with self.assertRaises(writer.Unavailable):
-            plan_retirement(raw, source, lambda:(context, 17, inventory | {name:bad_identity}), read, enabled=True)
+            plan_retirement(raw, source, lambda:(main, context, 17, inventory | {name:bad_identity}), read, expected_main=main, enabled=True)
         with self.assertRaises(writer.Unavailable):
-            plan_retirement(raw, source, base, lambda *_:b"bad bytes", enabled=True)
+            plan_retirement(raw, source, base, lambda *_:b"bad bytes", expected_main=main, enabled=True)
         with self.assertRaises(writer.Unavailable):
-            plan_retirement(raw, Mock(side_effect=[proof, proof | {"stem":self.old}]), base, read, enabled=True)
+            plan_retirement(raw, Mock(side_effect=[proof, proof | {"stem":self.old}]), base, read, expected_main=main, enabled=True)
         with self.assertRaises(writer.Unavailable):
-            plan_retirement(raw, source, Mock(side_effect=[baseline,(context,18,inventory)]), read, enabled=True)
+            plan_retirement(raw, source, Mock(side_effect=[baseline,(main,context,18,inventory)]), read, expected_main=main, enabled=True)
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, source, base, read, expected_main="b"*40, enabled=True)
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, source, Mock(side_effect=[baseline,("b"*40,context,17,inventory)]), read, expected_main=main, enabled=True)
         self.assertFalse(self.trace)
 
 

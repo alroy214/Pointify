@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -8,6 +9,9 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.alroy.pointify.notifications.BackgroundWorkNotifications
@@ -19,6 +23,13 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONException
 
@@ -126,5 +137,133 @@ internal object UpdateNotification {
             )
         )
         if (posted) store.markNotified(settings, release)
+    }
+}
+
+/** Optional, foreground-only discovery; no permission request, network enablement or auto download. */
+internal object ForegroundUpdateChecks {
+    const val OPEN_UPDATES = "com.alroy.pointify.OPEN_APP_UPDATES"
+    private const val PREF = "foregroundAutomatic"
+    private const val DEBOUNCE_MS = 400L
+    private val identity = PointifyNotification.APP_UPDATE
+
+    private fun prefs(context: Context) = context.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
+
+    fun enabled(context: Context): Boolean = prefs(context).getBoolean(PREF, false)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(PREF, enabled).apply()
+        if (enabled) ensureChannel(context) else UpdateNotification.clear(context)
+    }
+
+    private fun ensureChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(
+            identity.channelId, context.getString(R.string.updates_system_channel),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ))
+    }
+
+    private data class Gate(val network: Network, val revision: String, val channel: AppReleaseChannel)
+
+    private fun eligible(context: Context): Gate? {
+        if (!enabled(context) || !PointifyNoticeDispatcher.granted(context)) return null
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        if (!notifications.areNotificationsEnabled() ||
+            notifications.getNotificationChannel(identity.channelId)?.importance
+                ?.let { it != NotificationManager.IMPORTANCE_NONE } != true
+        ) return null
+        val network = validatedNetwork(context) ?: return null
+        val settings = AppUpdateStore(context).settings()
+        if (!AppUpdates.canUpdate(context, settings.channel)) return null
+        return Gate(network, settings.sourceRevision, settings.channel)
+    }
+
+    private fun validatedNetwork(context: Context): Network? = try {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        manager.activeNetwork?.takeIf { network ->
+            manager.getNetworkCapabilities(network)?.let { caps ->
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } == true
+        }
+    } catch (_: SecurityException) {
+        null
+    }
+
+    private fun changes(context: Context) = callbackFlow<Unit> {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val preferences = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key in setOf(PREF, "sourceRevision", "channel", "customSource")) trySend(Unit)
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { trySend(Unit) }
+            override fun onLost(network: Network) { trySend(Unit) }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(Unit)
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        try {
+            manager.registerDefaultNetworkCallback(callback)
+        } catch (_: SecurityException) {
+            preferences.unregisterOnSharedPreferenceChangeListener(listener)
+            close()
+            return@callbackFlow
+        }
+        trySend(Unit)
+        awaitClose {
+            preferences.unregisterOnSharedPreferenceChangeListener(listener)
+            manager.unregisterNetworkCallback(callback)
+        }
+    }
+
+    // Called from the activity's RESUMED lifecycle only.
+    suspend fun observe(context: Context) {
+        if (!AppUpdates.enabled(context)) return
+        val store = AppUpdateStore(context)
+        val old = store.settings()
+        if (old.automatic || old.notify) {
+            AppUpdateSchedule.refresh(context, store.save(old.copy(automatic = false, notify = false)))
+        }
+        if (enabled(context)) ensureChannel(context)
+        changes(context).map { eligible(context) }.distinctUntilChanged().collectLatest { gate ->
+            if (gate == null) return@collectLatest
+            delay(DEBOUNCE_MS)
+            val job = currentCoroutineContext()[Job] ?: return@collectLatest
+            val allowed = { job.isActive && eligible(context) == gate }
+            if (!allowed()) return@collectLatest
+            try {
+                check(context, store, allowed)
+            } catch (_: IOException) {
+                // A new foreground or network transition can try again.
+            } catch (_: JSONException) {
+                // Invalid release metadata is never an update offer.
+            }
+        }
+    }
+
+    private suspend fun check(context: Context, store: AppUpdateStore, allowed: () -> Boolean) {
+        val settings = store.settings()
+        val result = AppUpdates.checkForeground(context, settings, allowed) ?: return
+        val installedCode = if (OfficialPreviewUpdateSource.selected(context.packageName, settings.channel)) {
+            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        } else null
+        val release = UpdateNotificationPolicy.foregroundRelease(
+            settings, store.settings(), StableReleaseVersion.parse(AppUpdates.installedName(context)),
+            result.releases.firstOrNull(), installedCode
+        ) ?: return
+        if (!allowed() || store.wasNotified(settings, release)) return
+        val posted = PointifyNoticeDispatcher.post(context, PointifyNotice(
+            identity, context.getString(R.string.updates_system_channel),
+            context.getString(R.string.updates_available, release.displayVersion),
+            context.getString(R.string.updates_notification_message),
+            android.R.drawable.stat_sys_download_done, NotificationManager.IMPORTANCE_DEFAULT,
+            Intent(context, MainActivity::class.java).setAction(OPEN_UPDATES)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        ))
+        if (posted && allowed()) store.markNotified(settings, release)
+        else if (posted) UpdateNotification.clear(context)
     }
 }

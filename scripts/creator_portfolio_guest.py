@@ -36,7 +36,7 @@ class _CreatorDeadlineExceeded(TimeoutError):
     """The existing local request deadline (not a transport timeout)."""
 
 
-def _regular(db, tx, scope, check, note=lambda _: None):
+def _regular_rows(db, tx, scope, check, note=lambda _: None):
     paths = [("designs", scope.uid + "_" + str(slot)) for slot in range(1, 11)]
     note("regular-slot-batch")
     rows = db.read(
@@ -55,12 +55,43 @@ def _regular(db, tx, scope, check, note=lambda _: None):
         if (data.get("status") != "published" or type(created) is not Timestamp or type(date) is not Timestamp
                 or timestamp(created.value) < _born(scope) or timestamp(date.value) < timestamp(created.value)):
             raise Unavailable()
-        asset = _read_creator_regular_assets(db, tx, ident, row.version, date.value, note=note)
-        descriptor = asset["descriptor"]
-        if (descriptor["kind"] != "vector" or type(descriptor["caption"]) is not str
-                or not 1 <= len(descriptor["caption"]) <= 80):
-            raise Unavailable()
-        yield ident, descriptor["caption"], date.value, asset["pngSha256"], asset["png"]
+        yield ident, row.version, date.value
+
+
+def _regular_proof(db, tx, ident, version, published, note):
+    asset = _read_creator_regular_assets(db, tx, ident, version, published, note=note)
+    descriptor = asset["descriptor"]
+    if (descriptor["kind"] != "vector" or type(descriptor["caption"]) is not str
+            or not 1 <= len(descriptor["caption"]) <= 80):
+        raise Unavailable()
+    return ident, descriptor["caption"], published, asset["pngSha256"], asset["png"]
+
+
+def _regular(db, tx, scope, check, note=lambda _: None):
+    for ident, version, published in _regular_rows(db, tx, scope, check, note=note):
+        yield _regular_proof(db, tx, ident, version, published, note)
+
+
+def _regular_image(db, tx, scope, cursor, check, note):
+    # An image request names one opaque public slot, not a creator snapshot.
+    # Match under the enrolled generation's existing key across the same ten
+    # bounded slots, including absent/hidden ones, before any canonical read.
+    matches = [scope.uid + "_" + str(slot) for slot in range(1, 11)
+               if _opaque(scope, "regular", scope.uid + "_" + str(slot)) == cursor]
+    if len(matches) != 1:
+        raise Unavailable()
+    eligible = [(ident, version, published)
+                for ident, version, published in _regular_rows(db, tx, scope, check, note=note)
+                if ident == matches[0]]
+    if len(eligible) != 1:
+        raise Unavailable()
+    check()
+    ident, version, published = eligible[0]
+    row, png = _safe_row(scope, "regular", _regular_proof(db, tx, ident, version, published, note))
+    if row["id"] != cursor:
+        raise Unavailable()
+    check()
+    return png
 
 
 def _read_creator_regular_assets(db, tx, ident, version, published, note=lambda _: None):
@@ -184,6 +215,9 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, 
     def read(tx):
         note("enrollment")
         scope = resolve_creator_enrollment(db, tx, alias)
+        if image and kind == "regular":
+            note("regular")
+            return _regular_image(db, tx, scope, cursor, check, note), []
         sections, payloads = {}, {}
         for label, loader in (("regular", _regular), ("expert", _experts)):
             note(label)

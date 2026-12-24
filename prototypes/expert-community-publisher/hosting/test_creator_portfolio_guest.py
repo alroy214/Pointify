@@ -2,10 +2,11 @@
 from hashlib import sha256
 import json
 import os
+from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
-from creator_portfolio_guest import ROUTE_PREFIX, make_creator_guest_wsgi, read_creator_page
+from creator_portfolio_guest import ROUTE_PREFIX, _read_creator_regular_assets, make_creator_guest_wsgi, read_creator_page
 from firestore_server import Document, Timestamp, fields, native_erasure_operation_path
 from render_wsgi import _CREATOR_GUEST_RUNTIME, _PREVIEW_RENDER, create_app, create_render_wsgi
 from test_regular_gallery_delivery import AT, CREATED, UID, SharedCreatorPublicationTest, fixture_render, invoke
@@ -144,6 +145,72 @@ class GuestCreatorReaderTest(unittest.TestCase):
         self.assertRegex(logs.output[0], r"phase=regular-slot-batch cause=local-deadline elapsedBucketSeconds=\d+$")
         self.assertNotIn(alias, logs.output[0])
         self.assertNotIn(UID, logs.output[0])
+
+    def test_regular_image_reads_only_exact_target_even_with_unrelated_expert_or_sibling_failure(self):
+        db, alias, app = self.fixture()
+        status, data = self.json(app, alias, "regular/latest")
+        self.assertEqual(status, "200 OK")
+        item, = data["items"]
+        target = ("designs", UID + "_1")
+        source = db.rows[target]
+        # A second eligible row without assets and a broken unrelated Expert
+        # query must still prevent a complete list, but not this exact image.
+        db.rows[("designs", UID + "_2")] = Document(source.version, source.fields | {"slot": "2"})
+        with (
+            patch.object(db, "request", side_effect=AssertionError("unrelated Expert query")) as expert,
+            patch("creator_portfolio_guest._read_creator_regular_assets", wraps=_read_creator_regular_assets) as assets,
+        ):
+            code, headers, raw = self.get(app, alias, "regular/" + item["id"] + ".png")
+            self.assertEqual((code, headers["Content-Type"], raw), ("200 OK", "image/png", fixture_render()))
+            self.assertEqual(sha256(raw).hexdigest(), item["imageSha256"])
+            expert.assert_not_called()
+            self.assertEqual(1, assets.call_count)
+            self.assertEqual((UID + "_1", source.version, source.fields["publishedAt"].value), assets.call_args.args[2:])
+
+    def test_regular_image_unknown_hidden_or_ambiguous_id_never_reads_assets(self):
+        db, alias, app = self.fixture()
+        _, data = self.json(app, alias, "regular/latest")
+        item, = data["items"]
+        target = ("designs", UID + "_1")
+        original = db.rows[target]
+        with patch("creator_portfolio_guest._read_creator_regular_assets") as assets:
+            self.assertEqual(self.get(app, alias, "regular/" + "f" * 32 + ".png")[0], "404 Not Found")
+            db.rows[target] = Document(original.version, original.fields | {"status": "hidden"})
+            self.assertEqual(self.get(app, alias, "regular/" + item["id"] + ".png")[0], "404 Not Found")
+            db.rows[target] = original
+            with patch("creator_portfolio_guest._opaque", return_value=item["id"]):
+                self.assertEqual(self.get(app, alias, "regular/" + item["id"] + ".png")[0], "404 Not Found")
+            assets.assert_not_called()
+
+    def test_regular_image_legacy_branch_requires_exact_witness_and_both_native_links_absent(self):
+        db, alias, app = self.fixture()
+        _, data = self.json(app, alias, "regular/latest")
+        item, = data["items"]
+        ident = UID + "_1"
+        source = db.rows[("designs", ident)]
+        stable = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+        head_row = db.rows.pop(("regularGalleryHeads", ident))
+        db.rows.pop(("regularGalleryStableSlots", stable))
+        witness = SimpleNamespace(source_version=source.version, published_at=source.fields["publishedAt"].value)
+        payload = fixture_render()
+        stored = {"descriptor": {"kind": "vector", "caption": "Vector"}, "pngSha256": sha256(payload).hexdigest(),
+                  "png": payload}
+        suffix = "regular/" + item["id"] + ".png"
+        with (
+            patch("creator_portfolio_guest.read_legacy_public_regular_witness", return_value=witness) as read_witness,
+            patch("creator_portfolio_guest.read_legacy_assets", return_value=stored) as read_assets,
+        ):
+            self.assertEqual(self.get(app, alias, suffix)[2], payload)
+            read_witness.assert_called_once_with(db, "fixture", ident)
+            read_assets.assert_called_once_with(db, "fixture", witness)
+            read_assets.reset_mock()
+            witness.source_version = CREATED
+            self.assertEqual(self.get(app, alias, suffix)[0], "404 Not Found")
+            read_assets.assert_not_called()
+            db.rows[("regularGalleryHeads", ident)] = head_row  # partial native binding: no legacy fallback
+            read_witness.reset_mock()
+            self.assertNotEqual(self.get(app, alias, suffix)[0], "200 OK")
+            read_witness.assert_not_called()
 
     def test_random_reincarnated_and_erasing_aliases_never_disclose_profile(self):
         db, alias, app = self.fixture()

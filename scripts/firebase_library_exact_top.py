@@ -153,10 +153,12 @@ class _LibraryReadTiming:
         self.elapsed = dict.fromkeys(self._PHASES, 0.0)
         self.counts = dict.fromkeys(self._PHASES, 0)
         self.last = "not-started"
-        self.remaining_at_start = max(0, deadline - clock())
+        self.remaining_at_start = None
 
     @staticmethod
     def _time_bucket(seconds):
+        if seconds is None:
+            return "unknown"
         if seconds <= 0:
             return "zero"
         if seconds < 1:
@@ -175,14 +177,22 @@ class _LibraryReadTiming:
 
     @contextmanager
     def measure(self, phase):
-        start = self.clock()
-        self.last = phase
-        self.remaining_at_start = max(0, self.deadline - start)
-        self.counts[phase] += 1
+        start = None
+        try:
+            start = self.clock()
+            self.last = phase
+            self.remaining_at_start = max(0, self.deadline - start)
+            self.counts[phase] += 1
+        except Exception:
+            pass  # Optional timing must not prevent the original operation.
         try:
             yield
         finally:
-            self.elapsed[phase] += max(0, self.clock() - start)
+            try:
+                if start is not None:
+                    self.elapsed[phase] += max(0, self.clock() - start)
+            except Exception:
+                pass  # Preserve the original outcome, even when timing fails.
 
     def report(self):
         # One line per failed whole-library attempt, emitted internally only.

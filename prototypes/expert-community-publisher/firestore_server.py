@@ -62,9 +62,11 @@ class Document:
 
 
 class FirestoreError(RuntimeError):
-    def __init__(self, code):
+    def __init__(self, code, *, deadline_origin="unknown"):
         super().__init__(code)
         self.code = code
+        self.deadline_origin = (deadline_origin if code == "DEADLINE_EXCEEDED"
+                                and deadline_origin in ("local-budget", "upstream-http") else "unknown")
 
 
 _gallery_deadline = ContextVar("gallery_read_deadline", default=None)
@@ -87,7 +89,7 @@ def gallery_deadline_scope(deadline):
 def _remaining_read_time(deadline):
     remaining = deadline - monotonic()
     if remaining <= 0:
-        raise FirestoreError("DEADLINE_EXCEEDED")
+        raise FirestoreError("DEADLINE_EXCEEDED", deadline_origin="local-budget")
     return remaining
 
 
@@ -217,7 +219,10 @@ class Firestore:
             if deadline is not None:
                 _remaining_read_time(deadline)
             response = json.loads(raw)
-            raise FirestoreError(response.get("error", {}).get("status", str(err.code))) from None
+            status = response.get("error", {}).get("status", str(err.code))
+            # Only an actual typed HTTP response can authorize a bounded expert pair split.
+            origin = "upstream-http" if status == "DEADLINE_EXCEEDED" else "unknown"
+            raise FirestoreError(status, deadline_origin=origin) from None
 
     def path(self, segments):
         require(all(isinstance(s, str) and re.fullmatch(r"[^/\x00-\x1f\x7f]{1,200}", s)

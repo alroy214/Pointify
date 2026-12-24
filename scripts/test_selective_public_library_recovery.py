@@ -1,4 +1,5 @@
 """Synthetic selective recovery, using only offline exact release fixtures."""
+from base64 import b64encode
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -8,9 +9,10 @@ from unittest.mock import patch
 import stage_cursor_library_publication_workflow as writer
 
 from library_release_assets import Unavailable, _manifest
-from refresh_managed_public_cursor_library import LEDGER, _ledger_ids
+from refresh_managed_public_cursor_library import LEDGER, _ledger_ids, _ledger_text
 from render_creator_github_files import LIBRARY_DIR, render_public_cursor_library
-from selective_public_library_recovery import INDEX, recover_selected_public_library
+from selective_public_library_recovery import INDEX, recover_selected_public_library, recover_exact_selected_public_library
+from selected_regular_library_client import decode_selected, request_for, _canonical
 from test_read_public_cursor_library import Fixture
 from test_refresh_managed_public_cursor_library import Candidate, Release, row
 
@@ -163,18 +165,90 @@ class SelectiveRecoveryTest(TestCase):
         self.assertIsNone(self.candidate.staged)
         self.assertTrue(all(self.release.assets[name] == original for name, original in self.initial.items()))
 
+    def target(self):
+        alias, ident = "a" * 32, "b" * 32
+        pair = self.approval(self.selected)[self.selected]
+        selected = {self.selected: (*pair, ident)}
+        row_ = dict(self.regular["rows"][0]["row"])
+        meta = {"id": ident, "row": row_, "pngSha256": pair[0], "profileSha256": pair[1]}
+        revision = sha256(_canonical({"schema": 1, "kind": "selected-regular", "creatorAlias": alias,
+                                      "rows": [meta]})).hexdigest()
+        wire = {"schema": 1, "kind": "selected-regular", "creatorAlias": alias, "revision": revision,
+                "rows": [meta | {"pngBase64": b64encode(self.assets[self.selected + ".png"]).decode("ascii"),
+                                 "profileBase64": b64encode(self.assets[self.selected + ".pointify"]).decode("ascii")}]}
+        proof = decode_selected(_canonical(wire), alias=alias, selected=selected)
+        return alias, selected, wire, proof
+
+    def test_selected_wire_exact_set_rejects_extra_wrong_alias_digest_or_revision(self):
+        alias, selected, wire, proof = self.target()
+        self.assertEqual(1, len(proof.rows))
+        self.assertEqual({self.selected + ".png", self.selected + ".pointify"}, set(proof.assets))
+        self.assertEqual("b" * 32, request_for(alias, selected)["targets"][0]["id"])
+        changes = []
+        for key, value in (("creatorAlias", "c" * 32), ("revision", "f" * 64), ("kind", "whole-library")):
+            changes.append(wire | {key: value})
+        for key, value in (("id", "c" * 32), ("pngBase64", "YQ=="), ("pngSha256", "0" * 64),
+                           ("privateId", "synthetic-private-field")):
+            changes.append(wire | {"rows": [wire["rows"][0] | {key: value}]})
+        changes.extend([wire | {"rows": []}, wire | {"rows": wire["rows"] * 2}])
+        for variant in changes:
+            with self.assertRaises(Unavailable):
+                decode_selected(_canonical(variant), alias=alias, selected=selected)
+
+    def test_exact_selected_only_preserves_old_untracked_pages_assets_and_partial_ledger(self):
+        alias, selected, wire, proof = self.target()
+        for old_ledger in (None, _ledger_text(17, {name: (r["id"], r["size"], r["digest"][7:])
+                                                   for name, r in self.initial.items() if name.startswith(self.old_expert)})):
+            with self.subTest(prior=old_ledger is not None):
+                release = Release(self.initial, self.trace)
+                candidate = Candidate((self.pages, {}, old_ledger), self.trace)
+                candidate.read_selective_context = lambda: (self.index, self.pages, old_ledger)
+                self.assertEqual(("b" * 40, 2), recover_exact_selected_public_library(
+                    proof, alias=alias, selected=selected, read_current_proof=lambda: proof,
+                    candidate=candidate, release=release))
+                files, stale, retired = candidate.staged
+                self.assertEqual(((), ()), (stale, retired))
+                for stem, text in self.pages.items():
+                    self.assertEqual(text, files[f"{LIBRARY_DIR}/cursors/{stem}.md"])
+                self.assertEqual(self.index.split("\n## Expert\n")[1], files[INDEX].split("\n## Expert\n")[1])
+                self.assertFalse(any("/creators/" in name for name in files))
+                self.assertTrue(all(release.assets[key] == identity for key, identity in self.initial.items()))
+                tracked = _ledger_ids(files[LEDGER], 17, frozenset(self.pages) | set(selected))
+                expected = set(proof.assets) | (set() if old_ledger is None else
+                                                {name for name in self.initial if name.startswith(self.old_expert)})
+                self.assertEqual(expected, set(tracked))
+                self.assertFalse(any(name.startswith(self.unlinked) for name in tracked))
+                self.assertFalse(any(action == "retire" for action, _ in self.trace))
+                self.trace.clear()
+
+    def test_exact_target_rejects_old_broken_browse_link_and_partial_asset_before_create(self):
+        alias, selected, wire, proof = self.target()
+        for initial, index in ((self.initial | {self.selected + ".png": row(99, self.selected + ".png", proof.assets[self.selected + ".png"])}, self.index),
+                               ({k:v for k,v in self.initial.items() if k != self.old_expert + ".png"}, self.index),
+                               (self.initial, self.index + "[missing](cursors/cursor-" + "f" * 64 + ".md)\n")):
+            release = Release(initial, self.trace)
+            candidate = Candidate((self.pages, {}, None), self.trace)
+            candidate.read_selective_context = lambda: (index, self.pages, None)
+            with self.assertRaises(Unavailable):
+                recover_exact_selected_public_library(proof, alias=alias, selected=selected,
+                    read_current_proof=lambda: proof, candidate=candidate, release=release)
+            self.assertEqual(initial, release.assets)
+            self.assertEqual([], self.trace)
+
     def test_owner_mode_rejects_unreviewed_input_before_oidc_and_routes_exact_selected_map(self):
         commit = "a" * 40
-        mapping = self.approval(self.selected)
+        alias, mapping, wire, proof = self.target()
         canonical = json.dumps(mapping, sort_keys=True, separators=(",", ":"))
         env = writer.WRITER_ID | {"GITHUB_SHA": commit, "GITHUB_WORKFLOW_SHA": commit,
                                   "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "ghs_fixture",
                                   "POINTIFY_LIBRARY_OPERATION": "recover-selected",
                                   "POINTIFY_LIBRARY_REVIEWED_SHA": commit,
+                                  "POINTIFY_LIBRARY_REVIEWED_CREATOR": alias,
                                   "POINTIFY_LIBRARY_REVIEWED_SELECTION": canonical}
-        with patch.object(writer, "_open_verified_session") as session:
+        with patch.object(writer, "open_selected_session") as session, patch.object(writer, "_open_verified_session") as whole:
             for change in ({"GITHUB_RUN_ATTEMPT": "2"}, {"GITHUB_WORKFLOW_SHA": "b" * 40},
                            {"POINTIFY_LIBRARY_REVIEWED_SHA": "b" * 40},
+                           {"POINTIFY_LIBRARY_REVIEWED_CREATOR": "private-source"},
                            {"POINTIFY_LIBRARY_REVIEWED_SELECTION": canonical + " "},
                            {"POINTIFY_LIBRARY_REVIEWED_SELECTION": "{}"},
                            {"POINTIFY_LIBRARY_REVIEWED_SELECTION": canonical[:-1] + "," + canonical[1:]},
@@ -183,17 +257,32 @@ class SelectiveRecoveryTest(TestCase):
                 with self.assertRaises(Unavailable):
                     writer.stage_from_workflow(env | change)
             session.assert_not_called()
-        with (patch.object(writer, "_open_verified_session", return_value=(self.bundle, lambda: None)) as session,
+            whole.assert_not_called()
+        with (patch.object(writer, "open_selected_session", return_value=(proof, lambda: proof)) as session,
+              patch.object(writer, "_open_verified_session") as whole,
               patch.object(writer, "GitHub"), patch.object(writer, "SelectivePublicCandidate") as candidate,
               patch.object(writer, "ManagedPublicRelease") as release,
-              patch.object(writer, "recover_selected_public_library", return_value=(commit, 2)) as recover,
+              patch.object(writer, "recover_exact_selected_public_library", return_value=(commit, 2)) as recover,
               patch.object(writer, "refresh_existing_public_library") as full):
             self.assertEqual(("selective", commit, 2), writer.stage_from_workflow(env))
             self.assertEqual(writer.AUDIENCE, session.call_args.kwargs["audience"])
             self.assertEqual(writer.WRITER_ID, session.call_args.kwargs["job_identity"])
             kwargs = recover.call_args.kwargs
             self.assertEqual(mapping, kwargs["selected"])
+            self.assertEqual(alias, kwargs["alias"])
             self.assertIs(candidate.return_value, kwargs["candidate"])
             self.assertIs(release.return_value, kwargs["release"])
-            self.assertEqual(self.bundle, kwargs["read_current_bundle"]())
+            self.assertEqual(proof, kwargs["read_current_proof"]())
+            whole.assert_not_called()
             full.assert_not_called()
+
+    def test_existing_fixed_bundle_failure_label_is_preserved_without_sensitive_text(self):
+        env = writer.WRITER_ID | {"GITHUB_SHA": "a" * 40, "GH_TOKEN": "ghs_fixture"}
+        def broken(*args, note, **kwargs):
+            note("render-bundle-http")
+            raise Unavailable("private redacted")
+        with patch.object(writer, "_open_verified_session", side_effect=broken):
+            with self.assertRaises(SystemExit) as logged:
+                writer.main(env)
+        self.assertIn("render-bundle-http", str(logged.exception))
+        self.assertNotIn("private redacted", str(logged.exception))

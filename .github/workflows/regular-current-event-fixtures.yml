@@ -1,0 +1,44 @@
+name: Pointify exact Regular native event fixtures
+on:
+  pull_request:
+    branches: [deploy/pointify-expert-render-v2-preview]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/regular-current-event-fixtures.yml'
+      - 'prototypes/regular-gallery-final-artifact/**'
+      - 'prototypes/expert-community-publisher/hosting/render/regular_event_runtime.py'
+      - 'prototypes/expert-community-publisher/hosting/render/gallery_event_app_sender.py'
+      - 'prototypes/expert-community-publisher/hosting/test_regular_gallery_delivery.py'
+permissions:
+  contents: read
+jobs:
+  synthetic-regular-event:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact review source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned fixture dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: \
+            -r prototypes/expert-community-publisher/requirements.txt PyJWT==2.13.0
+      - name: Exercise native finalize, exact event transport and restricted current receiver without network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_bin="$(command -v python)"
+          source_root="$PWD/prototypes/expert-community-publisher"
+          fixture_path="$PWD/scripts:$source_root:$source_root/recipe-v2:$source_root/hosting:$source_root/hosting/render:$source_root/hosting/vercel:$PWD/prototypes/regular-gallery-final-artifact"
+          fixture_home="$RUNNER_TEMP/pointify-gallery-fixture-home"
+          mkdir -p "$fixture_home"
+          # No fallback to online tests: the network namespace must be isolated.
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
+            "$python_bin" -m unittest -v \
+            test_regular_gallery_delivery test_gallery_event_app_sender test_regular_gallery_github_library

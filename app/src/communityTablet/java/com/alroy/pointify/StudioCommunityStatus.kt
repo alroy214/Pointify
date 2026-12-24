@@ -1,9 +1,6 @@
 package com.alroy.pointify
 
 import android.content.Context
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.PublicationStatus
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
@@ -33,7 +29,8 @@ internal fun rememberExactExpertStudioReceipt(
     val owner = state.owner
     val uid = owner?.expertSubmissionOwner()
     if (profile.design.imageId == null || owner == null || uid == null) return false
-    val valid by key(owner, uid, profile) {
+    val phase = state.studioShares.phase(uid, profile)
+    val valid by key(owner, uid, profile, phase) {
         produceState(false) {
             value = try {
                 val revision = expertLocalRevision(state, profile)
@@ -94,7 +91,14 @@ private fun StudioCommunityStatusControl(
     var unavailable by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
     val active = state.studioShares.phase(uid, profile)
     val community = LocalEditorCommunityIconContext.current
-    val label = studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
+    val shared = community.exactAction
+    val label = if (active != StudioSharePhase.Publishing && shared != null &&
+        profile.design.imageId != null
+    ) {
+        shared.label
+    } else {
+        studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
+    }
     val readStatus: () -> Unit = {
         if (!checking) {
             checking = true
@@ -118,7 +122,7 @@ private fun StudioCommunityStatusControl(
     if (active == StudioSharePhase.Publishing) {
         val cancel = activeShareCancellation(state, owner, uid, profile)
         CommunityPublicationIcon(label, R.string.ui_cancel, cancel)
-    } else if (!checking && reviewed != null) {
+    } else if (shared == null && !checking && reviewed != null) {
         key(state.owner, reviewed.uid, reviewed.profile) {
             ExpertEditAction(state, reviewed, label) { changed ->
                 checked = changed?.let { StudioStatusCheck(it.label, it) }
@@ -221,25 +225,14 @@ private fun ExpertEditAction(
 }
 
 @Composable
-private fun ConfirmedCommunityActionIcon(label: Int, actionLabel: Int, action: (() -> Unit)?) {
+internal fun ConfirmedCommunityActionIcon(label: Int, actionLabel: Int, action: (() -> Unit)?) {
     var confirm by remember(label, actionLabel) { mutableStateOf(false) }
     CommunityPublicationIcon(label, actionLabel, action?.let { { confirm = true } })
     if (confirm && action != null) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(actionLabel)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    action()
-                }) { Text(stringResource(actionLabel)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = false }) {
-                    Text(stringResource(R.string.ui_cancel))
-                }
-            }
-        )
+        CommunityEditorConfirmDialog(actionLabel, onDismiss = { confirm = false }, onConfirm = {
+            confirm = false
+            action()
+        })
     }
 }
 

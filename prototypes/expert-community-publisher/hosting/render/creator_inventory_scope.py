@@ -13,7 +13,7 @@ import json
 import re
 from time import monotonic
 
-from creator_portfolio_enrollment import ALIAS, PREFIX, resolve_creator_enrollment
+from creator_portfolio_enrollment import ALIAS, HANDLE, PREFIX, resolve_creator_enrollment
 from creator_portfolio_guest import _opaque, _regular_rows
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_library_legacy_assets import read_legacy_assets
@@ -153,14 +153,27 @@ def _recovery_target(alias, revision, target):
     return keys
 
 
-def _exact_recovery_row(proof, asset, target):
+def _recovery_name(scope):
+    name = scope.public_name
+    if type(name) is not str or not name.startswith("@") or HANDLE.fullmatch(name[1:]) is None:
+        raise Unavailable()
+    return name
+
+
+def _exact_recovery_row(scope, proof, asset, target):
     # All target metadata must match the same current native/legacy receipt and
     # exact canonical bytes already checked by _regular/_proof. No reconstruction.
     if (any(proof[key] != value for key, value in target.items())
             or not 1 <= proof["pngSize"] <= min(MAX_FILE, MAX_BYTES)
             or not 1 <= proof["profileSize"] <= min(MAX_FILE, MAX_REGULAR_PROFILE_BYTES)):
         raise Unavailable()
-    return proof | {"pngBase64": b64encode(asset["png"]).decode("ascii"),
+    name = _recovery_name(scope)
+    # Same authenticated source transaction as the exact bytes/proof. Preserve the
+    # reviewed inventory revision and bind the current enrolled name to this target.
+    wire = json.dumps([proof["creatorAlias"], proof["revision"], target, name],
+                      sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return proof | {"creatorName": name, "creatorCommitment": sha256(wire).hexdigest(),
+                    "pngBase64": b64encode(asset["png"]).decode("ascii"),
                     "profileBase64": b64encode(asset["profile"]).decode("ascii")}
 
 
@@ -191,10 +204,11 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
 
     def projected(scope, row, revision, asset):
         proof = _regular(scope, row, revision, asset)
-        return proof if _recovery is None else _exact_recovery_row(proof, asset, _recovery)
+        return proof if _recovery is None else _exact_recovery_row(scope, proof, asset, _recovery)
 
     def run():
         before_legacy = {}
+        before_name = None
         if not keys or keys[0][0] == "legacy-regular":
             scope, candidates, revision, unresolved = db.transact(discover, read_only=True)
             if not keys:
@@ -203,6 +217,8 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
                         "rows": [_public_candidate(scope, row) for row in sorted(candidates.values(), key=lambda r: (r.kind, r.public_id))]}
             if revision != expected_revision:
                 raise Unavailable()
+            if _recovery is not None:
+                before_name = _recovery_name(scope)
             for row in _selected(candidates, keys):
                 check()
                 if row.kind == "legacy-regular":
@@ -210,6 +226,8 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
         def selected_read(tx):
             scope, candidates, revision, _ = _enumerate(db, tx, alias, check)
             if revision != expected_revision:
+                raise Unavailable()
+            if before_name is not None and _recovery_name(scope) != before_name:
                 raise Unavailable()
             proofs, post_legacy = [], []
             for row in _selected(candidates, keys):

@@ -32,8 +32,13 @@ def _born(scope):
     return timestamp(f"{value}.{milli:03d}Z")
 
 
-def _regular(db, tx, scope, check):
+class _CreatorDeadlineExceeded(TimeoutError):
+    """The existing local request deadline (not a transport timeout)."""
+
+
+def _regular(db, tx, scope, check, note=lambda _: None):
     paths = [("designs", scope.uid + "_" + str(slot)) for slot in range(1, 11)]
+    note("regular-slot-batch")
     rows = db.read(
         tx, *paths, mask=["ownerUid", "slot", "status", "publishedAt", "createdAt"], require_complete=True,
     )
@@ -50,7 +55,7 @@ def _regular(db, tx, scope, check):
         if (data.get("status") != "published" or type(created) is not Timestamp or type(date) is not Timestamp
                 or timestamp(created.value) < _born(scope) or timestamp(date.value) < timestamp(created.value)):
             raise Unavailable()
-        asset = _read_creator_regular_assets(db, tx, ident, row.version, date.value)
+        asset = _read_creator_regular_assets(db, tx, ident, row.version, date.value, note=note)
         descriptor = asset["descriptor"]
         if (descriptor["kind"] != "vector" or type(descriptor["caption"]) is not str
                 or not 1 <= len(descriptor["caption"]) <= 80):
@@ -58,13 +63,16 @@ def _regular(db, tx, scope, check):
         yield ident, descriptor["caption"], date.value, asset["pngSha256"], asset["png"]
 
 
-def _read_creator_regular_assets(db, tx, ident, version, published):
+def _read_creator_regular_assets(db, tx, ident, version, published, note=lambda _: None):
     stable_key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+    note("regular-binding-probe")
     head, stable = db.read(tx, ("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable_key),
                            mask=["schema"], require_complete=True)
     if head is not None or stable is not None:
+        note("regular-native-assets")
         return read_current_regular_catalog_assets(db, tx, ident, source_version=version, published_at=published)
     # Only explicit absence of both canonical records permits the separate legacy proof.
+    note("regular-legacy-assets")
     witness = read_legacy_public_regular_witness(db, tx, ident)
     if (witness is None or timestamp(witness.source_version) != timestamp(version)
             or witness.published_at is None or timestamp(witness.published_at) != timestamp(published)):
@@ -171,7 +179,7 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, 
 
     def check():
         if clock() >= deadline:
-            raise TimeoutError()
+            raise _CreatorDeadlineExceeded()
 
     def read(tx):
         note("enrollment")
@@ -179,7 +187,9 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, 
         sections, payloads = {}, {}
         for label, loader in (("regular", _regular), ("expert", _experts)):
             note(label)
-            pairs = [_safe_row(scope, label, proof) for proof in loader(db, tx, scope, check)]
+            proofs = (loader(db, tx, scope, check, note=note) if label == "regular"
+                      else loader(db, tx, scope, check))
+            pairs = [_safe_row(scope, label, proof) for proof in proofs]
             section = [row for row, _ in pairs]
             payloads[label] = {row["id"]: png for row, png in pairs}
             if len({row["id"] for row in section}) != len(section):
@@ -232,6 +242,7 @@ def make_creator_guest_wsgi(db_factory):
             return respond(start, "404 Not Found", {"status": "not_found"})
         alias, kind, cursor, image = match.groups()
         phase = "initialize"
+        started = monotonic()
 
         def note(value):
             nonlocal phase
@@ -244,8 +255,13 @@ def make_creator_guest_wsgi(db_factory):
             return respond(start, "404 Not Found", {"status": "not_found"})
         except Exception as error:
             # No alias, IDs, URLs, credentials or exception text are logged.
-            logging.getLogger(__name__).warning("creator-guest-unavailable phase=%s type=%s", phase,
-                                               type(error).__name__)
+            cause = ("local-deadline" if isinstance(error, _CreatorDeadlineExceeded)
+                     else "upstream-timeout" if isinstance(error, TimeoutError) else "other")
+            elapsed = min(120, max(0, int((monotonic() - started) // 5) * 5))
+            logging.getLogger(__name__).warning(
+                "creator-guest-unavailable phase=%s cause=%s elapsedBucketSeconds=%s",
+                phase, cause, elapsed,
+            )
             return respond(start, "503 Service Unavailable", {"status": "unavailable"})
         if image:
             start("200 OK", [("Content-Type", "image/png"), ("Cache-Control", "no-store"),

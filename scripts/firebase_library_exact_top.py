@@ -429,7 +429,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         with _measure(timing, "source-review"):
             sources = _review_visible_sources(
                 db, tx, check, note=note, legacy_witnesses=legacy, guest_read=pre_regular.get if bracketed else guest_read,
-                legacy_expert_full=whole, bracketed=bracketed,
+                legacy_expert_full=whole, bracketed=bracketed, defer_regular_exact=whole and bracketed,
             )
         legacy = legacy or {}
         note("publication-date")
@@ -504,6 +504,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
                         else:
                             saved = read_current_regular_catalog_assets(
                                 db, tx, ident, source_version=source.version, published_at=source.published_at,
+                                catalog_fields=source.fields if whole and bracketed else None,
                             )
                     except InvalidAsset:
                         if whole:

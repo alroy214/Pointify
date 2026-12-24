@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/gallery-read-deadline-fixtures.yml'
       - 'scripts/firebase_library_exact_top.py'
+      - 'scripts/creator_portfolio_guest.py'
+      - 'prototypes/expert-community-publisher/hosting/test_creator_portfolio_guest.py'
       - 'scripts/firebase_library_legacy_witness.py'
       - 'scripts/firebase_library_legacy_review.py'
       - 'scripts/community_legacy_owner_repair.py'
@@ -52,4 +54,4 @@ jobs:
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
             "$python_bin" -m unittest -v \
-            test_firebase_library_exact_top test_firebase_library_legacy_witness test_firebase_library_legacy_review test_regular_gallery_github_library
+            test_firebase_library_exact_top test_firebase_library_legacy_witness test_firebase_library_legacy_review test_regular_gallery_github_library test_creator_portfolio_guest

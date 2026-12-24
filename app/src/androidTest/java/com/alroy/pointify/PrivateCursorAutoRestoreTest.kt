@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -68,9 +69,18 @@ class PrivateCursorAutoRestoreTest {
         compose.onNodeWithText("Remote cursor").assertIsDisplayed()
         compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled()
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
-        compose.runOnIdle { gateway.session.value = null }
+        compose.runOnIdle {
+            gateway.session.value = null
+            assertNull(gateway.privateCursorBinding(gateway.origin))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("Remote cursor").fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithContentDescription(label).assertDoesNotExist()
         compose.onNodeWithText("Remote cursor").assertDoesNotExist()
+        assertEquals(before, runBlocking { StudioStore(context).states.first() })
     }
 
     @Test

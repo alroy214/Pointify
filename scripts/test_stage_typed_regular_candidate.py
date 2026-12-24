@@ -141,6 +141,65 @@ class WriterTest(TestCase):
             sink._publish_candidate("d" * 40, commit)
 
 
+    def test_retirement_plan_requires_exact_typed_incarnation_and_unchanged_pairs(self):
+        from plan_typed_regular_retirement import plan_retirement
+        self.run_stage()
+        files = self.candidate.staged[0]
+        pages = {path.rsplit("/", 1)[1][:-3]: body for path, body in files.items() if "/cursors/" in path}
+        creators = {path: body for path, body in files.items() if "/creators/" in path}
+        context = (files[writer.INDEX], pages, creators, files[LEDGER], files[writer.EVENT_LEDGER])
+        inventory = dict(_row_identity(item) for item in self.release.assets.values())
+        baseline = context, 17, inventory
+        current = wire.decode_typed_event(self.raw)
+        event = current["event"] | {"visibility":"retired", "commitment":None,
+                                    "revision":current["event"]["revision"]+1, "fence":"e"*64}
+        retired_wire = current | {"event":event}
+        raw = wire._json(retired_wire).decode("ascii")
+        proof = {"schema":2, "kind":"retired-regular-event", "locator":event["wake"], "event":event, "stem":self.stem}
+        assets = dict(zip(writer._names(self.stem), self.receipt[1:]))
+        self.trace.clear()
+        read = Mock(side_effect=lambda rid, name, asset_id: assets[name] if rid == 17 and inventory[name][0] == asset_id else b"")
+        source = Mock(return_value=proof)
+        base = Mock(return_value=baseline)
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, source, base, read)
+        source.assert_not_called(); base.assert_not_called(); read.assert_not_called()
+        plan = plan_retirement(raw, source, base, read, enabled=True)
+        self.assertEqual(plan.stem, self.stem)
+        self.assertEqual(plan.wake, event["wake"])
+        self.assertEqual(plan.revision, plan.prior_revision + 1)
+        self.assertEqual(plan.pair, tuple((name, inventory[name]) for name in writer._names(self.stem)))
+        self.assertEqual(source.call_count, 3)
+        self.assertEqual(base.call_count, 2)
+        self.assertEqual(read.call_count, 2)
+        self.assertFalse(self.trace)
+        # Reused slot, same wake but different stable-derived stem is never removal authority.
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, lambda:proof | {"stem":self.old}, base, read, enabled=True)
+        # Current, equal/older retired revisions, absent prior, wrong asset identity/bytes and source drift fail.
+        for revision in (current["event"]["revision"], max(1, current["event"]["revision"]-1)):
+            value = event | {"revision":revision}
+            with self.assertRaises(writer.Unavailable):
+                plan_retirement(wire._json(retired_wire | {"event":value}).decode("ascii"),
+                                lambda:proof | {"event":value}, base, read, enabled=True)
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(self.raw, source, base, read, enabled=True)
+        absent = (*context[:-1], writer._event_text({}))
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, source, lambda:(absent, 17, inventory), read, enabled=True)
+        name = writer._names(self.stem)[0]
+        bad_identity = (9999, *inventory[name][1:])
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, source, lambda:(context, 17, inventory | {name:bad_identity}), read, enabled=True)
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, source, base, lambda *_:b"bad bytes", enabled=True)
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, Mock(side_effect=[proof, proof | {"stem":self.old}]), base, read, enabled=True)
+        with self.assertRaises(writer.Unavailable):
+            plan_retirement(raw, source, Mock(side_effect=[baseline,(context,18,inventory)]), read, enabled=True)
+        self.assertFalse(self.trace)
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()

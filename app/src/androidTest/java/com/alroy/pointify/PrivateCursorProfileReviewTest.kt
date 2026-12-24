@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -70,6 +71,12 @@ class PrivateCursorProfileReviewTest {
         val expected = PrivateCursorScope(account.uid, account.createdAtMillis, profile)
         val store = PrivateCursorInstallationProfiles(context)
         compose.waitUntil(5_000) { store.restoreSelection(account, setOf(expected)) == expected }
+        // Persistence runs on IO before the selected semantics are published on the UI thread.
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().singleOrNull()?.config?.let {
+                it.contains(SemanticsProperties.Selected) && it[SemanticsProperties.Selected]
+            } == true
+        }
         compose.onNodeWithText(label).assertIsSelected()
     }
 

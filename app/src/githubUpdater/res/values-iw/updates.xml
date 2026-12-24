@@ -15,13 +15,14 @@
     <string name="updates_no_main_preview">עדיין אין עדכון לגרסת הבדיקה.</string>
     <string name="updates_browser_failed">לא נמצא דפדפן לפתיחת דף הגרסה.</string>
     <string name="updates_title">עדכוני אפליקציה</string>
+    <string name="updates_system_channel">עדכוני מערכת</string>
     <string name="updates_settings_hint">מה חדש ומתי לבדוק עדכונים</string>
     <string name="updates_back">חזרה להגדרות</string>
     <string name="updates_channel">סוג עדכון</string>
     <string name="updates_stable_hint">גרסאות יציבות רשמיות.</string>
     <string name="updates_pr_isolation">גרסת Preview מותקנת כאפליקציה נפרדת. עדכונים רגילים של Pointify לא יחליפו אותה.</string>
     <string name="updates_automatic_title">בדיקות אוטומטיות</string>
-    <string name="updates_automatic">בדיקת עדכונים אוטומטית</string>
+    <string name="updates_automatic">בדיקת עדכון אוטומטי</string>
     <string name="updates_automatic_hint">בדיקה ברקע ללא הורדה או התקנה אוטומטית.</string>
     <string name="updates_frequency">תדירות בדיקה</string>
     <string name="updates_daily">יומית</string>
@@ -31,7 +32,7 @@
     <string name="updates_notify">התראה כשעדכון זמין</string>
     <string name="updates_notify_hint">התראה אחת לכל גרסה חדשה בערוץ.</string>
     <string name="updates_schedule_failed">לא ניתן לתזמן בדיקות אוטומטיות. ניתן לשנות את ההגדרה כדי לנסות שוב.</string>
-    <string name="updates_notification_message">אפשר לפתוח את Pointify ולבדוק את העדכון בהגדרות.</string>
+    <string name="updates_notification_message">לחץ כדי לפתוח את המעדכן.</string>
     <string name="updates_history">היסטוריית גרסאות</string>
     <string name="updates_rate_limited">אי אפשר לבדוק עדכונים כרגע. נסה שוב מאוחר יותר.</string>
     <string name="updates_last_check">בדיקה מוצלחת אחרונה: %1$s</string>

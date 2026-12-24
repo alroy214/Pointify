@@ -46,6 +46,7 @@ class CommunityViewModel(
     private val mutable = MutableStateFlow(CommunityUiState())
     val state = mutable.asStateFlow()
     private var cursor: CatalogCursor? = null
+    private var loadedPages = 0
     // At most one first page per collection/category/order, scoped to this authenticated host.
     private val recentPages = mutableMapOf<CatalogQuery, List<GalleryDesign>>()
     private var galleryJob: Job? = null
@@ -81,8 +82,8 @@ class CommunityViewModel(
 
     val canBrowseOwnDesigns: Boolean get() = canInteract && catalog.supportsOwnerExpertCatalog
 
-    fun openMyPublishedShapes(authenticatedOwner: String) {
-        if (closed || !canBrowseOwnDesigns || authenticatedOwner.isBlank()) return
+    fun openMyPublishedShapes(authenticatedOwner: String): Boolean {
+        if (closed || !canBrowseOwnDesigns || authenticatedOwner.isBlank()) return false
         val old = mutable.value
         mutable.value = old.copy(
             collection = CatalogCollection.DESIGNS,
@@ -91,6 +92,7 @@ class CommunityViewModel(
             gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = null, search = "")),
         )
         refresh()
+        return true
     }
 
     fun clearMyPublishedShapes() {
@@ -103,11 +105,16 @@ class CommunityViewModel(
         refresh()
     }
 
-    fun ensureLoaded() {
-        if (!galleryInitialized && galleryJob?.isActive != true) refresh()
+    fun ensureLoaded(refreshOnEntry: Boolean = false) {
+        val reopenGallery = refreshOnEntry && mutable.value.screen == CommunityScreen.GALLERY
+        if ((!galleryInitialized || reopenGallery) && galleryJob?.isActive != true) {
+            refreshCatalog(preserveLoadedPages = reopenGallery && galleryInitialized)
+        }
     }
 
-    fun refresh() {
+    fun refresh() = refreshCatalog(preserveLoadedPages = false)
+
+    private fun refreshCatalog(preserveLoadedPages: Boolean) {
         if (closed) return
         homeJob?.cancel()
         homeRevision++
@@ -120,12 +127,20 @@ class CommunityViewModel(
         socialJob = null
         socialRevision++
         val generation = ++revision
+        val pagesRequested = if (preserveLoadedPages) loadedPages.coerceAtLeast(1) else 1
         cursor = null
+        loadedPages = 0
         val old = mutable.value
         val query = old.catalogQuery()
+        val defaultQuery = query == CatalogQuery()
         val hadReady = old.gallery.loadState == GalleryLoadState.Ready && recentPages.isNotEmpty()
+        val visibleDuringRead = when {
+            !hadReady -> emptyList()
+            preserveLoadedPages -> old.gallery.designs
+            else -> recentPages[query].orEmpty()
+        }
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
-            designs = if (hadReady) recentPages[query].orEmpty() else emptyList(),
+            designs = visibleDuringRead,
             selectedDesignId = null,
             loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
             refreshing = hadReady, failure = null),
@@ -135,22 +150,23 @@ class CommunityViewModel(
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
-                val page = catalog.loadOwnDiscover(query, null)
+                val page = catalog.loadDiscoverPages(query, pagesRequested)
                 val publicCatalog = catalog.isPublicCatalog()
                 if (generation == revision) {
                     cursor = page.next
+                    loadedPages = page.pages
                     galleryInitialized = true
-                    recentPages[query] = page.designs
-                    if (query == CatalogQuery()) homeLoadedAt = System.nanoTime()
+                    recentPages[query] = page.firstPage
+                    if (defaultQuery) homeLoadedAt = System.nanoTime()
                     val now = mutable.value
                     mutable.value = now.copy(gallery = now.gallery.copy(
                         filter = now.gallery.filter.copy(ignoredCreators = ignored),
                         designs = mergeCatalog(emptyList(), page.designs), loadState = GalleryLoadState.Ready,
                         refreshing = false),
                         canLoadMore = cursor != null,
-                        homeCatalog = if (query == CatalogQuery()) page.designs else now.homeCatalog,
-                        homeFailure = if (query == CatalogQuery()) null else now.homeFailure,
-                        publicCatalog = if (query == CatalogQuery()) publicCatalog else now.publicCatalog)
+                        homeCatalog = if (defaultQuery) page.firstPage else now.homeCatalog,
+                        homeFailure = if (defaultQuery) null else now.homeFailure,
+                        publicCatalog = if (defaultQuery) publicCatalog else now.publicCatalog)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -158,7 +174,7 @@ class CommunityViewModel(
                     val failure = communityFailure(e)
                     val failedGallery = it.gallery.copy(designs = emptyList(), refreshing = false,
                         loadState = GalleryLoadState.Failed, failure = failure)
-                    if (query != CatalogQuery()) {
+                    if (!defaultQuery) {
                         if (query.collection == CatalogCollection.EXPERT) {
                             recentPages.keys.removeAll { key -> key.collection == CatalogCollection.EXPERT }
                         } else {
@@ -240,6 +256,7 @@ class CommunityViewModel(
                 val page = catalog.loadOwnDiscover(old.catalogQuery(), next)
                 if (generation == revision) {
                     cursor = page.next
+                    loadedPages++
                     val now = mutable.value
                     mutable.value = now.copy(gallery = now.gallery.copy(designs = mergeCatalog(now.gallery.designs, page.designs)),
                         loadingMore = false, canLoadMore = cursor != null)
@@ -379,6 +396,7 @@ class CommunityViewModel(
             galleryJob?.cancel()
             revision++
             cursor = null
+            loadedPages = 1
             mutable.value = old.copy(collection = CatalogCollection.DESIGNS, order = CatalogOrder.NEWEST, canLoadMore = false,
                 loadingMore = false, myShapesCreatorId = null, gallery = old.gallery.copy(designs = home,
                     loadState = GalleryLoadState.Ready, failure = null,
@@ -521,6 +539,7 @@ class CommunityViewModel(
         revision++
         socialRevision++
         cursor = null
+        loadedPages = 0
         recentPages.clear()
         mutable.value = CommunityUiState()
     }

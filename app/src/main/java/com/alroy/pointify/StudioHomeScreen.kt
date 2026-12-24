@@ -15,7 +15,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -32,6 +37,8 @@ import com.alroy.pointify.core.Presets
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import kotlin.math.roundToInt
+
+private const val HOME_SAVED_DESIGN_LIMIT = 3
 
 /**
  * Emit each natural stage directly into StudioStageLayout.
@@ -296,17 +303,7 @@ private fun HomeSavedDesigns(
         },
         icon = StudioGlyph.Library
     )
-    if (state.saved.isNotEmpty()) {
-        PointerGrid(
-            state.saved.take(columns),
-            columns,
-            images,
-            state.favorites,
-            choose,
-            favorite,
-            actions = actions
-        )
-    }
+    HomeSavedDesignGrid(state, columns, images, actions, choose, favorite)
     LibraryImportAndEditActions(
         actions.enabled,
         importImage,
@@ -315,6 +312,44 @@ private fun HomeSavedDesigns(
         editNew,
         editNewTag = "home-library-edit-new"
     )
+}
+
+@Composable
+private fun HomeSavedDesignGrid(
+    state: StudioState,
+    columns: Int,
+    images: LocalImages,
+    actions: DesignActions,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val newestFirst = state.saved.asReversed()
+    if (newestFirst.isNotEmpty()) {
+        PointerGrid(
+            if (expanded) newestFirst else newestFirst.take(HOME_SAVED_DESIGN_LIMIT),
+            columns,
+            images,
+            state.favorites,
+            choose,
+            favorite,
+            actions = actions
+        )
+    }
+    if (newestFirst.size > HOME_SAVED_DESIGN_LIMIT) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.fillMaxWidth().testTag("home-my-designs-expand")
+        ) {
+            Text(
+                if (expanded) {
+                    stringResource(R.string.ui_home_designs_show_less)
+                } else {
+                    stringResource(R.string.ui_home_designs_show_all, newestFirst.size)
+                }
+            )
+        }
+    }
 }
 
 @Composable

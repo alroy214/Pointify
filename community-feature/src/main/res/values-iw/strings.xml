@@ -58,7 +58,10 @@
     <string name="community_account_failed">הפעולה בחשבון נכשלה. יש לבדוק את החיבור ולנסות שוב.</string>
     <string name="community_account_ready">החשבון מחובר</string>
     <string name="community_account_request_sent">אם הבקשה אושרה, ההודעה תופיע בתיבת הדוא״ל שלך.</string>
-    <string name="community_my_designs">העיצובים שלי</string>
+    <string name="community_my_designs">העיצובים שלי בקהילה</string>
+    <string name="community_own_expert_published">עיצובי Expert שפורסמו</string>
+    <string name="community_own_expert_unavailable">עיצובי Expert לא זמינים</string>
+    <string name="community_own_regular_empty">אין עיצובים רגילים</string>
     <string name="community_no_publications">עדיין אין עיצובים בקהילה.</string>
     <string name="community_status_draft">טיוטה</string>
     <string name="community_status_published">פורסם</string>

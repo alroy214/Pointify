@@ -114,45 +114,57 @@ def _public_json(path, *, allow_missing=False):
     return json.loads(content)
 
 
-def _text(path, sha):
-    row = _public_json(f"/contents/{path}?ref={sha}")
+def _text(path, sha, *, get_json=None):
+    get = _public_json if get_json is None else get_json
+    row = get(f"/contents/{path}?ref={sha}")
     if row.get("type") != "file" or row.get("encoding") != "base64":
         raise Unavailable()
     return base64.b64decode(row["content"]).decode()
 
 
-def _release_assets(release_id):
+def _release_assets(release_id, *, get_json=None):
+    get = _public_json if get_json is None else get_json
     if type(release_id) is not int or release_id <= 0:
         raise Unavailable()
-    first = _public_json(f"/releases/{release_id}/assets?per_page=100&page=1")
+    first = get(f"/releases/{release_id}/assets?per_page=100&page=1")
     if type(first) is not list or len(first) > 100:
         raise Unavailable()
     if len(first) < 100:
         return first
-    second = _public_json(f"/releases/{release_id}/assets?per_page=100&page=2")
+    second = get(f"/releases/{release_id}/assets?per_page=100&page=2")
     if type(second) is not list or len(first) + len(second) > 160:
         raise Unavailable()
     return first + second
 
 
-def read_live_public_context(*, expected_main=None, note=lambda _: None):
-    """Anonymous current main and fixed release inventory, with no write path."""
+def read_live_public_context(*, expected_main=None, note=lambda _: None, get_json=None):
+    """Current main and fixed release inventory, with no write path; anonymous by default."""
+    get = _public_json if get_json is None else get_json
+    text = _text if get_json is None else lambda path, sha: _text(path, sha, get_json=get_json)
+    assets = _release_assets if get_json is None else lambda release_id: _release_assets(release_id, get_json=get_json)
     note("github-context-main")
-    sha = _public_json("/git/ref/heads/main")["object"]["sha"]
-    if not re.fullmatch(r"[a-f0-9]{40}", sha) or (expected_main is not None and sha != expected_main):
+    try:
+        sha = get("/git/ref/heads/main")["object"]["sha"]
+        if type(sha) is not str or not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise ValueError()
+    except (KeyError, TypeError, ValueError):
+        note("github-main-response-shape")
+        raise Unavailable() from None
+    if expected_main is not None and sha != expected_main:
+        note("github-main-mismatch")
         raise Unavailable()
     note("github-context-release")
-    release = _public_json("/releases/tags/community-cursor-library")
+    release = get("/releases/tags/community-cursor-library")
     if (release.get("draft") is not False or release.get("prerelease") is not True or
             release.get("tag_name") != "community-cursor-library"):
         raise Unavailable()
     release_id = release["id"]
     note("github-context-assets")
-    inventory = _release_assets(release_id)
+    inventory = assets(release_id)
     note("github-context-index")
-    index = _text(f"{DOCS}/README.md", sha)
+    index = text(f"{DOCS}/README.md", sha)
     note("github-context-details")
-    details = _public_json(f"/contents/{DOCS}/cursors?ref={sha}")
+    details = get(f"/contents/{DOCS}/cursors?ref={sha}")
     if type(details) is not list or len(details) > 80:
         raise Unavailable()
     pages = {}
@@ -160,15 +172,15 @@ def read_live_public_context(*, expected_main=None, note=lambda _: None):
         name = row["name"]
         if row["type"] != "file" or not name.endswith(".md") or not STEM.fullmatch(name[:-3]) or name[:-3] in pages:
             raise Unavailable()
-        pages[name[:-3]] = _text(f"{DOCS}/cursors/{name}", sha)
+        pages[name[:-3]] = text(f"{DOCS}/cursors/{name}", sha)
     note("github-context-ledger")
-    ledger = _public_json(f"/contents/{DOCS}/asset-index.json?ref={sha}", allow_missing=True)
+    ledger = get(f"/contents/{DOCS}/asset-index.json?ref={sha}", allow_missing=True)
     note("github-context-recheck")
-    refreshed = _public_json("/releases/tags/community-cursor-library")
-    if (_public_json("/git/ref/heads/main")["object"]["sha"] != sha or
+    refreshed = get("/releases/tags/community-cursor-library")
+    if (get("/git/ref/heads/main")["object"]["sha"] != sha or
             refreshed["id"] != release_id or refreshed.get("draft") is not False or
             refreshed.get("prerelease") is not True or refreshed.get("tag_name") != "community-cursor-library" or
-            _observed(_release_assets(release_id)) != _observed(inventory)):
+            _observed(assets(release_id)) != _observed(inventory)):
         raise Unavailable()
     return sha, release_id, index, pages, inventory, ledger is not None
 

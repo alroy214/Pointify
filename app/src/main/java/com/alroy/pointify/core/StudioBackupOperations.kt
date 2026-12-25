@@ -58,6 +58,7 @@ internal class StudioBackupOperations(context: Context) {
                 restoreAppearance,
                 images::importBytes,
                 images::remove,
+                rebindRecipe = images::rebindExpertRecipe,
                 commit = { transform ->
                     store.change { current ->
                         check(authorized()) { "Backup account changed before commit" }
@@ -93,6 +94,7 @@ internal class StudioBackupOperations(context: Context) {
             false,
             images::importBytes,
             images::remove,
+            rebindRecipe = images::rebindExpertRecipe,
             commit = { transform ->
                 store.change { current ->
                     check(authorized() && current.linkedAccountCopy(key) == null)
@@ -166,6 +168,21 @@ internal fun StudioState.verifiedAccountCopy(key: String, source: SavedPointer):
         reference == local.id + "|" + image.orEmpty() &&
             (source.design.imageId == null) == (image == null) &&
             local.name == source.name &&
-            local.design == source.design.copy(imageId = image).validated()
+            local.design.sameRestoredRecipeDesign(source.design, image)
+    }
+}
+
+/** The account copy can have a different normalized PNG encoding but never a different recipe. */
+internal fun PointerDesign.sameRestoredRecipeDesign(
+    source: PointerDesign,
+    imageId: String?
+): Boolean {
+    val expected = source.withRestoredImageId(imageId).validated()
+    val original = expected.expertRecipe
+    val local = expertRecipe
+    return if (original != null && local != null) {
+        copy(expertRecipe = local.copy(rasterSha256 = original.rasterSha256)) == expected
+    } else {
+        this == expected
     }
 }

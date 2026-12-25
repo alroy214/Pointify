@@ -21,6 +21,35 @@ private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? 
         )
     }
 
+private fun retainedRecipeInteger(value: Any): Long = when (value) {
+    is Int -> value.toLong()
+    is Long -> value
+    else -> error("Invalid Expert recipe integer")
+}
+
+private fun parseRetainedExpertRecipe(o: JSONObject): RetainedExpertRecipe? =
+    o.optJSONObject("expertRecipe")?.let { recipe ->
+        runCatching {
+            val tokens = recipe.getJSONArray("tokens")
+            require(tokens.length() == RETAINED_EXPERT_TOKEN_COUNT)
+            RetainedExpertRecipe(
+                recipe.get("imageId") as String,
+                recipe.get("sha256") as String,
+                retainedRecipeInteger(recipe.get("seed")),
+                List(tokens.length()) { retainedRecipeInteger(tokens.get(it)) },
+                if (recipe.has("originalSha256")) {
+                    recipe.get("originalSha256") as String
+                } else {
+                    recipe.get("sha256") as String
+                }
+            )
+        }.getOrNull()
+    }
+
+private fun RetainedExpertRecipe.encode() = JSONObject()
+    .put("imageId", imageId).put("sha256", rasterSha256).put("seed", seed)
+    .put("tokens", JSONArray(tokens)).put("originalSha256", originalRasterSha256)
+
 private val ACCOUNT_COPY_KEY = Regex("[0-9a-f]{64}")
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
@@ -174,6 +203,7 @@ class StudioStore(context: Context) {
             ).put("defaultScale", d.defaultScale.toDouble())
             .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
             .apply {
+                d.expertRecipe?.let { put("expertRecipe", it.encode()) }
                 if (d.microPointer) put("microPointer", true)
                 if (d.microPointerStyle != MicroPointerStyle.Arrow) {
                     put("microPointerStyle", d.microPointerStyle.name)
@@ -254,7 +284,8 @@ class StudioStore(context: Context) {
                 "microPointerSize",
                 DEFAULT_MICRO_POINTER_SIZE.toDouble()
             ).toFloat(),
-            localMicroPointerImage = parseLocalMicroPointerImage(o)
+            localMicroPointerImage = parseLocalMicroPointerImage(o),
+            expertRecipe = parseRetainedExpertRecipe(o)
         ).validated()
     }
 

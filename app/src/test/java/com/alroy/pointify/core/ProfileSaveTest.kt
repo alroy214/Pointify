@@ -45,6 +45,28 @@ class ProfileSaveTest {
         assertFalse(state.saveProfile("local", null, vector, false).saved[1].canPublishFromStudio)
     }
 
+    @Test fun expertRecipeSurvivesSavingAndChangingOnlyPresentation() {
+        val image = "00000000-0000-4000-8000-000000000001"
+        val recipe = RetainedExpertRecipe(image, "a".repeat(64), 42L, listOf(3L) + List(11) { 0L })
+        val design = PointerDesign(imageId = image, expertRecipe = recipe)
+        val saved = StudioState().saveProfile("expert", "Dragon", design, localAuthoring = true)
+        val edited = saved.saveProfile("expert", null, design.copy(sizeDp = 40f))
+        val profile = edited.saved.single()
+        assertEquals("expert", profile.id)
+        assertEquals(recipe, profile.design.expertRecipe)
+        assertFalse(profile.canPublishFromStudio)
+    }
+
+    @Test fun importedOrReplacedImageCannotInheritExpertRecipe() {
+        val image = "00000000-0000-4000-8000-000000000001"
+        val other = "00000000-0000-4000-8000-000000000002"
+        val recipe = RetainedExpertRecipe(image, "a".repeat(64), 42L, listOf(3L) + List(11) { 0L })
+        val design = PointerDesign(imageId = image, expertRecipe = recipe)
+        assertNull(design.copy(imageId = other).validated().expertRecipe)
+        assertNull(design.withShape(Shape.Dot).expertRecipe)
+        assertNull(PointerDesign(imageId = other).validated().expertRecipe)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun missingProfileCannotBeSilentlyRecreated() {
         StudioState().saveProfile("missing", null, PointerDesign())

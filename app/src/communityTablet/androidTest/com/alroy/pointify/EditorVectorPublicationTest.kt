@@ -80,76 +80,85 @@ class EditorCommunityStatusNavigationTest {
         override val lifecycle = LifecycleRegistry(this)
     }
 
-    @Test
-    fun pauseResumeAndReconnectDoNotReloadOnlyNavigationOrExplicitRefreshDoes() {
+    private class LookupFixture {
         val reads = AtomicInteger()
         val visible = mutableStateOf(true)
         val online = mutableStateOf(true)
         val lifecycle = EditorLifecycle()
         var status: String? = null
         var refresh: () -> Unit = {}
+    }
+
+    private fun installLookup(): LookupFixture {
+        val fixture = LookupFixture()
         compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                if (visible.value) {
+            CompositionLocalProvider(LocalLifecycleOwner provides fixture.lifecycle) {
+                if (fixture.visible.value) {
                     val (loaded, action) = rememberEditorStatusLookup(
                         "owner",
                         "uid",
                         "marker",
-                        online.value,
+                        fixture.online.value,
                         "unavailable"
                     ) {
-                        reads.incrementAndGet()
+                        fixture.reads.incrementAndGet()
                         "verified"
                     }
                     SideEffect {
-                        status = loaded
-                        refresh = action
+                        fixture.status = loaded
+                        fixture.refresh = action
                     }
                 }
             }
         }
+        return fixture
+    }
+
+    @Test
+    fun pauseResumeAndReconnectDoNotReloadOnlyNavigationOrExplicitRefreshDoes() {
+        val fixture = installLookup()
         compose.runOnIdle {
-            lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-            lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-            assertEquals(1, reads.get())
+            fixture.lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            fixture.lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            fixture.lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            assertEquals(1, fixture.reads.get())
         }
         repeat(2) {
             compose.runOnIdle {
-                lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-                lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-                lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
-                lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+                fixture.lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                fixture.lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+                fixture.lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
+                fixture.lifecycle.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
             }
             compose.runOnIdle {
-                assertEquals(1, reads.get())
-                assertEquals("verified", status)
+                assertEquals(1, fixture.reads.get())
+                assertEquals("verified", fixture.status)
             }
         }
-        compose.runOnIdle { visible.value = false }
+        compose.runOnIdle { fixture.visible.value = false }
         compose.waitForIdle()
-        compose.runOnIdle { visible.value = true }
+        compose.runOnIdle { fixture.visible.value = true }
         compose.runOnIdle {
-            assertEquals(2, reads.get())
-            refresh()
+            assertEquals(2, fixture.reads.get())
+            fixture.refresh()
         }
         compose.runOnIdle {
-            assertEquals(3, reads.get())
-            online.value = false
+            assertEquals(3, fixture.reads.get())
+            fixture.online.value = false
         }
         compose.runOnIdle {
-            assertEquals("unavailable", status)
-            assertEquals(3, reads.get())
-            online.value = true
+            assertEquals("unavailable", fixture.status)
+            assertEquals(3, fixture.reads.get())
+            fixture.online.value = true
         }
         compose.runOnIdle {
-            assertEquals("unavailable", status)
-            assertEquals(3, reads.get())
-            refresh()
+            assertEquals("unavailable", fixture.status)
+            assertEquals(3, fixture.reads.get())
+            fixture.refresh()
         }
         compose.runOnIdle {
-            assertEquals(4, reads.get())
-            assertEquals("verified", status)
+            assertEquals(4, fixture.reads.get())
+            assertEquals("verified", fixture.status)
         }
     }
 

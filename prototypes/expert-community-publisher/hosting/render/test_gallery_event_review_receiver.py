@@ -181,12 +181,23 @@ class CurrentReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
             self.assets_rows = []
-            receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            postcheck = receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            # Post-claim check re-reads exact old terminal and current/old refs,
+            # not the already double-attested release inventory or content.
+            native_reads = self.native_calls
+            with (patch.object(self, "file", side_effect=AssertionError("unexpected second inventory")),
+                  patch.object(self, "assets", side_effect=AssertionError("unexpected second release read"))):
+                self.assertTrue(postcheck())
+            self.assertEqual(self.native_calls, native_reads)
             old_exists = True
+            with self.assertRaises(ValueError):
+                postcheck()
             with self.assertRaises(ValueError):
                 receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
             old_exists = False
             self.branch_exists = True
+            with self.assertRaises(ValueError):
+                postcheck()
             with self.assertRaises(ValueError):
                 receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
             self.branch_exists = False
@@ -202,6 +213,8 @@ class CurrentReviewTest(unittest.TestCase):
                 receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
             jobs[0]["status"] = "completed"
             self.main = "d"*40
+            with self.assertRaises(ValueError):
+                postcheck()
             with self.assertRaises(ValueError):
                 receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
             self.main = self.source

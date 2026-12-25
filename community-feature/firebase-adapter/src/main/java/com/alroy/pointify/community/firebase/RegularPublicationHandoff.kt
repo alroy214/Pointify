@@ -146,15 +146,17 @@ class RegularPublicationHandoff internal constructor(
         val key = Triple(owner, slot, incarnation)
         val start = synchronized(diskLock) {
             when {
-                accepted[owner to slot] == incarnation -> RegularGalleryDelivery.Accepted
                 !recoveryInFlight.add(key) -> RegularGalleryDelivery.Pending
                 else -> RegularGalleryDelivery.Unknown
             }
         }
         if (start != RegularGalleryDelivery.Unknown) return if (owns(owner)) start else RegularGalleryDelivery.Unknown
         try {
-            val noPending = withContext(Dispatchers.IO) { synchronized(diskLock) { store.read(owner, slot) == null } }
+            val (noPending, alreadyAccepted) = withContext(Dispatchers.IO) {
+                synchronized(diskLock) { (store.read(owner, slot) == null) to (accepted[owner to slot] == incarnation) }
+            }
             if (!noPending || !owns(owner)) return RegularGalleryDelivery.Unknown
+            if (alreadyAccepted) return RegularGalleryDelivery.Accepted
             if (withTimeoutOrNull(deadlineMillis) { request(owner, slot, incarnation) } != true || !owns(owner)) return RegularGalleryDelivery.Unknown
             val recorded = withContext(Dispatchers.IO) {
                 synchronized(diskLock) {

@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -59,30 +58,24 @@ private fun ExpertEditorVisibilityState(
     val scope = rememberCoroutineScope()
     val online = rememberValidatedNetwork(context)
     val phase = state.studioShares.phase(uid, profile)
-    var reload by remember(owner, uid, profile) { mutableStateOf(0) }
     var busy by remember(owner, uid, profile) { mutableStateOf(false) }
-    val result by produceState<ExpertEditorCheck?>(
-        null,
+    val (result, refresh) = rememberEditorStatusLookup(
         owner,
         uid,
-        profile,
+        profile.id,
         online,
-        reload,
+        ExpertEditorCheck(R.string.studio_community_status_unavailable),
+        profile,
         phase
     ) {
-        value = null
-        value = if (online) {
-            readExpertEditorCheck(context, state, uid, profile)
-        } else {
-            ExpertEditorCheck(R.string.studio_community_status_unavailable)
-        }
+        readExpertEditorCheck(context, state, uid, profile)
     }
     val checked = result
     val reviewed = checked?.expert
     return when {
         busy || phase == StudioSharePhase.Publishing || checked == null ->
             StudioEditorCommunityState(R.string.studio_community_checking)
-        reviewed == null -> StudioEditorCommunityState(checked.label, action = { reload++ })
+        reviewed == null -> StudioEditorCommunityState(checked.label, action = refresh)
         else -> expertVisibilityAction(reviewed) {
             if (!busy) {
                 busy = true
@@ -94,7 +87,7 @@ private fun ExpertEditorVisibilityState(
                     } catch (_: Exception) {
                         // Authoritative read below determines actual status, not the failed write.
                     } finally {
-                        reload++
+                        refresh()
                         busy = false
                     }
                 }

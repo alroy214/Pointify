@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 
 data class ReportTarget(val designId: String, val authorId: String? = null)
 
+data class HiddenCommunityCreator(val id: String, val displayName: String?)
+
 data class CommunityModerationUi(
     val busy: Boolean = false,
     val creator: CreatorProfile? = null,
@@ -22,6 +24,7 @@ data class CommunityModerationUi(
     val canLoadCreations: Boolean = false,
     val loadingCreations: Boolean = false,
     val creationsFailed: Boolean = false,
+    val hiddenCreators: List<HiddenCommunityCreator>? = null,
 )
 
 /** UI-level checks only; the authenticated repository and server rules remain authoritative. */
@@ -125,6 +128,39 @@ class CommunityModerationController(
             if (!closed) {
                 clearCreations()
                 mutable.value = mutable.value.copy(creator = null)
+                gallery.refresh()
+            }
+        }
+    }
+
+    fun openHiddenCreators() {
+        if (closed || !gallery.canInteract || mutable.value.busy) return
+        clearCreations()
+        mutable.value = CommunityModerationUi()
+        action {
+            val ids = catalog.loadIgnoredCreators().filter { it != viewerId }
+            val creators = ids.map { id ->
+                val profile = try {
+                    social.loadCreator(id)?.takeIf { it.id == id && validCreatorProfile(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                HiddenCommunityCreator(id, profile?.displayName)
+            }
+            if (!closed) mutable.value = mutable.value.copy(hiddenCreators = creators)
+        }
+    }
+
+    fun restoreHiddenCreator(id: String) {
+        if (closed || !gallery.canInteract || id == viewerId ||
+            mutable.value.hiddenCreators?.none { it.id == id } != false) return
+        action {
+            if (id in catalog.loadIgnoredCreators()) social.setCreatorIgnored(id, false)
+            if (!closed) {
+                val now = mutable.value
+                mutable.value = now.copy(hiddenCreators = now.hiddenCreators?.filterNot { it.id == id })
                 gallery.refresh()
             }
         }

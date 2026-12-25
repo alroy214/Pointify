@@ -107,6 +107,15 @@ internal class PublicCreatorClient {
         return decodePublicCreatorPage(wire, alias, kind, cursor)
     }
 
+    fun expertSourceAlias(publicationId: String, digest: String, creator: String): String {
+        require(digestFormat.matches(publicationId) && digestFormat.matches(digest))
+        require(creator.startsWith("@") && publicCreatorLabel(creator))
+        val path = "$ENDPOINT/source/expert/$publicationId/$digest"
+        val raw = fetch(path, "application/json", MAX_JSON_BYTES)
+        val wire = JSONObject(raw.decodeToString(throwOnInvalidSequence = true))
+        return decodeExpertCreatorSourceAlias(wire, publicationId, digest, creator)
+    }
+
     fun png(alias: String, marker: PublicCreatorMarker): ByteArray {
         require(opaque.matches(alias) && opaque.matches(marker.id))
         val raw = fetch(path(alias, marker.kind, marker.id + ".png"), "image/png", MAX_PNG_BYTES)
@@ -140,6 +149,22 @@ internal class PublicCreatorClient {
             connection.disconnect()
         }
     }
+}
+
+internal fun decodeExpertCreatorSourceAlias(
+    wire: JSONObject,
+    publicationId: String,
+    digest: String,
+    expectedName: String
+): String {
+    require(wire.keys().asSequence().toSet() == setOf("publicationId", "sha256", "alias", "name"))
+    require(digestFormat.matches(publicationId) && wire.get("publicationId") == publicationId)
+    require(digestFormat.matches(digest) && wire.get("sha256") == digest)
+    require(expectedName.startsWith("@") && publicCreatorLabel(expectedName))
+    require(wire.get("name") == expectedName)
+    val alias = wire.get("alias") as? String ?: error("Invalid creator alias")
+    require(PublicCreatorLink.validOpaqueId(alias))
+    return alias
 }
 
 internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int): Int? {

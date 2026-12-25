@@ -18,6 +18,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.alroy.pointify.community.OwnExpertCatalogController
 import com.alroy.pointify.community.OwnPublicationsController
+import com.alroy.pointify.community.OwnGalleryDelivery
 import com.google.firebase.FirebaseApp
 
 /** Main-thread owned session holder; close on exit and rebuild on account changes. */
@@ -84,6 +85,16 @@ class FirebaseCommunitySession internal constructor(
             remote,
             expert,
             expertCatalogExpected = verifiedOwner != null && environment == FirebaseEnvironment.PREVIEW,
+            recoverRegularGallery = if (verifiedOwner != null && regularHandoff != null && regularFinalizer != null) {
+                { item ->
+                    when (regularHandoff.recoverExact(verifiedOwner, item.slot, checkNotNull(item.incarnation),
+                        regularFinalizer::recoverRegularReceipt)) {
+                        RegularGalleryDelivery.Accepted -> OwnGalleryDelivery.Accepted
+                        RegularGalleryDelivery.Pending -> OwnGalleryDelivery.Pending
+                        RegularGalleryDelivery.Unknown -> OwnGalleryDelivery.Unknown
+                    }
+                }
+            } else null,
         )
         val board = sparkBoard
         val picker = board?.let { SparkPresetPicker(studio, it, sparkAssetIds) } ?: studio

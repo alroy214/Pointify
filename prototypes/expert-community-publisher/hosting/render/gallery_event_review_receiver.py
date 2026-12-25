@@ -5,6 +5,7 @@ fresh native receipt and exact public GitHub objects itself; request values are
 selectors, never caller assertions. No merge, retirement, direct writes or retry.
 """
 from base64 import b64decode
+from copy import deepcopy
 from hashlib import sha1, sha256
 import json
 import re
@@ -33,6 +34,10 @@ INDEX = LIBRARY + "/README.md"
 ASSET_URL = "https://github.com/" + REPOSITORY + "/releases/download/community-cursor-library/"
 MAX_FILE = 131072
 MAX_MESSAGE = 1100
+# Post-claim old/main/ref checks (5), three review observations with immutable
+# cache (17 + 6 + 6) and two spare public core reads. Fail before consumption
+# if the actual current shared GitHub budget cannot cover the route.
+HISTORICAL_REMAINING_CORE_READS = 36
 NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
 
@@ -85,20 +90,45 @@ def _claims(value):
 
 
 class PublicGithub:
-    """Fixed public read transport, not an App token and never follows redirects."""
+    """Fixed public read transport; cache only immutable commit-addressed data.
+
+    Instances are created per incoming request, never shared across requests.
+    Mutable refs, release inventory, workflow runs/jobs and native are always fresh.
+    """
     def __init__(self, request=None):
         self.open = request or build_opener(ProxyHandler({}), _NoRedirect()).open
+        self._files = {}
+        self._commits = {}
+        self.remaining = None
+
+    def _observe_rate(self, headers):
+        self.remaining = None
+        if headers is None or headers.get("X-RateLimit-Resource") != "core":
+            return
+        remaining, limit = headers.get("X-RateLimit-Remaining"), headers.get("X-RateLimit-Limit")
+        if (matches(remaining, r"[0-9]{1,10}") and matches(limit, r"[1-9][0-9]{0,9}")
+                and 0 <= int(remaining) <= int(limit)):
+            self.remaining = int(remaining)
+
+    def require_remaining(self, minimum):
+        need(type(minimum) is int and minimum > 0)
+        if type(self.remaining) is not int or self.remaining < minimum:
+            print("pointify-regular-historical-redrive phase=rate-budget-unavailable", flush=True)
+            raise ValueError("unavailable")
 
     def get(self, path, *, missing=False, limit=524288):
         url = REPO + path
         req = Request(url, method="GET", headers={"Accept":"application/vnd.github+json",
             "X-GitHub-Api-Version":"2026-03-10", "User-Agent":"Pointify-Preview-Gallery-Review", "Cache-Control":"no-store"})
+        self.remaining = None  # unknown on any new actual request until GitHub attests
         try:
             with self.open(req, timeout=4) as reply:
                 need(reply.status == 200 and reply.geturl() == url and not reply.headers.get("Link"))
+                self._observe_rate(reply.headers)
                 raw = reply.read(limit+1)
         except HTTPError as exc:
             if missing and exc.code == 404 and exc.geturl() == url:
+                self._observe_rate(exc.headers)
                 return None
             raise
         need(0 < len(raw) <= limit)
@@ -110,17 +140,36 @@ class PublicGithub:
         return result["object"]["sha"]
 
     def commit(self, commit):
-        return self.get("/commits/"+commit+"?per_page=100")
+        immutable = matches(commit, r"[a-f0-9]{40}")
+        if immutable and commit in self._commits:
+            return deepcopy(self._commits[commit])
+        value = self.get("/commits/"+commit+"?per_page=100")
+        if immutable:
+            need(type(value) is dict and value.get("sha") == commit and type(value.get("files")) is list)
+            self._commits[commit] = deepcopy(value)
+        return value
 
     def file(self, ref, path, *, missing=False):
+        immutable = matches(ref, r"[a-f0-9]{40}")
+        key = (ref, path)
+        if immutable and key in self._files:
+            value = self._files[key]
+            need(value is not None or missing is True)
+            return value
         item = self.get("/contents/"+quote(path,safe="/")+"?ref="+ref, missing=missing)
         if item is None:
+            need(missing is True)
+            if immutable:
+                self._files[key] = None  # only an exact, trusted immutable 404
             return None
         need(type(item) is dict and item["type"] == "file" and item["path"] == path and item["encoding"] == "base64" and
              type(item["size"]) is int and 0 <= item["size"] <= MAX_FILE)
         content = b64decode(item["content"].replace("\n", ""), validate=True)
         need(len(content) == item["size"] and sha1(b"blob "+str(len(content)).encode("ascii")+b"\0"+content).hexdigest() == item["sha"])
-        return item["sha"], content.decode("utf-8")
+        value = item["sha"], content.decode("utf-8")
+        if immutable:
+            self._files[key] = value
+        return value
 
     def assets(self, release):
         tag = self.get("/releases/tags/community-cursor-library")
@@ -299,6 +348,7 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github)
     first = old_terminal()
     prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, read_native, github)
     need(old_terminal() == first)
+    github.require_remaining(HISTORICAL_REMAINING_CORE_READS)
 
     def recheck_after_claim():
         # The complete double absence proof is already finished. After the

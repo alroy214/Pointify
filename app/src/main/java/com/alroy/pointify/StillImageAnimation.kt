@@ -11,6 +11,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +26,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,15 +44,24 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -161,7 +172,7 @@ internal fun StudioCursorMotionPreviews(
     hotspotX: Float,
     hotspotY: Float,
     compactCard: Boolean = false,
-    cycleLabel: Boolean = false,
+    cycleLabel: Boolean = true,
     content: @Composable (Modifier) -> Unit
 ) {
     var localMode by remember(designKey) { mutableStateOf(CursorMotionMode.Off) }
@@ -206,7 +217,8 @@ internal fun StudioCursorMotionPreviews(
                     mode,
                     appliesToCursor,
                     compactCard,
-                    Modifier.weight(1f).then(labelAction)
+                    Modifier.weight(1f),
+                    labelAction
                 )
                 CursorMotionModeSlider(mode, change, compactCard)
             }
@@ -219,11 +231,13 @@ private fun CursorMotionLabels(
     mode: CursorMotionMode,
     appliesToCursor: Boolean,
     compactCard: Boolean,
-    modifier: Modifier
+    modifier: Modifier,
+    labelAction: Modifier
 ) {
     Column(modifier) {
         Text(
             stringResource(cursorMotionTitle(compactCard)),
+            modifier = Modifier.testTag("studio-cursor-motion-label").then(labelAction),
             style = MaterialTheme.typography.labelLarge
         )
         if (compactCard) {
@@ -257,6 +271,7 @@ private fun CursorMotionModeSlider(
     val options = CursorMotionMode.entries
     val currentLabel = stringResource(cursorMotionModeLabel(mode))
     val controlLabel = stringResource(cursorMotionTitle(compactCard))
+    val direction = LocalLayoutDirection.current
     var focused by remember { mutableStateOf(false) }
     Box(
         Modifier.size(width = 80.dp, height = 48.dp).clipToBounds()
@@ -264,29 +279,91 @@ private fun CursorMotionModeSlider(
         contentAlignment = Alignment.Center
     ) {
         CursorMotionPill(mode, focused)
-        Slider(
-            value = mode.ordinal.toFloat(),
-            onValueChange = { value ->
-                val next = options[value.roundToInt().coerceIn(options.indices)]
-                if (next != mode) change(next)
-            },
-            modifier = Modifier
-                .fillMaxSize()
+        Box(
+            Modifier.fillMaxSize()
                 .testTag("studio-cursor-motion-slider")
                 .semantics {
                     contentDescription = controlLabel
                     stateDescription = currentLabel
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        mode.ordinal.toFloat(), 0f..options.lastIndex.toFloat(), options.size - 2
+                    )
+                    setProgress { raw ->
+                        val next = options[raw.roundToInt().coerceIn(options.indices)]
+                        if (next == mode) {
+                            false
+                        } else {
+                            change(next)
+                            true
+                        }
+                    }
                 }
-                .onFocusChanged { focused = it.isFocused },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.Transparent,
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent
-            ),
-            valueRange = 0f..options.lastIndex.toFloat(),
-            steps = options.size - 2
+                .onFocusChanged { focused = it.isFocused }
+                .onMotionSelectorKey(mode, change, direction)
+                .focusable()
+                .motionSelectorTouch(mode, change, direction)
+        )
+    }
+}
+
+private fun Modifier.onMotionSelectorKey(
+    mode: CursorMotionMode,
+    change: (CursorMotionMode) -> Unit,
+    direction: LayoutDirection
+): Modifier = onKeyEvent { event ->
+    val physicalStep = when (event.key) {
+        Key.DirectionLeft -> -1
+        Key.DirectionRight -> 1
+        else -> 0
+    }
+    if (event.type != KeyEventType.KeyDown || physicalStep == 0) {
+        false
+    } else {
+        val options = CursorMotionMode.entries
+        val logicalStep = if (direction == LayoutDirection.Rtl) -physicalStep else physicalStep
+        val next = options[(mode.ordinal + logicalStep).coerceIn(options.indices)]
+        if (next != mode) change(next)
+        true
+    }
+}
+
+/** Match touch stops to the three actual drawn centers (16, 40, 64 of the 80 dp hit area). */
+private fun cursorMotionAt(x: Float, width: Int, direction: LayoutDirection): CursorMotionMode {
+    val options = CursorMotionMode.entries
+    val physical = ((x / width.coerceAtLeast(1) - .2f) / .3f)
+        .roundToInt().coerceIn(options.indices)
+    val logical = if (direction == LayoutDirection.Rtl) options.lastIndex - physical else physical
+    return options[logical]
+}
+
+@Composable
+private fun Modifier.motionSelectorTouch(
+    mode: CursorMotionMode,
+    change: (CursorMotionMode) -> Unit,
+    direction: LayoutDirection
+): Modifier {
+    val currentMode by rememberUpdatedState(mode)
+    val currentChange by rememberUpdatedState(change)
+    return pointerInput(direction) {
+        detectTapGestures { position ->
+            val next = cursorMotionAt(position.x, size.width, direction)
+            if (next != currentMode) currentChange(next)
+        }
+    }.pointerInput(direction) {
+        var last = currentMode
+        fun select(x: Float) {
+            val next = cursorMotionAt(x, size.width, direction)
+            if (next != last) {
+                last = next
+                currentChange(next)
+            }
+        }
+        detectHorizontalDragGestures(
+            onDragStart = { position ->
+                last = currentMode
+                select(position.x)
+            },
+            onHorizontalDrag = { pointer, _ -> select(pointer.position.x) }
         )
     }
 }

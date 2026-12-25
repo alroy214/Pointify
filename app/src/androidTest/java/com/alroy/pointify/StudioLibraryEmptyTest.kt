@@ -11,16 +11,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -85,7 +85,8 @@ class StudioLibraryEmptyTest {
                             state = StudioState(saved = designs),
                             images = LocalImages(LocalContext.current),
                             actions = DesignActions(emptySet(), true, {}, {}, {}),
-                            choose = {}, favorite = {}
+                            choose = {},
+                            favorite = {}
                         )
                     }
                 }
@@ -93,7 +94,8 @@ class StudioLibraryEmptyTest {
         }
         fun card(index: Int) = compose.onNodeWithTag("home-saved-card-${designs[index].id}")
         fun verifyPair(first: Int, second: Int, hidden: Int) {
-            val strip = compose.onNodeWithTag("home-my-designs-carousel").fetchSemanticsNode().boundsInRoot
+            val strip = compose.onNodeWithTag("home-my-designs-carousel")
+                .fetchSemanticsNode().boundsInRoot
             val a = card(first).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val b = card(second).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertEquals(a.width, b.width, 1.5f)
@@ -148,14 +150,7 @@ class StudioLibraryEmptyTest {
         for (filter in LibraryFilter.entries) {
             compose.runOnIdle { selection.value = filter }
             compose.onNodeWithTag("library-filter-${filter.name}").assertIsSelected()
-            val title = compose.onNodeWithTag("library-title").fetchSemanticsNode().boundsInRoot
-            val tabs = compose.onNodeWithTag("library-filter-tabs").fetchSemanticsNode().boundsInRoot
-            for (tag in listOf("import-image", "import-design", "library-edit-new")) {
-                compose.onAllNodesWithTag(tag).assertCountEquals(1)
-                val action = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                assertTrue(title.bottom <= action.top + 0.5f)
-                assertTrue(action.bottom <= tabs.top + 0.5f)
-            }
+            assertQuickActionsAboveTabs()
         }
         val image = compose.onNodeWithTag("import-image").assertIsDisplayed()
         val file = compose.onNodeWithTag("import-design").assertIsDisplayed()
@@ -176,6 +171,18 @@ class StudioLibraryEmptyTest {
         compose.runOnIdle {
             assertEquals(1, newClicks)
             assertEquals(0, importClicks)
+        }
+    }
+
+    private fun assertQuickActionsAboveTabs() {
+        val title = compose.onNodeWithTag("library-title").fetchSemanticsNode().boundsInRoot
+        val tabs = compose.onNodeWithTag("library-filter-tabs").fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("import-image", "import-design", "library-edit-new")) {
+            compose.onAllNodesWithTag(tag).assertCountEquals(1)
+            val action = compose.onNodeWithTag(tag).assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(title.bottom <= action.top + 0.5f)
+            assertTrue(action.bottom <= tabs.top + 0.5f)
         }
     }
 }

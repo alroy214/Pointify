@@ -1,13 +1,13 @@
-name: Publish one new native Regular marker through automatic gallery
+name: Recover existing native Ring through automatic gallery
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pointify-pixel-otter-one-new-publication
+  group: pointify-pixel-otter-existing-ring-recovery
   cancel-in-progress: false
 jobs:
-  publish:
+  recover:
     if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -17,38 +17,89 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # Reviewer must confirm exact live owner inventory is clear, automatic sender/receiver
-      # chain is active, and this branch is dispatched only once. Clear the authorization
-      # SHA immediately after the run; do not retry ambiguous native writes.
+      # Independent reviewer confirms exact existing Ring source and active recovery chain.
+      # Gate this branch and final signed artifact once; clear only the recovery SHA after dispatch.
+      # Never rerun an ambiguous recovery.
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_ONE_NEW_REVIEW_SHA }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_REVIEW_SHA }}
+          APK_SOURCE: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_APK_SOURCE }}
+          APK_SHA256: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_APK_SHA256 }}
+          RELEASE_TAG: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_RELEASE_TAG }}
+          APK_NAME: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_APK_NAME }}
+          BUILD: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_BUILD }}
+          VERSION_NAME: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_VERSION_NAME }}
+          SOURCE_SECONDS: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_SOURCE_SECONDS }}
+          PROOF_STEM: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_PROOF_STEM }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted ]]
           [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_REF" == refs/heads/review/publish-one-new-native-regular && "$GITHUB_WORKFLOW" == 'Publish one new native Regular marker through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/publish-one-new-native-regular' ]]
+          [[ "$GITHUB_REF" == refs/heads/review/recover-existing-native-ring && "$GITHUB_WORKFLOW" == 'Recover existing native Ring through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/recover-existing-native-ring' ]]
+          python3 -I - <<'PY'
+          import os, re
+          keys = ('APK_SOURCE','APK_SHA256','RELEASE_TAG','APK_NAME','BUILD','VERSION_NAME','SOURCE_SECONDS','PROOF_STEM')
+          v = {key: os.environ.get(key, '') for key in keys}
+          assert re.fullmatch('[a-f0-9]{40}', v['APK_SOURCE'])
+          assert re.fullmatch('[a-f0-9]{64}', v['APK_SHA256'])
+          assert re.fullmatch(r'pointify-pr-613-[0-9]+-[0-9]+', v['RELEASE_TAG'])
+          assert re.fullmatch('[0-9]{4,6}', v['BUILD']) and int(v['BUILD']) > 1559
+          assert re.fullmatch(r'0\.2\.[0-9]+-preview-' + v['BUILD'], v['VERSION_NAME'])
+          canonical = 'Pointify ' + v['VERSION_NAME'].split('-preview-')[0] + ' Preview ' + v['BUILD'] + '.apk'
+          assert v['APK_NAME'] in {canonical, canonical.replace(' ', '.')}
+          assert v['SOURCE_SECONDS'] == '1798172392'
+          assert not v['PROOF_STEM'] or re.fullmatch('cursor-[a-f0-9]{64}', v['PROOF_STEM'])
+          # Confirm exact source seconds and full Ring recipe in independent authorized owner read.
+          # Native app supplies exact current nanoseconds itself; never invent them.
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              for key in keys:
+                  f.write('RING_' + key + '=' + v[key] + '\n')
+          print('Exact recovery review and APK source pins present')
+          PY
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: aadb018a9eae9ffa0320a49855de03d60310fd2a
           path: reviewed-ui-helper
           persist-credentials: false
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
-      - name: Download exact public release and validate signature
+      - name: Verify exact final signed release provenance and download
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk' --output "$RUNNER_TEMP/pointify-1559.apk"
-          test "$(stat -c %s "$RUNNER_TEMP/pointify-1559.apk")" = 6331121
-          printf '%s  %s\n' 'ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703' "$RUNNER_TEMP/pointify-1559.apk" | sha256sum -c -
+          release="$RUNNER_TEMP/ring-release.json"
+          gh api "repos/alroy214/Pointify/releases/tags/$RING_RELEASE_TAG" > "$release"
+          jq -e --arg t "$RING_RELEASE_TAG" --arg s "$RING_APK_SOURCE" '.tag_name == $t and .target_commitish == $s and .draft == false and .prerelease == true' "$release" > /dev/null
+          gh api "repos/alroy214/Pointify/git/ref/tags/$RING_RELEASE_TAG" | jq -e --arg s "$RING_APK_SOURCE" '.object.type == "commit" and .object.sha == $s' > /dev/null
+          url=$(jq -er --arg n "$RING_APK_NAME" '[.assets[] | select(.name == $n)] | if length == 1 then .[0].browser_download_url else error("ambiguous APK") end' "$release")
+          sums=$(jq -er '[.assets[] | select(.name == "SHA256SUMS.txt")] | if length == 1 then .[0].browser_download_url else error("ambiguous checksum") end' "$release")
+          size=$(jq -er --arg n "$RING_APK_NAME" '[.assets[] | select(.name == $n)] | .[0].size' "$release")
+          [[ "$url" == https://github.com/alroy214/Pointify/releases/download/"$RING_RELEASE_TAG/"*.apk && "$sums" == "https://github.com/alroy214/Pointify/releases/download/$RING_RELEASE_TAG/SHA256SUMS.txt" ]]
+          [[ "$size" =~ ^[1-9][0-9]{0,8}$ && "$size" -le 100000000 ]]
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$url" --output "$RUNNER_TEMP/pointify-ring.apk"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$sums" --output "$RUNNER_TEMP/ring-SHA256SUMS.txt"
+          test "$(stat -c %s "$RUNNER_TEMP/pointify-ring.apk")" = "$size"
+          printf '%s  %s\n' "$RING_APK_SHA256" "$RUNNER_TEMP/pointify-ring.apk" | sha256sum -c -
+          python3 -I - <<'PY'
+          import os
+          from pathlib import Path
+          raw = (Path(os.environ['RUNNER_TEMP']) / 'ring-SHA256SUMS.txt').read_text()
+          assert len(raw) <= 65536
+          canonical = 'Pointify ' + os.environ['RING_VERSION_NAME'].split('-preview-')[0] + ' Preview ' + os.environ['RING_BUILD'] + '.apk'
+          names = {canonical, canonical.replace(' ', '.')}
+          rows = [line for line in raw.splitlines() if line[66:] in names]
+          assert len(rows) == 1 and rows[0][:66] == os.environ['RING_APK_SHA256'] + '  '
+          print('Exact public release and published APK checksum verified')
+          PY
           tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
           test -x "$tools"
-          "$tools" verify "$RUNNER_TEMP/pointify-1559.apk"
+          "$tools" verify "$RUNNER_TEMP/pointify-ring.apk"
           # Signature verification and certificate identity are independent checks.
           # Avoid parsing changing apksigner console labels. The exact APK has
           # one v2 signer and its exact certificate DER digest is pinned here.
-          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-ring.apk" <<'PY'
           from hashlib import sha256
           from pathlib import Path
           from struct import unpack_from
@@ -96,10 +147,10 @@ jobs:
           assert sha256(cert).hexdigest() == '5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
           print('Exact v2 signer certificate verified')
           PY
-          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-1559.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='101559' versionName='0.2.34-preview-1559'"
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-ring.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='$((100000 + RING_BUILD))' versionName='$RING_VERSION_NAME'"
       - name: Fail closed before emulator if signed APK lacks native automatic gallery configuration
         run: |
-          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-ring.apk" <<'PY'
           import json, sys
           from zipfile import ZipFile
           with ZipFile(sys.argv[1]) as apk:
@@ -119,10 +170,11 @@ jobs:
                   raise SystemExit("Required native automatic gallery configuration is absent")
           print("Exact signed Preview contains required native Regular automatic receipt flags and origin")
           PY
-      - name: Prepare native-only app automation
+      - name: Prepare recovery-only native automation and verify fixtures
         run: |
-          cat > "$RUNNER_TEMP/publish-one-native.py" <<'PY'
-          import os, shlex, sys, time
+          cat > "$RUNNER_TEMP/recover-one-native-ring.py" <<'PY'
+          import io, json, os, re, shlex, struct, sys, time
+          from PIL import Image, ImageDraw
           sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
           import rehearse_pixel_otter_inventory as p
 
@@ -160,118 +212,209 @@ jobs:
                       pass
               raise ValueError('verified account unavailable')
 
-          def library_screen(tree):
-              return bool(p.find(tree,'Edit new cursor') and p.find(tree,'My designs'))
+          OWNER = '@pixel_otter_0260'
+          TITLE = 'Pointer 2'
+          SOURCE_SECONDS = '1798172392'
+          RETRY = 'Retry gallery sync'
+          ACCEPTED = 'Gallery sync requested'
+          PENDING = 'Gallery sync pending'
+          UNKNOWN = 'Could not confirm gallery sync'
+          SECTION = 'My community designs'
+          COLORS = ((38, 217, 195), (115, 87, 216))
 
-          # Single distinct native Regular recipe, no user-supplied local or public name.
-          # Before dispatch, reviewer verifies exact owner inventory and automatic writer chain.
-          RECIPE = ('Ring', '26D9C3', '7357D8', 40, 2.8, 50, 50)
+          def ring_signature(image):
+              # Use only the selected owner's thumbnail crop, in memory. Match the
+              # distinctive two colors and a clear ring hole, not a title alone.
+              im = image.convert('RGB')
+              if not 48 <= im.width <= 180 or not 48 <= im.height <= 180:
+                  return False
+              found = [[], []]
+              for y in range(im.height):
+                  for x in range(im.width):
+                      pixel = im.getpixel((x,y))
+                      for i,color in enumerate(COLORS):
+                          if max(abs(a-b) for a,b in zip(pixel,color)) <= 12:
+                              found[i].append((x,y))
+              if min(map(len,found)) < 8:
+                  return False
+              pixels = found[0] + found[1]
+              left,top = min(x for x,y in pixels), min(y for x,y in pixels)
+              right,bottom = max(x for x,y in pixels), max(y for x,y in pixels)
+              width,height = right-left+1,bottom-top+1
+              if min(width,height) < 12 or not .67 <= width/height <= 1.5:
+                  return False
+              # Both ring colors are present; clear center is required.
+              midx,midy = (left+right)//2,(top+bottom)//2
+              hole = [im.getpixel((x,y)) for x in range(midx-1,midx+2) for y in range(midy-1,midy+2)]
+              return all(all(max(abs(a-b) for a,b in zip(pixel,color)) > 12 for color in COLORS) for pixel in hole)
 
-          def create_in_native_editor():
-              shape, fill, outline, size, stroke, hot_x, hot_y = RECIPE
-              p.open_verified_native_library()
-              p.mark('native_editor_open')
-              p.same_screen(library_screen,attempts=16)
-              p.editor_tap(('Edit new cursor',),directions=('down',)*4)
-              p.mark('native_editor_shape')
-              p.editor_tap((shape,),directions=('down',)*6)
-              p.mark('native_editor_fill')
-              p.color('Fill',fill)
-              p.mark('native_editor_outline')
-              p.color('Outline',outline)
-              p.mark('native_editor_geometry')
-              for caption,value,pattern in (
-                  ('Outline width',stroke,r'[0-4]\.[0-9]'),
-                  ('Size',size,r'[0-9]{1,2}'),
-                  ('Horizontal',hot_x,r'[0-9]{1,2}%'),
-                  ('Vertical',hot_y,r'[0-9]{1,2}%'),
-              ):
-                  p.locate_visible_slider_region(caption)
-                  p.set_visible_snapped_control(caption,value,pattern)
-              # Do not enter a title or use a Save-as dialog. The released Studio
-              # saveForPublication generates a UUID and app-owned default title;
-              # the regular publication service supplies its own public name.
-              for _ in range(7):
-                  if p.editor_find(('Share',)): break
-                  p.swipe('up')
-              else:
-                  raise p.StageStop('existing_design_control_unconfirmed')
-              p.mark('native_local_proof')
+          def self_test():
+              ring = Image.new('RGB',(144,144),'#eeeeee')
+              dr = ImageDraw.Draw(ring)
+              dr.ellipse((32,32,112,112),fill=COLORS[0],outline=COLORS[1],width=5)
+              dr.ellipse((51,51,93,93),fill='#eeeeee',outline=COLORS[1],width=4)
+              assert ring_signature(ring)
+              filled = ring.copy()
+              ImageDraw.Draw(filled).ellipse((51,51,93,93),fill=COLORS[0])
+              assert not ring_signature(filled)
+              assert not ring_signature(Image.new('RGB',(144,144),'#eeeeee'))
+              assert not ring_signature(Image.new('RGB',(32,32),COLORS[1]))
+              print('Synthetic Ring image checks passed (closed center and missing colors rejected)')
 
-          def menu_item_status(tree, status):
-              # Require the same enabled editor menu item: never infer from a
-              # library row or an unrelated icon. Accept only the corresponding known Community action.
-              parents = {child: parent for parent in tree.iter() for child in parent}
-              matched = set()
-              for caption in ('Share to Community', 'Hide', 'Hide from Community'):
-                  for title in p.find(tree,caption):
-                      node = title
-                      for _ in range(4):
-                          if node is None or node.get('package') != p.PACKAGE or not p.inside(title,node): break
-                          if status in p.tags(node) or any(status in p.tags(child) for child in node.iter('node')):
-                              matched.add(node)
-                              break
-                          node = parents.get(node)
-              return len(matched) == 1
+          def verify_tile_thumbnail(tile):
+              # OwnDesignTile source: 8dp padding + 64dp thumbnail; emulator is
+              # explicitly density 320 (two physical pixels per dp). Never upload
+              # a screenshot, dump the hierarchy, or read a device file.
+              x,y,right,bottom = p.bounds(tile)
+              if not (0 <= x < right <= 1080 and 0 <= y < bottom <= 1920 and right-x >= 156 and bottom-y >= 144):
+                  raise ValueError('selected thumbnail bounds unavailable')
+              raw = p.adb('exec-out','screencap','-p',phase='private selected thumbnail check')
+              if len(raw) > 12000000:
+                  raise ValueError('bounded image unavailable')
+              im = Image.open(io.BytesIO(raw))
+              if im.size != (1080,1920):
+                  raise ValueError('unexpected emulator geometry')
+              crop = im.crop((x+12,y+12,min(right,x+156),min(bottom,y+156)))
+              if not ring_signature(crop):
+                  raise ValueError('exact selected Ring visual does not match')
+              del crop, im, raw
+              print('native-selected-ring-visual=verified',flush=True)
 
-          def open_editor_share(tree):
-              if library_screen(tree):
-                  raise p.StageStop('existing_design_control_unconfirmed')
-              p.tap_action(p.nearest_action(tree,'Share','native editor Share menu'),'open Share only')
-              return p.same_screen(lambda t: bool(p.find(t,'Share to Community') or p.find(t,'Hide') or p.find(t,'Hide from Community') or p.find(t,'Cancel upload')),attempts=12)
+          def selected_owner_detail():
+              tree = p.same_screen(lambda t: p.exact_handle_visible(t,OWNER),attempts=16)
+              section_seen = False
+              section_opened = False
+              for _ in range(10):
+                  if p.find(tree,SECTION):
+                      section_seen = True
+                      if not p.find(tree,TITLE) and not section_opened:
+                          # This may be the existing collapsed account-designs button
+                          # or a nonclickable section heading; open it only if unique.
+                          try:
+                              action = p.nearest_action(tree,SECTION,'existing community designs section')
+                          except p.Incomplete:
+                              action = None
+                          if action is not None:
+                              p.tap_action(action,'open existing community designs only')
+                              section_opened = True
+                              tree = p.body()
+                  if section_seen and len(p.find(tree,TITLE)) == 1:
+                      tile = p.nearest_action(tree,TITLE,'existing Pointer 2 owned row')
+                      if not (len(p.find(tile,TITLE)) == 1 and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 2')):
+                          raise ValueError('selected row is not the existing published owner design')
+                      if any(p.find(tile,x) for x in ('Hidden','Draft','No preview available')):
+                          raise ValueError('selected row ineligible')
+                      verify_tile_thumbnail(tile)
+                      p.tap_action(tile,'open selected existing Pointer 2 detail only')
+                      detail = p.same_screen(lambda t: len(p.find(t,TITLE))==1 and len(p.find(t,RETRY))==1 and bool(p.find(t,'Published')),attempts=12)
+                      if any(p.find(detail,x) for x in ('Hidden','Draft','No preview available',ACCEPTED,PENDING,UNKNOWN)):
+                          raise ValueError('existing design detail not current or recovery already attempted')
+                      return detail
+                  # Bounded scroll of the verified native owner page only.
+                  p.swipe('down')
+                  tree = p.body()
+              raise ValueError('unique existing Pointer 2 not found in owner section')
 
-          def publish_new_design():
-              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not library_screen(t),attempts=16)
-              p.mark('native_share_open')
-              menu = open_editor_share(tree)
-              forbidden = ('Published','Hidden','Publishing','Checking…','Publication status not verified','Could not verify. Tap to try again.')
-              if any(p.find(menu,status) for status in forbidden):
-                  raise p.StageStop('existing_design_control_unconfirmed')
-              if len(p.find(menu,'Share to Community')) != 1:
-                  raise p.StageStop('existing_design_control_unconfirmed')
-              action = p.nearest_action(menu,'Share to Community','single enabled native publish')
-              p.mark('native_publish_tap')
-              p.tap_action(action,'submit exactly one new native regular design')
-              # Never try another publish tap, hide, or retry, even on ambiguous result.
+          def public_exact_proof(stem):
+              # Optional independently reviewed exact canonical stem only. No search over
+              # owner designs, no manual gallery writer, no guessed name, no credentials.
+              if not re.fullmatch('cursor-[a-f0-9]{64}',stem):
+                  raise ValueError('exact public proof stem absent')
+              ref = json.loads(p.github_bytes('https://api.github.com/repos/alroy214/Pointify/git/ref/heads/main',8192))
+              commit = ref.get('object',{}).get('sha','')
+              if ref.get('ref') != 'refs/heads/main' or not re.fullmatch('[a-f0-9]{40}',commit):
+                  raise ValueError('public main revision unavailable')
+              docs = 'https://raw.githubusercontent.com/alroy214/Pointify/' + commit + '/docs/community-cursor-library/'
+              page = p.github_bytes(docs + 'cursors/' + stem + '.md',12000,missing_ok=True)
+              if page is None:
+                  return False
+              page = page.decode()
+              assets = 'https://github.com/alroy214/Pointify/releases/download/community-cursor-library/'
+              if not ('Type: Regular\n' in page and '[`pixel_otter_0260`](../creators/pixel_otter_0260/)' in page and assets+stem+'.pointify' in page and assets+stem+'.png' in page):
+                  raise ValueError('public exact cursor binding mismatch')
+              creator = p.github_bytes(docs+'creators/pixel_otter_0260/README.md',65536).decode()
+              if not creator.startswith('# pixel_otter_0260\n') or '../../cursors/'+stem+'.md' not in creator:
+                  return False
+              profile = p.github_bytes(assets+stem+'.pointify',200000,asset=True,missing_ok=True)
+              image = p.github_bytes(assets+stem+'.png',512000,asset=True,missing_ok=True)
+              if profile is None or image is None:
+                  return False
+              profile = json.loads(profile)
+              vals = [profile.get(k) for k in ('size','stroke','opacity','x','y')]
+              def f32(v): return struct.pack('!f',v)
+              signed = [int(h,16)-(1<<32) for h in ('FF26D9C3','FF7357D8')]
+              if not (profile.get('format')=='pointify-profile' and profile.get('version')==1 and profile.get('shape')=='Ring' and [profile.get('fill'),profile.get('outline')]==signed and 'image' in profile and profile['image'] is None and all(type(v) in (int,float) and abs(v)<=100 for v in vals) and list(map(f32,vals))==list(map(f32,(40,2.8,1,.5,.5)))):
+                  raise ValueError('public exact Ring recipe mismatch')
+              if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+                  raise ValueError('public PNG unavailable')
+              with Image.open(io.BytesIO(image)) as check:
+                  if not 1 <= check.width <= 512 or not 1 <= check.height <= 512:
+                      raise ValueError('public PNG bounds mismatch')
+                  check.verify()
+              return True
 
-          def app_acknowledged():
-              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=24)
-              menu = open_editor_share(tree)
-              for _ in range(60):
-                  if menu_item_status(menu,'Published'):
-                      p.adb('shell','input','keyevent','KEYCODE_BACK',phase='dismiss receipt menu only')
-                      p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=12)
-                      return True
+          def recover_once():
+              detail = selected_owner_detail()
+              action = p.nearest_action(detail,RETRY,'single selected existing gallery recovery')
+              print('native-existing-ring-recovery-tap=one',flush=True)
+              p.tap_action(action,'retry existing Pointer 2 gallery recovery once')
+              deadline = time.monotonic()+60
+              while time.monotonic()<deadline:
+                  tree = p.body()
+                  if len(p.find(tree,TITLE)) != 1:
+                      raise ValueError('selected detail lost after recovery')
+                  if p.find(tree,ACCEPTED):
+                      print('native-existing-ring-wake=accepted; no new publication',flush=True)
+                      break
+                  if p.find(tree,PENDING) or p.find(tree,UNKNOWN):
+                      print('native-existing-ring-wake=pending_or_unconfirmed; no retry',flush=True)
+                      raise ValueError('selected existing recovery not acknowledged')
                   time.sleep(2)
-                  menu = p.body()
-              flags = [x for x in ('Published','Hidden','Publishing','Checking…','Publication status not verified','Share to Community','Hide','Hide from Community') if p.find(menu,x)]
-              print('native-receipt-visible-state='+','.join(flags),flush=True)
-              return False
+              else:
+                  raise ValueError('selected existing recovery timed out, no retry')
+              stem = os.environ.get('RING_PROOF_STEM','')
+              # Keep the same Activity and exact acknowledged detail alive while
+              # independent owner/head/event/public evidence is observed. If an
+              # actual reviewed exact public stem was provided, poll only its links.
+              proof_deadline = time.monotonic()+60
+              while time.monotonic()<proof_deadline:
+                  tree = p.body()
+                  if len(p.find(tree,TITLE)) != 1 or not p.find(tree,ACCEPTED):
+                      raise ValueError('acknowledged owner detail no longer visible')
+                  if stem and public_exact_proof(stem):
+                      print('native-existing-ring-public-exact-artifacts=verified; independent operation proof still required',flush=True)
+                      return
+                  time.sleep(4)
+              print('native-existing-ring-public-proof=independent_check_required; no second tap',flush=True)
+              if stem:
+                  raise ValueError('exact public proof still pending; no second tap')
 
           def run():
+              if os.environ.get('RING_SOURCE_SECONDS') != SOURCE_SECONDS:
+                  raise ValueError('independent exact source seconds pin absent')
               email,password,_ = p.take_access(os.environ)
               p.adb('shell','wm','size','1080x1920')
               p.adb('shell','wm','density','320')
               p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
-              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-1559.apk',timeout=60)
-              p.mark('native_account_check')
+              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-ring.apk',timeout=60)
               native_login(email,password)
               del email,password
-              print('native-recipe=Ring/26D9C3/7357D8/40/2.8/50/50',flush=True)
-              create_in_native_editor()
-              publish_new_design()
-              p.mark('native_owner_receipt')
-              if not app_acknowledged():
-                  raise p.StageStop('new_native_not_verified')
-              print('native-single-acknowledged; automatic downstream must be proven independently',flush=True)
+              recover_once()
 
-          try:
-              run()
-          except Exception as exc:
-              print(p.redacted_failure(exc),flush=True)
-              sys.exit(1)
+          if __name__ == '__main__':
+              if sys.argv[1:] == ['--self-test']:
+                  self_test()
+              elif sys.argv[1:]:
+                  sys.exit(1)
+              else:
+                  try:
+                      run()
+                  except Exception as exc:
+                      print(p.redacted_failure(exc),flush=True)
+                      sys.exit(1)
           PY
-          python3 -m py_compile "$RUNNER_TEMP/publish-one-native.py"
+          python3 -m py_compile "$RUNNER_TEMP/recover-one-native-ring.py"
+          python3 "$RUNNER_TEMP/recover-one-native-ring.py" --self-test
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -287,7 +430,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 "$RUNNER_TEMP/publish-one-native.py"
+          script: python3 "$RUNNER_TEMP/recover-one-native-ring.py"
       - name: Remove temporary app and script
         if: always()
-        run: rm -f "$RUNNER_TEMP/pointify-1559.apk" "$RUNNER_TEMP/publish-one-native.py"
+        run: rm -f "$RUNNER_TEMP/pointify-ring.apk" "$RUNNER_TEMP/recover-one-native-ring.py" "$RUNNER_TEMP/ring-release.json" "$RUNNER_TEMP/ring-SHA256SUMS.txt"

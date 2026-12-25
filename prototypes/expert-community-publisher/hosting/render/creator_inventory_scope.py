@@ -422,17 +422,23 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
             revision, targets = _parse_request(env, reviewed_alias)
         except Exception:
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        requested = _is_historical_diagnostic_request(reviewed_alias, revision, targets, diagnostic_source)
         try:
             with gallery_deadline_scope(monotonic() + SECONDS):
                 report = read_creator_inventory_scope(db_factory(), reviewed_alias,
                             expected_revision=revision, targets=targets)
-            if (_is_historical_diagnostic_request(reviewed_alias, revision, targets, diagnostic_source)
-                    and any(row.get("type") == "native-regular" and row.get("publicId") == HISTORICAL_DIAGNOSTIC_PUBLIC_ID
-                            and row.get("status") == "verified" for row in report.get("rows", []))):
-                _run_historical_readonly_diagnostic(db_factory, diagnostic_source)
-            return _reply(start, "200 OK", report)
-        except Exception:
+        except Exception as error:
+            if requested:
+                print("pointify-regular-historical-diagnostic phase=inventory-target-proof result="
+                      + _historical_diagnostic_reason(error), flush=True)
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+        if requested:
+            if any(row.get("type") == "native-regular" and row.get("publicId") == HISTORICAL_DIAGNOSTIC_PUBLIC_ID
+                   and row.get("status") == "verified" for row in report.get("rows", [])):
+                _run_historical_readonly_diagnostic(db_factory, diagnostic_source)
+            else:
+                print("pointify-regular-historical-diagnostic phase=inventory-target-proof result=not-verified", flush=True)
+        return _reply(start, "200 OK", report)
     return app
 
 

@@ -139,7 +139,12 @@ class DefaultAccountArchiveEditorTest {
         val result = checkNotNull(
             fixture.editor.backup(
                 fixture.archive,
-                AccountCopyBackup(fixture.first, fixture.archive.images, edited, mapOf(fixture.imageId to bytes))
+                AccountCopyBackup(
+                    fixture.first,
+                    fixture.archive.images,
+                    edited,
+                    mapOf(fixture.imageId to bytes)
+                )
             )
         )
         val updated = result.metadata.saved.single { it.id == fixture.first.id }
@@ -166,7 +171,10 @@ class DefaultAccountArchiveEditorTest {
         val local = source.copy(
             id = UUID.randomUUID().toString(),
             name = "Renamed local design",
-            design = source.design.copy(imageId = localId, expertRecipe = record.copy(imageId = localId))
+            design = source.design.copy(
+                imageId = localId,
+                expertRecipe = record.copy(imageId = localId)
+            )
         )
         val presence = accountCopyPresence(listOf(row), StudioState(saved = listOf(local)))
         assertEquals(setOf(row.key), presence.unresolved)

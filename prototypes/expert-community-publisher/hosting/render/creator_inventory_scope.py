@@ -301,7 +301,123 @@ def _parse_request(env, reviewed_alias):
     return data["expectedRevision"], targets
 
 
-def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None):
+# Optional, one exact protected read-only diagnosis of the historical native Ring.
+# Never enables the historical owner redrive, writes an outcome, or dispatches.
+HISTORICAL_DIAGNOSTIC_FLAG = "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_DIAGNOSTIC_SOURCE"
+HISTORICAL_DIAGNOSTIC_SOURCE = "88999728a8735992caa3015ee1d1711ec394d8ba"
+HISTORICAL_DIAGNOSTIC_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
+HISTORICAL_DIAGNOSTIC_PUBLIC_ID = "fc6c87a5256ad7918494569979fbe6ff"
+_HISTORICAL_DIAGNOSTIC_PHASES = frozenset((
+    "owner-binding", "claim-current", "downstream-outcome", "native-prepare", "wire-pin",
+    "old-run", "old-jobs", "old-main", "old-candidate-ref", "native-receipt", "target-main",
+    "target-ref", "target-detail", "target-index", "target-creator", "target-events", "target-ledger",
+    "target-assets", "native-recheck", "target-recheck", "old-terminal-recheck", "rate-budget",
+    "all-preclaim-passed",
+))
+
+
+def _is_historical_diagnostic_request(reviewed_alias, revision, targets, approved_source):
+    return (approved_source == HISTORICAL_DIAGNOSTIC_SOURCE and reviewed_alias == HISTORICAL_DIAGNOSTIC_ALIAS
+            and _valid(revision, HEX) and any(target == {"type": "native-regular",
+                "publicId": HISTORICAL_DIAGNOSTIC_PUBLIC_ID} for target in targets))
+
+
+def _historical_diagnostic_binding(db, note):
+    def read(tx):
+        note("owner-binding")
+        scope = resolve_creator_enrollment(db, tx, HISTORICAL_DIAGNOSTIC_ALIAS)
+        ident = f"{scope.uid}_2"
+        if _opaque(scope, "regular", ident) != HISTORICAL_DIAGNOSTIC_PUBLIC_ID:
+            raise Unavailable()
+        binding_key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+        binding, = db.read(tx, ("regularGalleryStableSlots", binding_key), require_complete=True)
+        if (binding is None or binding.fields.get("designId") != ident
+                or binding.fields.get("authGeneration") != scope.generation
+                or not _valid(binding.fields.get("stableId"), HEX)):
+            raise Unavailable()
+        return binding.fields["stableId"], []
+    if getattr(db, "prefix", None) != PREFIX:
+        raise Unavailable()
+    return db.transact(read, read_only=True)
+
+
+def _historical_diagnostic_claim_read(db, stable, raw, note):
+    from regular_downstream_outcome import COLLECTION, _current, _key
+    key = _key(raw)
+    def read(tx):
+        note("claim-current")
+        _current(db, tx, raw, expected_stable=stable)
+        note("downstream-outcome")
+        row, = db.read(tx, (COLLECTION, key), require_complete=True)
+        if row is not None:
+            raise Unavailable()
+        return True, []
+    return db.transact(read, read_only=True)
+
+
+def _historical_diagnostic_reason(error):
+    from urllib.error import HTTPError, URLError
+    if isinstance(error, HTTPError):
+        return "http-" + str(error.code) if error.code in (400, 401, 403, 404, 429, 500, 502, 503, 504) else "http-other"
+    if isinstance(error, TimeoutError):
+        return "deadline"
+    if isinstance(error, (OSError, URLError)):
+        return "network"
+    if isinstance(error, (ValueError, KeyError, TypeError, Unavailable)):
+        return "proof-rejected"
+    return "unavailable"
+
+
+def _run_historical_readonly_diagnostic(db_factory, approved_source, *, github=None, emit=print):
+    from gallery_event_review_receiver import PublicGithub, prove_historical_prewrite_absence
+    from regular_downstream_outcome import HISTORICAL_WIRE_SHA256
+    from regular_event_runtime import _result, _READ_SECONDS
+    from regular_event_v2_adapter import _decode, prepare_from_committed, receive_current
+    phase = "owner-binding"
+    def note(value):
+        nonlocal phase
+        if value not in _HISTORICAL_DIAGNOSTIC_PHASES:
+            raise Unavailable()
+        phase = value
+    def log(message):
+        emit("pointify-regular-historical-diagnostic " + message, flush=True)
+    if approved_source != HISTORICAL_DIAGNOSTIC_SOURCE:
+        return None
+    try:
+        with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+            stable = _historical_diagnostic_binding(db_factory(), note)
+            note("native-prepare")
+            candidate = prepare_from_committed(db_factory(), stable, enabled=True)
+            raw = candidate.dispatch_inputs()["event"]
+        note("wire-pin")
+        decoded = json.loads(raw)
+        if (decoded.get("creatorAlias") != HISTORICAL_DIAGNOSTIC_ALIAS or decoded.get("publicationId") != HISTORICAL_DIAGNOSTIC_PUBLIC_ID
+                or not raw.isascii()):
+            raise Unavailable()
+        _decode(raw)
+        wire_digest = sha256(raw.encode("ascii")).hexdigest()
+        log("wireSha256=" + wire_digest)
+        if wire_digest != HISTORICAL_WIRE_SHA256:
+            raise Unavailable()
+        def native(wire):
+            with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                return _result(receive_current(db_factory(), wire, enabled=True))
+        # The normal proof returns a post-claim closure; never invoke it here.
+        # No claim, mutation, dispatch, token mint, or broad reset exists in this path.
+        prove_historical_prewrite_absence(raw, approved_source, native, github or PublicGithub(), note=note)
+        # Same current-authority and outcome predicates as the actual claim, but
+        # execute in a separate read-only transaction and perform no CAS.
+        with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+            if _historical_diagnostic_claim_read(db_factory(), stable, raw, note) is not True:
+                raise Unavailable()
+        log("phase=all-preclaim-passed")
+        return True
+    except Exception as error:
+        log("phase=" + phase + " result=" + _historical_diagnostic_reason(error))
+        return False
+
+
+def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, diagnostic_source=None):
     from regular_gallery_github_read import _reply, _verify
     from regular_gallery_github_library import AUDIENCE, CLAIMS, OWNER_ID
 
@@ -317,20 +433,32 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None):
             revision, targets = _parse_request(env, reviewed_alias)
         except Exception:
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        requested = _is_historical_diagnostic_request(reviewed_alias, revision, targets, diagnostic_source)
         try:
             with gallery_deadline_scope(monotonic() + SECONDS):
                 report = read_creator_inventory_scope(db_factory(), reviewed_alias,
                             expected_revision=revision, targets=targets)
-            return _reply(start, "200 OK", report)
-        except Exception:
+        except Exception as error:
+            if requested:
+                print("pointify-regular-historical-diagnostic phase=inventory-target-proof result="
+                      + _historical_diagnostic_reason(error), flush=True)
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+        if requested:
+            if any(row.get("type") == "native-regular" and row.get("publicId") == HISTORICAL_DIAGNOSTIC_PUBLIC_ID
+                   and row.get("status") == "verified" for row in report.get("rows", [])):
+                _run_historical_readonly_diagnostic(db_factory, diagnostic_source)
+            else:
+                print("pointify-regular-historical-diagnostic phase=inventory-target-proof result=not-verified", flush=True)
+        return _reply(start, "200 OK", report)
     return app
 
 
 def make_github_creator_regular_inventory(db_factory, *, enabled=False, reviewed_alias=None):
+    from os import environ
     from regular_gallery_github_read import _FixedGithubKeys
     return _make_inventory(db_factory, _FixedGithubKeys() if enabled is True else None,
-                           enabled=enabled, reviewed_alias=reviewed_alias)
+                           enabled=enabled, reviewed_alias=reviewed_alias,
+                           diagnostic_source=environ.get(HISTORICAL_DIAGNOSTIC_FLAG))
 
 # Separate source-only route. No mount, setting, or authorization expansion.
 RECOVERY_ROUTE = "/api/expert/v2/gallery/library-creator-regular-recovery-asset"

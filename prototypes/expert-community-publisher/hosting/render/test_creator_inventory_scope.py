@@ -167,6 +167,147 @@ class CreatorInventoryScopeTest(TestCase):
             self.assertNotIn("completeWithinCreator", report)
 
 
+    def test_historical_diagnostic_exact_protected_target_only_and_response_unchanged(self):
+        alias, public, source = (inventory.HISTORICAL_DIAGNOSTIC_ALIAS,
+                                 inventory.HISTORICAL_DIAGNOSTIC_PUBLIC_ID,
+                                 inventory.HISTORICAL_DIAGNOSTIC_SOURCE)
+        target = {"type": "native-regular", "publicId": public}
+        request = {"schema": 1, "creatorAlias": alias, "expectedRevision": REV, "targets": [target]}
+        report = {"schema": 1, "kind": "creator-regular-exact-proof-scope", "creatorAlias": alias,
+                  "revision": REV, "rows": [target | {"status": "verified"}]}
+        db = FakeDB()
+        def response(enabled=True, diagnostic_source=source, authenticated=True, data=request, result=report):
+            body = json.dumps(data).encode("ascii")
+            status = []
+            env = {"PATH_INFO": inventory.ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                   "CONTENT_LENGTH": str(len(body)), "wsgi.input": BytesIO(body), "HTTP_AUTHORIZATION": "Bearer synthetic"}
+            with patch("regular_gallery_github_read._verify", return_value=authenticated), \
+                 patch.object(inventory, "read_creator_inventory_scope", return_value=result) as ordinary, \
+                 patch.object(inventory, "_run_historical_readonly_diagnostic", return_value=False) as probe:
+                app = inventory._make_inventory(lambda: db, object(), enabled=enabled, reviewed_alias=alias,
+                                                diagnostic_source=diagnostic_source)
+                payload = json.loads(b"".join(app(env, lambda code, headers: status.append(code))))
+                return status[0], payload, probe.call_count, ordinary.call_count
+        self.assertEqual(response(), ("200 OK", report, 1, 1))
+        self.assertEqual(response(diagnostic_source=None), ("200 OK", report, 0, 1))
+        self.assertEqual(response(diagnostic_source="a"*40), ("200 OK", report, 0, 1))
+        self.assertEqual(response(authenticated=False)[2:], (0, 0))
+        self.assertEqual(response(enabled=False)[2:], (0, 0))
+        self.assertEqual(response(data=request | {"creatorAlias": "f"*32})[2:], (0, 0))
+        self.assertEqual(response(data=request | {"targets": [{"type": "legacy-regular", "publicId": public}]} )[2], 0)
+        self.assertEqual(response(data=request | {"targets": [{"type": "native-regular", "publicId": "f"*32}]} )[2], 0)
+        self.assertEqual(response(data=request | {"targets": [], "expectedRevision": None})[2], 0)
+        self.assertEqual(response(result=report | {"rows": [target | {"status": "unresolved"}]} )[2], 0)
+        self.assertEqual(db.transactions, [])
+
+    def test_historical_binding_and_claim_read_use_exact_owner_and_shared_domain_key(self):
+        from regular_downstream_outcome import COLLECTION, _key
+        from regular_event_v2_adapter import PublicLocator
+        stable, ident = "d"*64, SCOPE.uid + "_2"
+        alias, public = inventory.HISTORICAL_DIAGNOSTIC_ALIAS, inventory.HISTORICAL_DIAGNOSTIC_PUBLIC_ID
+        scope = NS(alias=alias, uid=SCOPE.uid, generation=1)
+        event = {"schema": 2, "kind": "regular", "visibility": "current", "revision": 1,
+                 "wake": PublicLocator(alias, public).wake(), "fence": "a"*64, "commitment": "b"*64}
+        raw = json.dumps({"creatorAlias": alias, "publicationId": public, "event": event}, sort_keys=True, separators=(",", ":"))
+        key = _key(raw)
+        self.assertNotEqual(key, sha256(raw.encode("ascii")).hexdigest())
+        self.assertEqual(key, sha256(("pointify-regular-downstream-v1\n" + raw).encode("ascii")).hexdigest())
+        class BindingDB(FakeDB):
+            def __init__(self, outcome=None):
+                super().__init__()
+                self.outcome = outcome
+                self.paths = []
+            def read(self, tx, path, *, require_complete):
+                if require_complete is not True:
+                    raise AssertionError("incomplete read")
+                self.paths.append(path)
+                if path[0] == "regularGalleryStableSlots":
+                    return (NS(fields={"designId": ident, "authGeneration": 1, "stableId": stable}),)
+                if path == (COLLECTION, key):
+                    return (self.outcome,)
+                raise AssertionError("unexpected path")
+        with patch.object(inventory, "resolve_creator_enrollment", return_value=scope), \
+             patch.object(inventory, "_opaque", return_value=public):
+            db = BindingDB()
+            phases = []
+            self.assertEqual(inventory._historical_diagnostic_binding(db, phases.append), stable)
+            self.assertEqual(phases, ["owner-binding"])
+            self.assertEqual(db.transactions, [True])
+            self.assertEqual(len(db.paths), 1)
+        with patch("regular_downstream_outcome._current", return_value=object()) as current:
+            phases = []
+            db = BindingDB()
+            self.assertTrue(inventory._historical_diagnostic_claim_read(db, stable, raw, phases.append))
+            self.assertEqual(phases, ["claim-current", "downstream-outcome"])
+            self.assertEqual(db.paths, [(COLLECTION, key)])
+            self.assertEqual(db.transactions, [True])
+            current.assert_called_once_with(db, "synthetic-read-tx", raw, expected_stable=stable)
+            existing = BindingDB(outcome=object())
+            with self.assertRaises(inventory.Unavailable):
+                inventory._historical_diagnostic_claim_read(existing, stable, raw, phases.append)
+            self.assertEqual(existing.paths, [(COLLECTION, key)])
+            self.assertEqual(existing.transactions, [True])
+            stale = BindingDB()
+            current.side_effect = ValueError("synthetic stale source")
+            with self.assertRaises(ValueError):
+                inventory._historical_diagnostic_claim_read(stale, stable, raw, phases.append)
+            self.assertEqual(stale.paths, [])
+            self.assertEqual(stale.transactions, [True])
+
+    def test_historical_probe_never_calls_claim_postclaim_or_dispatch_even_on_success(self):
+        from regular_event_v2_adapter import PublicLocator
+        alias, public, source = (inventory.HISTORICAL_DIAGNOSTIC_ALIAS,
+                                 inventory.HISTORICAL_DIAGNOSTIC_PUBLIC_ID,
+                                 inventory.HISTORICAL_DIAGNOSTIC_SOURCE)
+        event = {"schema": 2, "kind": "regular", "visibility": "current", "revision": 1,
+                 "wake": PublicLocator(alias, public).wake(), "fence": "a"*64, "commitment": "b"*64}
+        raw = json.dumps({"creatorAlias": alias, "publicationId": public, "event": event}, sort_keys=True, separators=(",", ":"))
+        candidate = NS(dispatch_inputs=lambda: {"event": raw})
+        db = FakeDB()
+        called = []
+        def emit(message, *, flush):
+            called.append(message)
+        def denied_closure():
+            raise AssertionError("postclaim closure invoked")
+        def prove_ok(raw_arg, source_arg, native, github, *, note):
+            self.assertEqual((raw_arg, source_arg), (raw, source))
+            note("all-preclaim-passed")
+            return denied_closure
+        def prove_no(raw_arg, source_arg, native, github, *, note):
+            note("old-jobs")
+            raise ValueError("synthetic private exception must not be logged")
+        with patch.object(inventory, "_historical_diagnostic_binding", return_value="d"*64), \
+             patch.object(inventory, "_historical_diagnostic_claim_read", return_value=True) as read_claim, \
+             patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", sha256(raw.encode("ascii")).hexdigest()), \
+             patch("regular_event_v2_adapter.prepare_from_committed", return_value=candidate), \
+             patch.object(inventory, "gallery_deadline_scope", side_effect=lambda _: nullcontext()), \
+             patch("gallery_event_review_receiver.prove_historical_prewrite_absence", side_effect=prove_ok) as proof, \
+             patch("regular_downstream_outcome.claim_verified_historical_owner_redrive") as claim, \
+             patch("regular_event_runtime.make_gallery_event_sender") as sender:
+            self.assertIsNone(inventory._run_historical_readonly_diagnostic(lambda: db, "a"*40, github=object(), emit=emit))
+            proof.assert_not_called()
+            with patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", "0"*64):
+                self.assertFalse(inventory._run_historical_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
+            proof.assert_not_called()
+            read_claim.assert_not_called()
+            self.assertTrue(called[-1].endswith("phase=wire-pin result=proof-rejected"))
+            called.clear()
+            self.assertTrue(inventory._run_historical_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
+            self.assertEqual(len(called), 2)
+            self.assertIn("wireSha256=" + sha256(raw.encode("ascii")).hexdigest(), called[0])
+            self.assertTrue(called[1].endswith("phase=all-preclaim-passed"))
+            read_claim.assert_called_once()
+            claim.assert_not_called()
+            sender.assert_not_called()
+            proof.side_effect = prove_no
+            self.assertFalse(inventory._run_historical_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
+            self.assertTrue(called[-1].endswith("phase=old-jobs result=proof-rejected"))
+            read_claim.assert_called_once()
+            self.assertNotIn("synthetic private", str(called))
+            claim.assert_not_called()
+            sender.assert_not_called()
+            self.assertEqual(db.transactions, [])
+
     def _target(self, kind="legacy-regular", stored=None):
         stored = stored if stored is not None else asset()
         return {"type":kind, "publicId":PUBLIC, "stem":stored["descriptor"]["stem"],

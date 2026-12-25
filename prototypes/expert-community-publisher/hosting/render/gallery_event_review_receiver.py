@@ -17,7 +17,8 @@ from firestore_server import gallery_deadline_scope
 from gallery_event_app_sender import ACTOR_ID, API, REPO_ID, REPOSITORY
 from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, create_normal_review
 from regular_event_runtime import _result
-from regular_downstream_outcome import PHASES, record_verified_workflow_phase
+from regular_downstream_outcome import (PHASES, HISTORICAL_RUN_ID, HISTORICAL_SOURCE,
+    HISTORICAL_WIRE_SHA256, record_verified_workflow_phase)
 from regular_event_v2_adapter import _decode, receive_current
 from regular_gallery_dispatch import _NoRedirect
 from regular_gallery_github_library import (CLAIMS, EVENT_WRITER_AUDIENCE, EVENT_WRITER_ENVIRONMENT,
@@ -255,6 +256,49 @@ def prove_prewrite_absence(value, raw, read_native, github):
     first = check()
     need(read_native(raw) == receipt and check() == first)
 
+
+
+def prove_historical_prewrite_absence(raw, approved_source, read_native, github):
+    """One public historical wire; no trusted data from the owner request.
+
+    The old attempt lacks today's phase callback. Require its exact terminal
+    public run and job identities plus absence of both old and new candidate
+    refs and every target public artifact. Current main must be the explicitly
+    reviewed handshake source, distinct from the old pre-handshake source.
+    """
+    need(type(raw) is str and raw.isascii() and
+         sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256)
+    need(matches(approved_source, r"[a-f0-9]{40}") and approved_source != HISTORICAL_SOURCE)
+    _decode(raw)
+    wire = _json_text(raw)
+    old_branch = "automation/community-typed-event-" + HISTORICAL_SOURCE + "-" + wire["event"]["wake"]
+    path = "/actions/runs/" + HISTORICAL_RUN_ID
+    def old_terminal():
+        run = github.get(path)
+        need(type(run) is dict and str(run["id"]) == HISTORICAL_RUN_ID
+             and run["run_number"] == 6 and run["run_attempt"] == 1
+             and run["event"] == "workflow_dispatch" and run["status"] == "completed"
+             and run["conclusion"] == "failure" and run["head_branch"] == "main"
+             and run["head_sha"] == HISTORICAL_SOURCE
+             and run["path"] == ".github/workflows/community-cursor-library-event.yml"
+             and run["actor"]["id"] == int(ACTOR_ID)
+             and run["actor"]["login"] == "pointify-gallery-events[bot]"
+             and run["triggering_actor"]["id"] == int(ACTOR_ID)
+             and run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
+        job_report = github.get(path + "/attempts/1/jobs?per_page=100")
+        jobs = job_report["jobs"]
+        need(type(jobs) is list and 0 < len(jobs) <= 100 and job_report["total_count"] == len(jobs))
+        need(all(type(job) is dict and str(job["run_id"]) == HISTORICAL_RUN_ID
+                 and job["status"] == "completed" and job["conclusion"] in ("success", "skipped", "failure")
+                 for job in jobs))
+        failed = [job for job in jobs if job["conclusion"] == "failure"]
+        need(len(failed) == 1 and failed[0]["name"] == "stage-and-review-current-regular")
+        need(github.ref("main") == approved_source and
+             github.get("/git/ref/heads/" + quote(old_branch, safe="/"), missing=True) is None)
+        return run["id"], run["run_attempt"], tuple(sorted(job["id"] for job in jobs))
+    first = old_terminal()
+    prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, read_native, github)
+    need(old_terminal() == first)
 
 def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None, create=create_normal_review, record=record_verified_workflow_phase):
     def app(env,start):

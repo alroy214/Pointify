@@ -19,7 +19,7 @@ from gallery_event_v2_contract import (
     EventEnvelope, ObservedCommittedMarker, classify_against_current, prepare_envelope,
 )
 from regular_firestore_contract import (
-    DESIGN, PREFIX, _delivery_path, _delivery_row, _hex, _observe_regular_visibility,
+    DESIGN, PREFIX, CommittedRegularChoice, _delivery_path, _delivery_row, _hex, _observe_regular_visibility,
 )
 
 _ALIAS = re.compile(r"[a-f0-9]{32}")
@@ -148,7 +148,7 @@ def _locator(scope, slot):
     return PublicLocator(scope.alias, _opaque(scope, "regular", f"{scope.uid}_{slot}"))
 
 
-def _read_current(db, tx, scope, slot, *, expected_stable=None):
+def _read_current(db, tx, scope, slot, *, expected_stable=None, expected_choice=None):
     _need(type(slot) is int and 1 <= slot <= 10)
     observed, assets, version = _observe_regular_visibility(
         db, tx, scope.uid, slot, with_assets=True, with_descriptor=True, require_catalog_reverse=True,
@@ -159,6 +159,9 @@ def _read_current(db, tx, scope, slot, *, expected_stable=None):
     row, = db.read(tx, _delivery_path(stable), require_complete=True)
     delivery = _delivery_row(row, stable)
     _need(delivery is not None and delivery["visibility"] == "current" and delivery["sourceVersion"] == version)
+    if expected_choice is not None:
+        _need(type(expected_choice) is CommittedRegularChoice and expected_choice.visibility == "current"
+              and expected_choice.matches_pending(row, stable))
     title = generated_regular_title(assets["profile"], observed.get("profileSha256"))
     descriptor = assets["descriptor"]
     stem = "cursor-" + sha256(("pointify-regular-descriptor-stem-v1\n" + stable).encode("ascii")).hexdigest()
@@ -181,9 +184,12 @@ def _read_current(db, tx, scope, slot, *, expected_stable=None):
     return RegularEvent(locator, envelope, meta, assets["png"], assets["profile"])
 
 
-def prepare_from_committed(db, stable, *, enabled=False):
+def prepare_from_committed(db, stable, *, enabled=False, expected_choice=None):
     """Trusted post-commit sender seam. Same transaction re-proves all inputs."""
     _need(enabled is True and getattr(db, "prefix", None) == PREFIX and _hex(stable))
+    if expected_choice is not None:
+        _need(type(expected_choice) is CommittedRegularChoice and expected_choice.stable == stable
+              and expected_choice.visibility == "current")
 
     def read(tx):
         reverse, = db.read(tx, ("regularGalleryStableReverse", stable), require_complete=True)
@@ -199,7 +205,7 @@ def prepare_from_committed(db, stable, *, enabled=False):
         _need(owner is not None and _is_alias(owner.fields.get("alias")))
         scope = resolve_creator_enrollment(db, tx, owner.fields["alias"])
         _need(scope.uid == uid and scope.generation == generation)
-        result = _read_current(db, tx, scope, slot, expected_stable=stable)
+        result = _read_current(db, tx, scope, slot, expected_stable=stable, expected_choice=expected_choice)
         return result, []
 
     return db.transact(read, read_only=True)

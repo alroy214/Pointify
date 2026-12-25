@@ -1,13 +1,19 @@
 name: Pointify exact Regular native event fixtures
 on:
   pull_request:
-    branches: [deploy/pointify-expert-render-v2-preview]
+    branches: [deploy/pointify-expert-render-v2-preview, review/pointify-regular-v2-runtime-d14, review/regular-event-receiver-d15, review/regular-event-typed-sender-d15, review/regular-event-typed-mount-d15, review/current-gallery-app-pr-transport, review/current-gallery-app-pr-receiver]
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/regular-current-event-fixtures.yml'
       - 'prototypes/regular-gallery-final-artifact/**'
       - 'prototypes/expert-community-publisher/hosting/render/regular_event_runtime.py'
+      - 'prototypes/expert-community-publisher/hosting/render/render_wsgi.py'
+      - 'prototypes/expert-community-publisher/hosting/stage-preview.sh'
+      - 'prototypes/expert-community-publisher/hosting/test_render_configured_gallery_runtime.py'
       - 'prototypes/expert-community-publisher/hosting/render/gallery_event_app_sender.py'
+      - 'prototypes/expert-community-publisher/hosting/render/gallery_event_review_transport.py'
+      - 'prototypes/expert-community-publisher/hosting/render/gallery_event_review_receiver.py'
+      - 'prototypes/expert-community-publisher/hosting/render/test_gallery_event_review_receiver.py'
       - 'prototypes/expert-community-publisher/hosting/test_regular_gallery_delivery.py'
 permissions:
   contents: read
@@ -41,4 +47,8 @@ jobs:
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
             "$python_bin" -m unittest -v \
-            test_regular_gallery_delivery test_gallery_event_app_sender test_regular_gallery_github_library
+            test_regular_gallery_delivery test_gallery_event_app_sender test_regular_gallery_github_library \
+            test_render_configured_gallery_runtime test_gallery_event_review_receiver
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
+            "$python_bin" "$source_root/hosting/render/gallery_event_review_transport.py"

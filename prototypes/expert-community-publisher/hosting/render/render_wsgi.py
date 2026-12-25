@@ -12,6 +12,9 @@ REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
 SELECTED_LIBRARY = "/api/expert/v2/gallery/library-selected-regular"
 CREATOR_REGULAR_INVENTORY = "/api/expert/v2/gallery/library-creator-regular-inventory"
+CURRENT_REGULAR_EVENT = "/api/expert/v2/gallery/library-current-regular-event"
+CURRENT_REGULAR_REVIEW = "/api/expert/v2/gallery/current-regular-review"
+_CURRENT_REGULAR_REVIEW_RUNTIME = "POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1"
 LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gallery/library-asset",
                  "/api/expert/v2/gallery/library-catalog", "/api/expert/v2/gallery/library-bundle")
 _CREATOR_GUEST_RUNTIME = "POINTIFY_RENDER_CREATOR_PORTFOLIO_GUEST_V1"
@@ -28,6 +31,9 @@ _LIBRARY_WRITER_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_WRITER_OIDC_V1"
 _SELECTED_LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_SELECTED_REGULAR_WRITER_V1"
 _CREATOR_REGULAR_INVENTORY_RUNTIME = "POINTIFY_RENDER_GALLERY_CREATOR_REGULAR_INVENTORY_V1"
 _CREATOR_INVENTORY_ALIAS = "POINTIFY_RENDER_GALLERY_CREATOR_INVENTORY_ALIAS"
+_CURRENT_REGULAR_EVENT_RUNTIME = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2"
+_TYPED_REGULAR_EVENT_SENDER_RUNTIME = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2_TYPED_SENDER"
+_EVENT_APP_SENDER_RUNTIME = "POINTIFY_RENDER_GALLERY_EVENT_APP_SENDER_V1"
 _LEGACY_MIGRATION_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_MIGRATION_V1"
 _LEGACY_APPROVED_DESIGNS = "POINTIFY_RENDER_LEGACY_REGULAR_APPROVED_DESIGNS"
 _PREVIEW_RENDER = {
@@ -127,7 +133,8 @@ def _read_installed_guest_expert(client, ident):
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
                        regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
-                       creator_guest=None, legacy_owner_repair=None, selected_library=None, creator_regular_inventory=None):
+                       creator_guest=None, legacy_owner_repair=None, selected_library=None, creator_regular_inventory=None,
+                       current_regular_event=None, current_regular_review=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
@@ -158,6 +165,14 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if legacy_migration is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
             return bounded(legacy_migration, environ, start_response, limit=legacy_migration_active)
+        if path == CURRENT_REGULAR_REVIEW:
+            if current_regular_review is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(current_regular_review, environ, start_response, limit=library_active)
+        if path == CURRENT_REGULAR_EVENT:
+            if current_regular_event is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(current_regular_event, environ, start_response, limit=library_active)
         if path == CREATOR_REGULAR_INVENTORY:
             if creator_regular_inventory is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -273,6 +288,10 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                                  and len(creator_inventory_alias) == 32
                                  and all(c in "0123456789abcdef" for c in creator_inventory_alias))
     event_writer_enabled = library_enabled and os.getenv("POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1") == "1"
+    exact_regular_receiver_enabled = (event_writer_enabled and os.getenv(_CURRENT_REGULAR_EVENT_RUNTIME) == "1"
+                                      and os.getenv(_EVENT_APP_SENDER_RUNTIME) == "1")
+    current_review_enabled = (exact_regular_receiver_enabled and os.getenv(_CURRENT_REGULAR_REVIEW_RUNTIME) == "1"
+                              and os.getenv(_TYPED_REGULAR_EVENT_SENDER_RUNTIME) == "1")
     migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
@@ -297,6 +316,27 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         }
         if app_sender is not None:
             options = {"regular_gallery_event_sender": app_sender, "expert_gallery_event_sender": app_sender}
+        # The separate typed switch is off by default. When requested but not
+        # fully configured, retain pending delivery instead of using any broad
+        # legacy/credential fallback for a current or ambiguous marker.
+        if os.getenv(_TYPED_REGULAR_EVENT_SENDER_RUNTIME) == "1":
+            typed = None
+            if exact_regular_receiver_enabled and app_sender is not None:
+                from firestore_server import Firestore, gallery_read_deadline
+                from regular_event_runtime import configured_typed_regular_sender
+
+                def db_for_typed_event():
+                    # Called only after durable committed admission, inside the
+                    # exact sender's 40s read-only non-catalog transport scope.
+                    shared = gallery_read_deadline()
+                    if shared is None:
+                        raise ValueError("missing typed event deadline")
+                    return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
+
+                typed = configured_typed_regular_sender(None, app_sender, os.environ,
+                            preview_enabled=preview_enabled, proof_db_factory=db_for_typed_event)
+            options.pop("regular_gallery_credential", None)
+            options["regular_gallery_event_sender"] = typed if typed is not None else lambda _: False
         return make_client_wsgi(supplier or adc_supplier(), "backup",
                                 worker=worker if worker_enabled else None, **options)
 
@@ -477,6 +517,51 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         except Exception:
             return reply_library_unavailable(start)
 
+    @lru_cache(maxsize=1)
+    def current_regular_event_gateway():
+        from firestore_server import Firestore, gallery_read_deadline
+        from regular_event_runtime import configured_exact_regular_receiver
+
+        def db_for_current_regular_event():
+            # Called only after existing exact App writer authentication and
+            # bounded public locator parsing. Same non-catalog read-only scope.
+            shared = gallery_read_deadline()
+            if shared is None:
+                raise ValueError("missing current event deadline")
+            return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
+
+        return configured_exact_regular_receiver(db_for_current_regular_event, os.environ,
+                                                 preview_enabled=preview_enabled)
+
+    def current_regular_event(env, start):
+        try:
+            return current_regular_event_gateway()(env, start)
+        except Exception:
+            return reply_library_unavailable(start)
+
+    @lru_cache(maxsize=1)
+    def current_regular_review_gateway():
+        from firestore_server import Firestore, gallery_read_deadline
+        from regular_event_runtime import _enabled
+        from regular_gallery_github_read import _FixedGithubKeys
+        from gallery_event_review_receiver import make_current_review_receiver
+
+        def db_for_review():
+            shared = gallery_read_deadline()
+            if shared is None:
+                raise ValueError("missing current review deadline")
+            return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
+
+        # Separate opt-in; do not look at credentials on dormant or mismatched hosts.
+        active = current_review_enabled and _enabled(os.environ, preview_enabled)
+        return make_current_review_receiver(db_for_review, _FixedGithubKeys() if active else None, enabled=active)
+
+    def current_regular_review(env, start):
+        try:
+            return current_regular_review_gateway()(env, start)
+        except Exception:
+            return reply_library_unavailable(start)
+
     def reply_library_unavailable(start):
         from regular_gallery_github_read import _reply
         return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
@@ -545,6 +630,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             selected_library=selected_library if selected_library_enabled else None,
             creator_guest=creator_guest,
             creator_regular_inventory=creator_inventory if creator_inventory_enabled else None,
+            current_regular_event=current_regular_event if exact_regular_receiver_enabled else None,
+            current_regular_review=current_regular_review if current_review_enabled else None,
             legacy_migration=legacy_migration if migrate_enabled else None,
             legacy_owner_repair=owner_repair if owner_repair_enabled else None)
     # An app inherited from the arbiter retains the arbiter's PID.

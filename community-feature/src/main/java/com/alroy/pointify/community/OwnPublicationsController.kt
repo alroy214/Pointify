@@ -8,18 +8,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+enum class OwnGalleryDelivery { Unknown, Pending, Accepted }
+
+data class OwnGalleryDeliveryFeedback(val id: String, val incarnation: String, val status: OwnGalleryDelivery)
+
 data class OwnPublicationsState(
     val items: List<OwnPublication> = emptyList(),
     val busy: Boolean = false,
     val failure: CommunityFailure? = null,
     val loaded: Boolean = false,
-    val publishingId: String? = null
+    val publishingId: String? = null,
+    val galleryDelivery: OwnGalleryDeliveryFeedback? = null,
 )
 
 class OwnPublicationsController(
     private val repository: OwnPublicationsRepository,
     val expertCatalog: OwnExpertCatalogController? = null,
     val expertCatalogExpected: Boolean = false,
+    private val recoverRegularGallery: (suspend (OwnPublication) -> OwnGalleryDelivery)? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(OwnPublicationsState())
     val state = mutable.asStateFlow()
@@ -104,6 +110,40 @@ class OwnPublicationsController(
         launchAction(publishingId = id) {
             repository.publishOwnDraft(id, revision)
             repository.loadOwnPublications()
+        }
+    }
+
+    fun canRecoverGallery(item: OwnPublication): Boolean = recoverRegularGallery != null &&
+        item.status == PublicationStatus.PUBLISHED && item.thumbnail != null && item.sourceRevision != null &&
+        item.incarnation?.matches(Regex("[1-9][0-9]{0,10}:(0|[1-9][0-9]{0,8})")) == true
+
+    /** One explicit owner-detail action, never a new share or a catalog-wide recovery. */
+    fun recoverGallery(id: String, incarnation: String) {
+        val recover = recoverRegularGallery ?: return
+        if (closed || mutable.value.busy) return
+        val selected = mutable.value.items.singleOrNull { it.id == id && it.incarnation == incarnation }
+            ?.takeIf(::canRecoverGallery) ?: return
+        val generation = ++revision
+        mutable.value = mutable.value.copy(busy = true, galleryDelivery = null)
+        job = viewModelScope.launch {
+            var status = OwnGalleryDelivery.Unknown
+            try {
+                // Reuse the bounded owner-only authoritative read; only the chosen exact item proceeds.
+                val current = readForLocalLink(id)?.takeIf {
+                    canRecoverGallery(it) && it.incarnation == incarnation && it.sourceRevision == selected.sourceRevision
+                }
+                if (current != null && !closed && generation == revision) status = recover(current)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The current item may be stale or the server unavailable. Never try another target.
+            } finally {
+                if (!closed && generation == revision) {
+                    mutable.value = mutable.value.copy(busy = false,
+                        galleryDelivery = OwnGalleryDeliveryFeedback(id, incarnation, status))
+                    if (refreshPending) { refreshPending = false; refresh() }
+                }
+            }
         }
     }
 

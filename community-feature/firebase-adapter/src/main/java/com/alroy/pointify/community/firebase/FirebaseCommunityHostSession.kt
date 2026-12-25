@@ -104,7 +104,7 @@ class FirebaseCommunityHostSession(
         val receipt = foregroundDeletionReceipt ?: return false
         return nativeSparkApplication?.resumePendingDeletion(receipt, password) == true
     }
-    private var accountFencedForErasure: String? = null
+    @Volatile private var accountFencedForErasure: String? = null
     private var foregroundDeletionReceipt: String? = null
     private var checkedPendingUid: String? = null
     private var privacyForeground = false
@@ -303,6 +303,13 @@ class FirebaseCommunityHostSession(
         } else {
             null
         }
+
+    /** Exact owner-bound gallery wake status; not proof that the public image is visible. */
+    suspend fun regularGalleryDeliveryStatus(slot: Int, incarnation: String): RegularGalleryDelivery {
+        val uid = observedIdentity?.uid?.takeIf(::verifiedViewerOwns) ?: return RegularGalleryDelivery.Unknown
+        val status = regularHandoff?.deliveryStatus(uid, slot, incarnation) ?: RegularGalleryDelivery.Unknown
+        return if (verifiedViewerOwns(uid)) status else RegularGalleryDelivery.Unknown
+    }
 
     fun regularReplacementClient(uid: String): ExpertRecipePublicationClient? =
         regularFinalizer.takeIf { verifiedViewerOwns(uid) }

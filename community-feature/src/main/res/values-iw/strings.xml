@@ -20,7 +20,7 @@
     <string name="community_open_preview">פתיחת תצוגה מקדימה מקומית</string>
     <string name="community_preview_notice">תצוגה מקדימה אינה מחילה או שומרת את העיצוב.</string>
     <string name="community_report_design">דיווח על עיצוב</string>
-    <string name="community_publish_title">פרסום עיצוב</string>
+    <string name="community_publish_title">פרסם סמן</string>
     <string name="community_choose_design">בחירת עיצוב ששמרת</string>
     <string name="community_public_title">כותרת ציבורית (עד 40 תווים)</string>
     <string name="community_description">תיאור (עד 280 תווים)</string>
@@ -66,8 +66,8 @@
     <string name="community_status_draft">טיוטה</string>
     <string name="community_status_published">פורסם</string>
     <string name="community_status_hidden">מוסתר</string>
-    <string name="community_hide_design">הסתרת עיצוב</string>
-    <string name="community_hide_confirmation">להסתיר את העיצוב מהגלריה? לא יהיה אפשר לשתף אותו שוב כאן. מי שכבר הוריד אותו עשוי לשמור עותק.</string>
+    <string name="community_hide_design">הסתר סמן</string>
+    <string name="community_hide_confirmation">להסתיר את הסמן מהקהילה?</string>
     <string name="community_cancel">ביטול</string>
     <string name="community_error_connection">לא הצלחנו לטעון עיצובים מהקהילה. נסה שוב.</string>
     <string name="community_error_access">הפעולה הזו לא זמינה בקהילה כרגע. אפשר להמשיך להשתמש בעיצובים ששמרת.</string>
@@ -162,4 +162,5 @@
     <string name="community_discover_my_shapes">העיצובים שפרסמתי בגילוי עיצובים</string>
     <string name="community_my_shapes_clear_filter">העיצובים שפרסמתי · ניקוי סינון</string>
     <string name="community_avatar_expert">תמונת פרופיל אקספרט</string>
+    <string name="community_publish_prompt">לפרסם את הסמן בקהילה?</string>
 </resources>

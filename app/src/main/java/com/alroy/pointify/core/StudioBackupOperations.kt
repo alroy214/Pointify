@@ -207,7 +207,7 @@ internal fun StudioState.hasUnlinkedAccountCandidate(source: SavedPointer): Bool
             (
                 (local.design.imageId == null) == (source.design.imageId == null) &&
                     local.design.sameRestoredRecipeDesign(source.design, local.design.imageId)
-            )
+                )
         local.id !in linkedIds && similar
     }
 }

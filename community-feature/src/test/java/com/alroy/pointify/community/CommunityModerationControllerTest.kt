@@ -116,4 +116,52 @@ class CommunityModerationControllerTest {
         controller.close(); gallery.close()
     }
 
+    @Test fun verifiedViewerCanRestoreOnlyCurrentHiddenCreatorsWithoutSelectedMarker() = runTest(dispatcher) {
+        val hidden = mutableSetOf("creator", "unavailable", "viewer")
+        val restored = mutableListOf<String>()
+        val scopedCatalog = object : CommunityCatalogRepository by catalog {
+            override suspend fun loadIgnoredCreators() = hidden.toSet()
+        }
+        val scopedSocial = object : CommunitySocialRepository by social {
+            override suspend fun loadCreator(creatorId: String): CreatorProfile? =
+                if (creatorId == "creator") CreatorProfile(creatorId, "Creator", "") else null
+            override suspend fun setCreatorIgnored(creatorId: String, ignored: Boolean) {
+                assertFalse(ignored)
+                restored += creatorId
+                hidden.remove(creatorId)
+            }
+        }
+        val gallery = CommunityViewModel(scopedCatalog, scopedSocial)
+        val controller = CommunityModerationController(gallery, scopedSocial, scopedCatalog, reports, "viewer")
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        assertTrue(restored.isEmpty())
+        controller.openHiddenCreators(); runCurrent()
+        assertEquals(
+            listOf(HiddenCommunityCreator("creator", "Creator"), HiddenCommunityCreator("unavailable", null)),
+            controller.state.value.hiddenCreators,
+        )
+        controller.restoreHiddenCreator("viewer")
+        controller.restoreHiddenCreator("unlisted")
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        assertEquals(listOf("creator"), restored)
+        assertEquals(listOf(HiddenCommunityCreator("unavailable", null)), controller.state.value.hiddenCreators)
+        controller.restoreHiddenCreator("unavailable"); runCurrent()
+        assertEquals(listOf("creator", "unavailable"), restored)
+        assertEquals(emptyList<HiddenCommunityCreator>(), controller.state.value.hiddenCreators)
+        controller.close(); gallery.close()
+    }
+
+    @Test fun signedOutOrClosedControllerCannotOpenOrRestoreHiddenCreators() = runTest(dispatcher) {
+        val gallery = CommunityViewModel(catalog, social, canInteract = false)
+        val controller = CommunityModerationController(gallery, social, catalog, reports, "viewer")
+        controller.openHiddenCreators(); runCurrent()
+        assertNull(controller.state.value.hiddenCreators)
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        assertTrue(calls.isEmpty())
+        controller.close()
+        controller.openHiddenCreators(); runCurrent()
+        assertEquals(CommunityModerationUi(), controller.state.value)
+        gallery.close()
+    }
 }

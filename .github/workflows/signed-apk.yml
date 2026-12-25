@@ -58,7 +58,7 @@ permissions:
 jobs:
   signed-apk:
     needs: galaxy-store-apk
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.channel == 'stable' || inputs.channel == 'preview')
     runs-on: ubuntu-latest
     environment: pointify-signing
     steps:
@@ -236,7 +236,7 @@ jobs:
 
   publish-apk:
     needs: signed-apk
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.channel == 'stable' || inputs.channel == 'preview')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -249,7 +249,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_CHANNEL: ${{ inputs.channel || 'stable' }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)

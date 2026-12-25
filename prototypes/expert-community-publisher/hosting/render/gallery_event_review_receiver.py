@@ -300,6 +300,18 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github)
     prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, read_native, github)
     need(old_terminal() == first)
 
+    def recheck_after_claim():
+        # The complete double absence proof is already finished. After the
+        # irreversible claim, confirm the old run remains terminal and both
+        # source/ref fences still hold; the new protected writer separately
+        # rechecks its live target asset/index/ledger before mutation.
+        need(old_terminal() == first)
+        branch = "automation/community-typed-event-" + approved_source + "-" + wire["event"]["wake"]
+        need(github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
+        return True
+    return recheck_after_claim
+
+
 def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None,
                                  create=create_normal_review, record=record_verified_workflow_phase,
                                  authorize_review=verify_review_mutation_grant):

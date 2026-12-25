@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 
-from plan_typed_regular_gallery_event import ALIAS, HEX, STEM, _hash, _json, _matches
+from plan_typed_regular_gallery_event import ALIAS, HEX, STEM, COMMIT, _hash, _json, _matches
 from stage_typed_regular_candidate import _need, _pairs, _read_events, _validate_prior, _names
 from refresh_managed_public_cursor_library import _ledger_ids
 
@@ -45,6 +45,7 @@ def validate_retired_receipt(raw, receipt):
 
 @dataclass(frozen=True, repr=False)
 class RetirementPlan:
+    main_sha: str
     wake: str
     stem: str
     revision: int
@@ -56,20 +57,21 @@ class RetirementPlan:
     prior_digest: str
 
 
-def plan_retirement(raw, read_receipt, read_baseline, read_asset, *, enabled=False):
+def plan_retirement(raw, read_receipt, read_baseline, read_asset, *, expected_main=None, enabled=False):
     """No write callbacks or returned mutations; a plan cannot authorize removal.
 
-    read_baseline -> (context, release_id, inventory), using exact current main
+    read_baseline -> (current_main_sha, context, release_id, inventory), using exact current main
     and full fixed release inventory bracket; read_asset(release_id, name, id)
     returns the already public immutable asset bytes, never reconstructs content.
     Fresh proof and unchanged baseline must be repeated before future promotion.
     """
-    _need(enabled is True)
+    _need(enabled is True and _matches(expected_main, COMMIT))
     decode_retired(raw)
     first = deepcopy(read_receipt())
     wire, stem = validate_retired_receipt(raw, first)
     baseline = deepcopy(read_baseline())
-    context, release_id, inventory = baseline
+    observed_main, context, release_id, inventory = baseline
+    _need(observed_main == expected_main)
     index, pages, creators, asset_body, event_body = context
     _need(type(index) is str and type(pages) is dict and type(creators) is dict
           and type(asset_body) is str and type(event_body) is str and type(release_id) is int
@@ -101,5 +103,5 @@ def plan_retirement(raw, read_receipt, read_baseline, read_asset, *, enabled=Fal
         pair.append((name, identity))
     _need(pair[0][1][0] != pair[1][1][0])
     _need(first == read_receipt() and baseline == read_baseline() and first == read_receipt())
-    return RetirementPlan(wake, stem, wire["event"]["revision"], old["event"]["revision"], path,
+    return RetirementPlan(expected_main, wake, stem, wire["event"]["revision"], old["event"]["revision"], path,
                           release_id, tuple(pair), _hash(first), _hash(prior))

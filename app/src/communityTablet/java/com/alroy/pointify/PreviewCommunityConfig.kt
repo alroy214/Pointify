@@ -23,7 +23,8 @@ internal class PreviewCommunityConfig(
     val regularDurableWakeEnabled: Boolean = false,
     val ownerExpertCatalogEnabled: Boolean = false,
     val ownerExpertReadOrigin: String? = null,
-    val publicExpertAvatarEnabled: Boolean = false
+    val publicExpertAvatarEnabled: Boolean = false,
+    val expertCreatorSourceAliasEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -77,9 +78,16 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         ownerExpertReadOrigin = publicationOrigin.takeIf { ownerCatalogReady },
         publicExpertAvatarEnabled =
         ownerCatalogReady &&
-            json.opt("enablePublicExpertAvatar") == true
+            json.opt("enablePublicExpertAvatar") == true,
+        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin)
     )
 }.getOrNull()
+
+// Separate default-off gate: do not emit until the exact backend source proof is live.
+internal fun expertCreatorSourceAliasRequested(json: JSONObject, origin: String): Boolean =
+    json.opt("enableExpertMedia") == true &&
+        origin == "https://pointify-expert-preview-backup.onrender.com" &&
+        json.opt("enableExpertCreatorSourceAlias") == true
 
 // Intentionally not emitted by current Preview staging; activate only with proven guest rules.
 internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =

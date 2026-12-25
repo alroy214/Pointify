@@ -64,9 +64,7 @@ class NamedCursorSyncTest {
             compose.runOnIdle { online.value = false }
             compose.waitForIdle()
             runBlocking { persistence.saveDesign(localId, expected, StudioState().draft) }
-            compose.waitUntil(8_000) {
-                compose.onAllNodesWithText("Pending: 1").fetchSemanticsNodes().isNotEmpty()
-            }
+            awaitStagedOfflineSave(first)
             assertEquals(1, service.writes)
             compose.runOnIdle { service.session.value = null }
             compose.waitUntil(8_000) {
@@ -100,6 +98,16 @@ class NamedCursorSyncTest {
             assertEquals(2, service.writes)
         } finally {
             runBlocking { persistence.removeDesign(localId) }
+        }
+    }
+
+    private fun awaitStagedOfflineSave(sync: NamedCursorSync) {
+        compose.runOnIdle {
+            assertTrue("Queue staging failed", !sync.queueFailed)
+            assertEquals(1, sync.pending)
+        }
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText("Pending: 1").fetchSemanticsNodes().isNotEmpty()
         }
     }
 

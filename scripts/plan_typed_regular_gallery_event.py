@@ -45,6 +45,7 @@ TYPED_PHASES = frozenset({
     "receipt-body", "receipt-json", "receipt-schema", "receipt-assets", "receipt-commitment",
     "baseline", "release-inventory", "plan", "fresh", "preflight",
     "upload-first", "upload-second", "candidate-ref", "review",
+    "handshake-begin", "handshake-mutation", "handshake-failure",
 })
 _typed_phase = ContextVar("pointify_typed_gallery_phase", default="unexpected")
 

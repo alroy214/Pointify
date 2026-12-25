@@ -104,7 +104,9 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
                     if not callable(historical_preflight):
                         return None
                     # External terminal-run and absence proof occurs BEFORE the one-use CAS.
-                    historical_preflight(raw, historical_source, proof_db)
+                    recheck_after_claim = historical_preflight(raw, historical_source, proof_db)
+                    if not callable(recheck_after_claim):
+                        return None
                     claimed = claim_verified_historical_owner_redrive(scoped, stable, raw, historical_source)
                 else:
                     claimed = claim_verified_owner_redrive(scoped, stable, raw)
@@ -115,10 +117,11 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
                 fresh = prepare_from_committed(proof_db(), stable, enabled=True)
                 if fresh.dispatch_inputs() != claimed.dispatch_inputs() or fresh.dispatch_inputs()["event"] != raw:
                     return "pending"
-            # For the historical exception, re-prove exact old/current source and
-            # absence after the claim too. A lost/ambiguous proof remains consumed.
-            if historic:
-                historical_preflight(raw, historical_source, proof_db)
+            # Full absence was double-bracketed before claim. Fresh exact source
+            # above plus terminal old-run/current-ref recheck protects dispatch;
+            # the protected workflow independently rechecks live target writes.
+            if historic and recheck_after_claim() is not True:
+                return "pending"
             # One outbound attempt only. Unknown/rejected outcomes remain consumed.
             accepted = exact_sender(fresh) is True
             print("pointify-regular-downstream-redrive phase=" + ("accepted" if accepted else "pending"), flush=True)
@@ -148,7 +151,7 @@ def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_
         def native(wire):
             with gallery_deadline_scope(monotonic() + _READ_SECONDS):
                 return _result(receive_current(open_db(), wire, enabled=True))
-        prove_historical_prewrite_absence(raw, source, native, PublicGithub())
+        return prove_historical_prewrite_absence(raw, source, native, PublicGithub())
     return _typed_post_commit(db, make_gallery_event_sender(exact_regular=True), retirement_sender,
                               proof_db_factory=proof_db_factory, historical_source=historical_source,
                               historical_preflight=historical_preflight if historical_source else None)

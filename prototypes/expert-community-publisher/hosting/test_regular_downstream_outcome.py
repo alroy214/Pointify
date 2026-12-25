@@ -44,6 +44,8 @@ class DownstreamOutcomeTest(unittest.TestCase):
             outcome.transition(partial, KEY, SOURCE, "10", "prewrite_failed")
         with self.assertRaises(ValueError):
             outcome.transition(partial, KEY, SOURCE, "10", "begun")
+        with self.assertRaises(ValueError):
+            outcome.transition(partial, KEY, SOURCE, "10", "mutation_started")
 
     def test_wrong_event_run_source_and_replayed_old_run_fail(self):
         for key, source, run in (("e" * 64, SOURCE, "10"), (KEY, NEXT, "10"), (KEY, SOURCE, "11")):
@@ -75,6 +77,9 @@ class DownstreamOutcomeTest(unittest.TestCase):
                     self.row = value
                 return result
         db = DB(self.failed())
+        for selector in (None, "", "wrong"):
+            with self.assertRaises(ValueError):
+                outcome.claim_verified_owner_redrive(db, selector, "exact")
         event = object()
         with patch.object(outcome, "_key", return_value=KEY), patch.object(outcome, "_current", return_value=event) as prove:
             self.assertIs(outcome.claim_verified_owner_redrive(db, STABLE, "exact"), event)

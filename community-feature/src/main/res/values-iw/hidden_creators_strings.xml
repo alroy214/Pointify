@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_hidden_creators">יוצרים שהוסתרו</string>
+    <string name="community_hidden_creators_empty">אין יוצרים מוסתרים</string>
+    <string name="community_hidden_creator_unknown">יוצר לא זמין</string>
+    <string name="community_hidden_creator_restore">שחזר</string>
+</resources>

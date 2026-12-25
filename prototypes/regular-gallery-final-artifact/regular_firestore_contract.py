@@ -763,6 +763,7 @@ class CommittedRegularChoice:
 class CommittedRegularDispatch:
     """Explicit server-only typed callback; old event dictionaries remain default."""
     callback: object
+    owner_redrive: object = None
 
     def __call__(self, choice):
         if type(choice) is not CommittedRegularChoice or not callable(self.callback):

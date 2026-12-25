@@ -46,7 +46,7 @@
     <string name="community_sign_in_google">המשך עם Google</string>
     <string name="community_google_unavailable">אי אפשר להתחבר באמצעות Google כאן. השתמש באימייל ובסיסמה.</string>
     <string name="community_google_no_account">אין חשבון Google זמין. הוסף חשבון בהגדרות Android או השתמש באימייל ובסיסמה.</string>
-    <string name="community_google_failed">לא הצלחנו להשלים את ההתחברות באמצעות Google. נסה שוב או השתמש באימייל ובסיסמה.</string>
+    <string name="community_google_failed">ההתחברות נכשלה. נסה שוב.</string>
     <string name="community_email">כתובת דוא״ל</string>
     <string name="community_password">סיסמה</string>
     <string name="community_reset_password">איפוס סיסמה</string>

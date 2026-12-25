@@ -41,6 +41,7 @@ MAX_MESSAGE = 1100
 # cache (17 + 6 + 6) and two spare public core reads. Fail before consumption
 # if the actual current shared GitHub budget cannot cover the route.
 HISTORICAL_REMAINING_CORE_READS = 36
+HISTORICAL_CONTENTS_READ_SOURCE = "POINTIFY_RENDER_GALLERY_HISTORICAL_CONTENTS_READ_SOURCE"
 NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
 
@@ -95,8 +96,9 @@ def _claims(value):
 class PublicGithub:
     """Fixed reads; the two historic Actions GETs use a scoped installation token.
 
-    All other content stays anonymous. Cache only immutable commit-addressed
-    data, per request. Credentials never reach refs, releases, or content URLs.
+    The separately gated historical content lane allows only the exact same
+    repository proof GETs. Ordinary content stays anonymous. Cache only
+    immutable commit-addressed data, per request; never forward redirects.
     """
     def __init__(self, request=None, *, historical_env=None, load_key=None, clock=time):
         self.open = request or build_opener(ProxyHandler({}), _NoRedirect()).open
@@ -104,6 +106,15 @@ class PublicGithub:
         self._commits = {}
         self.remaining = None
         self.actions_remaining = None
+        self.contents_remaining = None
+        self.authenticated_remaining = None
+        self._historical_contents = False
+        self._historical_source = None
+        self._historical_commit = None
+        self._historical_wire = None
+        self._contents_paths = set()
+        self._bound_files = None
+        self._bound_release = None
         self._historical_env = os.environ if historical_env is None else historical_env
         self._load_key = load_key or self._read_key
         self._clock = clock
@@ -126,7 +137,56 @@ class PublicGithub:
                  "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_REDRIVE_SOURCE",
                  "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_DIAGNOSTIC_SOURCE"))
              and all(env.get(key) == value for key, value in SCOPE.items()))
+        self._configure_contents(raw, source, for_actions=True)
         self._historical_allowed = True
+
+    def _configure_contents(self, raw, source, commit=None, *, for_actions=False):
+        env = self._historical_env
+        approved = env.get(HISTORICAL_CONTENTS_READ_SOURCE)
+        if not approved:
+            return
+        need(approved == source and matches(source, r"[a-f0-9]{40}") and source != HISTORICAL_SOURCE
+             and type(raw) is str and raw.isascii()
+             and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256
+             and all(env.get(key) == value for key, value in SCOPE.items())
+             and (commit is None or matches(commit, r"[a-f0-9]{40}")))
+        _decode(raw)
+        need(not self._historical_contents)
+        self._historical_wire = json.loads(raw, object_pairs_hook=pairs)
+        self._historical_contents = True
+        self._historical_source, self._historical_commit = source, commit
+        wake = self._historical_wire["event"]["wake"]
+        candidate = "automation/community-typed-event-" + source + "-" + wake
+        old_branch = "automation/community-typed-event-" + HISTORICAL_SOURCE + "-" + wake
+        self._contents_paths = {"/git/ref/heads/main", "/git/ref/heads/" + candidate,
+                                "/releases/tags/community-cursor-library"}
+        if for_actions:
+            self._contents_paths.add("/git/ref/heads/" + old_branch)
+        if commit is not None:
+            self._contents_paths.add("/commits/" + commit + "?per_page=100")
+
+    def begin_historical_review(self, value, raw):
+        # Only after protected OIDC and the exact durable review grant. A
+        # separately minted token here has contents:read only, never Actions.
+        if (type(raw) is str and raw.isascii()
+                and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256):
+            self._configure_contents(raw, value["source"], commit=value["commit"])
+
+    def bind_historical_files(self, receipt):
+        if not self._historical_contents:
+            return
+        wire = self._historical_wire
+        meta = receipt["metadata"]
+        need(receipt["event"] == wire["event"] and receipt["locator"] == wire["event"]["wake"]
+             and meta["creatorAlias"] == wire["creatorAlias"] and meta["publicationId"] == wire["publicationId"]
+             and matches(meta["stem"], r"cursor-[a-f0-9]{64}"))
+        handle = "pixel_otter_0260" if wire["creatorAlias"] == BRIDGE_ALIAS else "creator_" + wire["creatorAlias"]
+        files = (EVENTS, INDEX, LEDGER, LIBRARY+"/cursors/"+meta["stem"]+".md",
+                 LIBRARY+"/creators/"+handle+"/README.md")
+        need(self._bound_files is None or self._bound_files == files)
+        self._bound_files = files
+        refs = (self._historical_source,) if self._historical_commit is None else (self._historical_source, self._historical_commit)
+        self._contents_paths.update("/contents/" + quote(path, safe="/") + "?ref=" + ref for path in files for ref in refs)
 
     def _rate(self, headers):
         if headers is None or headers.get("X-RateLimit-Resource") != "core":
@@ -152,13 +212,16 @@ class PublicGithub:
         print(f"pointify-regular-historical-http lane={lane} http={error.code} remaining={remaining if remaining is not None else 'unknown'} reset={reset_bucket} retryAfter={retry_seconds}", flush=True)
 
     def _historical_token(self):
-        need(self._historical_allowed)
+        need(self._historical_allowed or self._historical_contents)
         if self._actions_token is None:
+            permissions = {"actions":"read"} if self._historical_allowed else {}
+            if self._historical_contents:
+                permissions["contents"] = "read"
             key = self._load_key()
             need(type(key) is bytes and 1 <= len(key) <= 8192)
             now = int(self._clock())
             assertion = jwt.encode({"iss": APP_ID, "iat": now - 30, "exp": now + 300}, key, algorithm="RS256")
-            req = Request(INSTALL, method="POST", data=canonical({"repository_ids": [REPO_ID], "permissions": {"actions": "read"}}).encode("ascii"), headers={
+            req = Request(INSTALL, method="POST", data=canonical({"repository_ids": [REPO_ID], "permissions": permissions}).encode("ascii"), headers={
                 "Authorization": "Bearer " + assertion, "Accept": "application/vnd.github+json", "Content-Type": "application/json",
                 "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "Pointify-Preview-Gallery-Historical-Read"})
             try:
@@ -172,7 +235,7 @@ class PublicGithub:
             decoded = json.loads(payload, object_pairs_hook=pairs)
             repos = decoded["repositories"]
             token = decoded["token"]
-            need(decoded["permissions"] in ({"actions":"read"}, {"actions":"read", "metadata":"read"})
+            need(decoded["permissions"] in (permissions, permissions | {"metadata":"read"})
                  and type(repos) is list and len(repos) == 1 and type(repos[0]) is dict
                  and repos[0].get("id") == REPO_ID and repos[0].get("full_name") == REPOSITORY
                  and type(token) is str and INSTALLATION_BEARER.fullmatch(token) is not None)
@@ -181,6 +244,14 @@ class PublicGithub:
 
     def require_remaining(self, minimum):
         need(type(minimum) is int and minimum > 0)
+        if self._historical_contents:
+            # Both authenticated lanes share the installation's core quota.
+            # Use the latest actual observation, never sum separate counters.
+            if (type(self.authenticated_remaining) is not int or self.authenticated_remaining < minimum + 2
+                    or type(self.contents_remaining) is not int or type(self.actions_remaining) is not int):
+                print("pointify-regular-historical-redrive phase=contents-rate-budget-unavailable", flush=True)
+                raise ValueError("unavailable")
+            return
         if type(self.remaining) is not int or self.remaining < minimum:
             print("pointify-regular-historical-redrive phase=rate-budget-unavailable", flush=True)
             raise ValueError("unavailable")
@@ -188,34 +259,42 @@ class PublicGithub:
             print("pointify-regular-historical-redrive phase=actions-rate-budget-unavailable", flush=True)
             raise ValueError("unavailable")
 
+    def _observe_lane(self, lane, headers):
+        remaining = self._rate(headers)
+        if lane == "actions":
+            self.actions_remaining = self.authenticated_remaining = remaining
+        elif lane == "contents":
+            self.contents_remaining = self.authenticated_remaining = remaining
+        else:
+            self.remaining = remaining
+
     def get(self, path, *, missing=False, limit=524288):
         actions = path.startswith("/actions/")
         old = "/actions/runs/" + HISTORICAL_RUN_ID
         if actions:
-            need(path in (old, old + "/attempts/1/jobs?per_page=100") and not missing)
+            need(self._historical_allowed and path in (old, old + "/attempts/1/jobs?per_page=100") and not missing)
+        contents = self._historical_contents and not actions
+        if contents:
+            need(path in self._contents_paths)  # no credential fallback or arbitrary URL
+        lane = "actions" if actions else "contents" if contents else "public"
         url = REPO + path
         headers = {"Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2026-03-10",
                    "User-Agent":"Pointify-Preview-Gallery-Review", "Cache-Control":"no-store"}
-        if actions:
-            self.actions_remaining = None
+        self._observe_lane(lane, None)
+        if actions or contents:
             headers["Authorization"] = "Bearer " + self._historical_token()
-        else:
-            self.remaining = None
         req = Request(url, method="GET", headers=headers)
         try:
             with self.open(req, timeout=4) as reply:
                 need(reply.status == 200 and reply.geturl() == url and not reply.headers.get("Link"))
-                if actions:
-                    self.actions_remaining = self._rate(reply.headers)
-                else:
-                    self.remaining = self._rate(reply.headers)
+                self._observe_lane(lane, reply.headers)
                 raw = reply.read(limit+1)
         except HTTPError as exc:
             if missing and exc.code == 404 and exc.geturl() == url:
-                self.remaining = self._rate(exc.headers)
+                self._observe_lane(lane, exc.headers)
                 return None
-            if self._historical_allowed:
-                self._log_rate_failure("actions" if actions else "public", exc)
+            if self._historical_allowed or self._historical_contents:
+                self._log_rate_failure(lane, exc)
             raise
         need(0 < len(raw) <= limit)
         return json.loads(raw, object_pairs_hook=pairs)
@@ -260,7 +339,12 @@ class PublicGithub:
     def assets(self, release):
         tag = self.get("/releases/tags/community-cursor-library")
         need(tag["id"] == release and tag["tag_name"] == "community-cursor-library" and tag["draft"] is False)
-        return self.get("/releases/"+str(release)+"/assets?per_page=100")
+        path = "/releases/"+str(release)+"/assets?per_page=100"
+        if self._historical_contents:
+            need(type(release) is int and release > 0 and (self._bound_release is None or self._bound_release == release))
+            self._bound_release = release
+            self._contents_paths.add(path)  # only the exact fixed-tag result, no binary route
+        return self.get(path)
 
 
 def _append_regular(text, table):
@@ -308,6 +392,8 @@ def observe(value, raw, read_native, github):
     creator = LIBRARY+"/creators/"+handle+"/README.md"
     detail = LIBRARY+"/cursors/"+stem+".md"
     wanted = frozenset((EVENTS,INDEX,LEDGER,detail,creator))
+    if isinstance(github, PublicGithub):
+        github.bind_historical_files(receipt)
     source, commit, wake = value["source"], value["commit"], wire["event"]["wake"]
     branch = "automation/community-typed-event-"+source+"-"+wake
     need(github.ref("main") == source and github.ref(branch) == commit)
@@ -372,6 +458,8 @@ def prove_prewrite_absence(value, raw, read_native, github, *, note=lambda _: No
     detail = LIBRARY + "/cursors/" + stem + ".md"
     handle = "pixel_otter_0260" if alias == BRIDGE_ALIAS else "creator_" + alias
     creator = LIBRARY + "/creators/" + handle + "/README.md"
+    if isinstance(github, PublicGithub):
+        github.bind_historical_files(receipt)
     def check():
         note("target-main")
         need(github.ref("main") == source)
@@ -504,6 +592,8 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
                 return _reply(start,"200 OK",{"status":"recorded"})
             with gallery_deadline_scope(monotonic()+40):
                 need(authorize_review(db_factory(), raw, value["source"], value["runId"]) is True)
+            if isinstance(reader, PublicGithub):
+                reader.begin_historical_review(value, raw)
             number=create(lambda:observe(value,raw,native or read_native,reader),enabled=True)
             need(type(number) is int and number>0)
         except Exception:

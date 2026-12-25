@@ -881,6 +881,67 @@ class SharedCreatorPublicationTest(unittest.TestCase):
                     invoke(db, callback, "finalize", body_override=body, render=renderer)
                     self.assertEqual(exact.call_count, 2)
 
+    def test_exact_historical_owner_claim_is_default_off_and_irrevocable(self):
+        from hashlib import sha256
+        from regular_event_runtime import _typed_post_commit
+        from regular_downstream_outcome import (COLLECTION, HISTORICAL_RUN_ID, HISTORICAL_SOURCE,
+            record_verified_workflow_phase)
+        for mode in ("disabled", "wrong-pin", "proof-fails", "post-claim-fails", "success"):
+            with self.subTest(mode=mode):
+                db = self.new_fixture()
+                exact, retirement = Mock(return_value=True), Mock(return_value=True)
+                ordinary = _typed_post_commit(db, exact, retirement)
+                renderer = Mock(side_effect=fixture_render)
+                self.assertEqual(invoke(db, ordinary, "finalize", creator_enrollment=True,
+                                        finalize_receipt=True, render=renderer)[1]["delivery"], "accepted")
+                raw = exact.call_args.args[0].dispatch_inputs()["event"]
+                original = dict(db.rows)
+                digest = sha256(raw.encode("ascii")).hexdigest()
+                pin = "a" * 64 if mode == "wrong-pin" else digest
+                next_source = "c" * 40
+                proof = Mock()
+                if mode == "proof-fails":
+                    proof.side_effect = ValueError("unproved historical absence")
+                if mode == "post-claim-fails":
+                    proof.side_effect = (None, ValueError("uncertain after claim"))
+                body = {"incarnation": INCARNATION, "deliveryReceipt": 1}
+                with (patch("regular_event_runtime.HISTORICAL_WIRE_SHA256", pin),
+                      patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", pin)):
+                    callback = _typed_post_commit(db, exact, retirement,
+                        historical_source=None if mode == "disabled" else next_source, historical_preflight=proof)
+                    # A stale incarnation never reaches the public proof or the claim.
+                    self.assertEqual(invoke(db, callback, "finalize",
+                        body_override={"incarnation":"1797724801:0","deliveryReceipt":1})[0], "409 Conflict")
+                    proof.assert_not_called()
+                    result = invoke(db, callback, "finalize", body_override=body, render=renderer)
+                    rows = [v.fields for k,v in db.rows.items() if k[0] == COLLECTION]
+                    self.assertEqual({k:v for k,v in db.rows.items() if k[0] != COLLECTION}, original)
+                    self.assertEqual(renderer.call_count, 1)
+                    retirement.assert_not_called()
+                    if mode in ("disabled", "wrong-pin", "proof-fails"):
+                        self.assertEqual(rows, [])
+                        exact.assert_called_once()
+                        self.assertEqual(proof.call_count, 1 if mode == "proof-fails" else 0)
+                        continue
+                    self.assertEqual(len(rows), 1)
+                    self.assertEqual((rows[0]["phase"], rows[0]["firstRunId"], rows[0]["firstSource"],
+                                      rows[0]["historicalNextSource"]),
+                                     ("redrive_claimed", HISTORICAL_RUN_ID, HISTORICAL_SOURCE, next_source))
+                    self.assertEqual(proof.call_count, 2)
+                    self.assertEqual(result[1]["delivery"], "accepted" if mode == "success" else "pending")
+                    self.assertEqual(exact.call_count, 2 if mode == "success" else 1)
+                    if mode == "success":
+                        newer = str(int(HISTORICAL_RUN_ID) + 1)
+                        with self.assertRaises(ValueError):
+                            record_verified_workflow_phase(db, raw, HISTORICAL_SOURCE, newer, "begun")
+                        with self.assertRaises(ValueError):
+                            record_verified_workflow_phase(db, raw, next_source, HISTORICAL_RUN_ID, "begun")
+                        self.assertTrue(record_verified_workflow_phase(db, raw, next_source, newer, "begun"))
+                        self.assertTrue(record_verified_workflow_phase(db, raw, next_source, newer, "prewrite_failed"))
+                    # No row reset or second outbound attempt on repeat (even ambiguous).
+                    invoke(db, callback, "finalize", body_override=body, render=renderer)
+                    self.assertEqual(exact.call_count, 2 if mode == "success" else 1)
+
     def test_typed_native_current_and_positively_retired_are_disjoint(self):
         from regular_event_runtime import _typed_post_commit
         from regular_firestore_contract import attempt_regular_delivery

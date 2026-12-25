@@ -302,28 +302,93 @@ jobs:
               del crop, im, raw
               print('native-selected-ring-visual=verified',flush=True)
 
+          def owner_list_stop(reason):
+              # Only fixed call-site reasons, never UI text or account data.
+              print('native-owner-list-stop=' + reason, flush=True)
+              raise ValueError('existing owner list not verified')
+
+          def owner_list_view(tree):
+              # In-memory equality only; never output other design labels or a UI dump.
+              return tuple((p.bounds(n), tuple(sorted(p.tags(n)))) for n in tree.iter('node')
+                           if n.get('package') == p.PACKAGE)
+
+          def owner_list_scroll(direction):
+              # Source-derived vertically scrolling account page; overlapping, small steps.
+              a,b = (1330,830) if direction == 'down' else (830,1330)
+              p.adb('shell','input','swipe','530',str(a),'530',str(b),'440',phase='existing owner list navigation')
+
           def selected_owner_detail():
               recovery_stage("verify_owner_profile", "native_account_check")
               tree = p.same_screen(lambda t: p.exact_handle_visible(t,OWNER),attempts=16)
               recovery_stage("find_existing_owner_section", "native_library_open")
-              section_seen = False
-              section_opened = False
+              # Find the existing controls without changing any owner design.
               for _ in range(10):
                   if p.find(tree,SECTION):
-                      section_seen = True
-                      if not p.find(tree,TITLE) and not section_opened:
-                          # This may be the existing collapsed account-designs button
-                          # or a nonclickable section heading; open it only if unique.
-                          try:
-                              action = p.nearest_action(tree,SECTION,'existing community designs section')
-                          except p.Incomplete:
-                              action = None
-                          if action is not None:
-                              recovery_stage("open_existing_owner_section", "native_library_open")
-                              p.tap_action(action,'open existing community designs only')
-                              section_opened = True
-                              tree = p.body()
-                  if section_seen and len(p.find(tree,TITLE)) == 1:
+                      break
+                  previous = owner_list_view(tree)
+                  owner_list_scroll('down')
+                  tree = p.body()
+                  if owner_list_view(tree) == previous:
+                      owner_list_stop('section_not_visible')
+              else:
+                  owner_list_stop('section_not_visible')
+              try:
+                  action = p.nearest_action(tree,SECTION,'existing community designs section')
+              except p.Incomplete:
+                  action = None
+              if action is not None:
+                  recovery_stage("open_existing_owner_section", "native_library_open")
+                  p.tap_action(action,'open existing community designs only')
+                  # ExpandableAccountDesigns replaces the button caption with Close
+                  # and displays a nonclickable section heading before loading rows.
+                  recovery_stage('wait_expanded_owner_section','native_library_open')
+                  try:
+                      tree = p.same_screen(lambda t: len(p.find(t,'Close')) == 1,attempts=12)
+                  except p.Incomplete:
+                      owner_list_stop('expansion_not_confirmed')
+                  # A just-expanded bottom-of-viewport button may leave its
+                  # own heading below the fold. Position that verified anchor
+                  # once, then require the heading before inspecting rows.
+                  close_control = p.find(tree,'Close')[0]
+                  if not p.find(tree,SECTION) and p.center(close_control)[1] > 980:
+                      owner_list_scroll('down')
+                      tree = p.body()
+                  if len(p.find(tree,SECTION)) != 1:
+                      owner_list_stop('expanded_heading_unavailable')
+              if len(p.find(tree,SECTION)) != 1:
+                  owner_list_stop('section_heading_ambiguous')
+              # Position the verified heading in the upper half only if close to the
+              # bottom: allow the first Regular card to become visible after load.
+              # Do not scan or advance through the asynchronous skeleton.
+              for _ in range(2):
+                  heads = p.find(tree,SECTION)
+                  if len(heads) != 1 or p.center(heads[0])[1] <= 980:
+                      break
+                  owner_list_scroll('down')
+                  tree = p.body()
+              if len(p.find(tree,SECTION)) != 1:
+                  owner_list_stop('section_beginning_unconfirmed')
+              recovery_stage('wait_existing_owner_rows','native_library_open')
+              deadline = time.monotonic()+35
+              while time.monotonic() < deadline:
+                  if any(p.find(tree,x) for x in ('Could not load designs','Action could not be completed. Refresh before retrying.')):
+                      owner_list_stop('list_load_failed')
+                  if any(p.find(tree,x) for x in ('No regular designs','No community designs yet.','Your creativity belongs here')):
+                      owner_list_stop('regular_list_empty')
+                  if any(p.find(tree,x) for x in ('Published','Draft','Hidden')):
+                      break
+                  time.sleep(.75)
+                  tree = p.body()
+              else:
+                  owner_list_stop('rows_not_loaded')
+              if len(p.find(tree,SECTION)) != 1:
+                  owner_list_stop('section_beginning_unconfirmed')
+              recovery_stage('scan_loaded_owner_rows','native_library_open')
+              for _ in range(16):
+                  matches = p.find(tree,TITLE)
+                  if len(matches) > 1:
+                      owner_list_stop('selected_title_ambiguous')
+                  if len(matches) == 1:
                       recovery_stage("validate_current_published_row", "native_duplicate_check")
                       tile = p.nearest_action(tree,TITLE,'existing Pointer 2 owned row')
                       if not (len(p.find(tile,TITLE)) == 1 and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 2')):
@@ -339,10 +404,14 @@ jobs:
                       if any(p.find(detail,x) for x in ('Hidden','Draft','No preview available',ACCEPTED,PENDING,UNKNOWN)):
                           raise ValueError('existing design detail not current or recovery already attempted')
                       return detail
-                  # Bounded scroll of the verified native owner page only.
-                  p.swipe('down')
+                  if p.find(tree,'Published Expert designs') or p.find(tree,'Expert designs unavailable'):
+                      owner_list_stop('regular_section_end_without_target')
+                  previous = owner_list_view(tree)
+                  owner_list_scroll('down')
                   tree = p.body()
-              raise ValueError('unique existing Pointer 2 not found in owner section')
+                  if owner_list_view(tree) == previous:
+                      owner_list_stop('no_scroll_progress_without_target')
+              owner_list_stop('bounded_scan_without_target')
 
           def public_exact_proof(stem):
               # Optional independently reviewed exact canonical stem only. No search over

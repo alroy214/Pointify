@@ -308,7 +308,7 @@ HISTORICAL_DIAGNOSTIC_SOURCE = "88999728a8735992caa3015ee1d1711ec394d8ba"
 HISTORICAL_DIAGNOSTIC_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
 HISTORICAL_DIAGNOSTIC_PUBLIC_ID = "fc6c87a5256ad7918494569979fbe6ff"
 _HISTORICAL_DIAGNOSTIC_PHASES = frozenset((
-    "owner-binding", "delivery-state", "downstream-outcome", "native-prepare", "wire-pin",
+    "owner-binding", "claim-current", "downstream-outcome", "native-prepare", "wire-pin",
     "old-run", "old-jobs", "old-main", "old-candidate-ref", "native-receipt", "target-main",
     "target-ref", "target-detail", "target-index", "target-creator", "target-events", "target-ledger",
     "target-assets", "native-recheck", "target-recheck", "old-terminal-recheck", "rate-budget",
@@ -322,8 +322,7 @@ def _is_historical_diagnostic_request(reviewed_alias, revision, targets, approve
                 "publicId": HISTORICAL_DIAGNOSTIC_PUBLIC_ID} for target in targets))
 
 
-def _historical_diagnostic_binding(db, note, wire_sha):
-    from regular_firestore_contract import _delivery_path, _delivery_row
+def _historical_diagnostic_binding(db, note):
     def read(tx):
         note("owner-binding")
         scope = resolve_creator_enrollment(db, tx, HISTORICAL_DIAGNOSTIC_ALIAS)
@@ -336,19 +335,23 @@ def _historical_diagnostic_binding(db, note, wire_sha):
                 or binding.fields.get("authGeneration") != scope.generation
                 or not _valid(binding.fields.get("stableId"), HEX)):
             raise Unavailable()
-        stable = binding.fields["stableId"]
-        note("delivery-state")
-        row, = db.read(tx, _delivery_path(stable), require_complete=True)
-        delivery = _delivery_row(row, stable)
-        if delivery is None or delivery["state"] != "accepted" or delivery["visibility"] != "current" or delivery["revision"] != 1:
-            raise Unavailable()
-        note("downstream-outcome")
-        outcome, = db.read(tx, ("regularGalleryDownstreamOutcome", wire_sha), require_complete=True)
-        if outcome is not None:
-            raise Unavailable()
-        return stable, []
+        return binding.fields["stableId"], []
     if getattr(db, "prefix", None) != PREFIX:
         raise Unavailable()
+    return db.transact(read, read_only=True)
+
+
+def _historical_diagnostic_claim_read(db, stable, raw, note):
+    from regular_downstream_outcome import COLLECTION, _current, _key
+    key = _key(raw)
+    def read(tx):
+        note("claim-current")
+        _current(db, tx, raw, expected_stable=stable)
+        note("downstream-outcome")
+        row, = db.read(tx, (COLLECTION, key), require_complete=True)
+        if row is not None:
+            raise Unavailable()
+        return True, []
     return db.transact(read, read_only=True)
 
 
@@ -382,7 +385,7 @@ def _run_historical_readonly_diagnostic(db_factory, approved_source, *, github=N
         return None
     try:
         with gallery_deadline_scope(monotonic() + _READ_SECONDS):
-            stable = _historical_diagnostic_binding(db_factory(), note, HISTORICAL_WIRE_SHA256)
+            stable = _historical_diagnostic_binding(db_factory(), note)
             note("native-prepare")
             candidate = prepare_from_committed(db_factory(), stable, enabled=True)
             raw = candidate.dispatch_inputs()["event"]
@@ -392,13 +395,21 @@ def _run_historical_readonly_diagnostic(db_factory, approved_source, *, github=N
                 or not raw.isascii()):
             raise Unavailable()
         _decode(raw)
-        log("wireSha256=" + sha256(raw.encode("ascii")).hexdigest())
+        wire_digest = sha256(raw.encode("ascii")).hexdigest()
+        log("wireSha256=" + wire_digest)
+        if wire_digest != HISTORICAL_WIRE_SHA256:
+            raise Unavailable()
         def native(wire):
             with gallery_deadline_scope(monotonic() + _READ_SECONDS):
                 return _result(receive_current(db_factory(), wire, enabled=True))
         # The normal proof returns a post-claim closure; never invoke it here.
         # No claim, mutation, dispatch, token mint, or broad reset exists in this path.
         prove_historical_prewrite_absence(raw, approved_source, native, github or PublicGithub(), note=note)
+        # Same current-authority and outcome predicates as the actual claim, but
+        # execute in a separate read-only transaction and perform no CAS.
+        with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+            if _historical_diagnostic_claim_read(db_factory(), stable, raw, note) is not True:
+                raise Unavailable()
         log("phase=all-preclaim-passed")
         return True
     except Exception as error:

@@ -3,6 +3,18 @@
   "packageName": "com.alroy.pointify.preview",
   "releases": [
     {
+      "version": "0.2.55",
+      "versionName": "0.2.55-preview-2141",
+      "versionCode": 102141,
+      "title": "Pointify Preview 2141",
+      "notes": "Signed combined Preview from PR #613: current-owner Regular gallery sync recovery, durable publication delivery receipts, and integrated tablet and Community fixes. Native UI and API 29/31/35/37 validation passed. Live public gallery completion and device installation remain separate checks. Preview only.",
+      "published": "2026-12-25T13:05:24Z",
+      "bytes": 6400753,
+      "sha256": "80351f6ea794d448e181ed3dfa1ec3e419c3da427cb08b88388516bdd6820686",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51786801922-1/Pointify.0.2.55.Preview.2141.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-51786801922-1"
+    },
+    {
       "version": "0.2.41",
       "versionName": "0.2.41-preview-1759",
       "versionCode": 101759,

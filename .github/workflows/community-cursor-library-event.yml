@@ -98,7 +98,7 @@ jobs:
           python-version: '3.12'
       - name: Install existing pinned image dependency
         run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
-      - name: Verify exactly one current Regular create plan without writes
+      - name: Verify one exact current Regular typed-ledger plan, without writes
         env:
           GH_TOKEN: ${{ github.token }}
           POINTIFY_LIBRARY_EVENT: ${{ inputs.event }}

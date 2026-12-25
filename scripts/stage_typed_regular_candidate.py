@@ -142,6 +142,8 @@ def plan_create(raw, receipt, context, inventory, release_id):
     _need(validate_receipt(raw, {"schema": 2, "kind": "current-regular-event", "locator": wire["event"]["wake"],
           "event": wire["event"], "metadata": meta, "pngSha256": png_digest, "profileSha256": profile_digest,
           "pngBase64": b64encode(png).decode("ascii"), "profileBase64": b64encode(profile).decode("ascii")}) == receipt)
+    # Only after exact receipt commitment validation, derive the safe existing Markdown handle.
+    display = display[1:]
     _need(type(title) is str and re.fullmatch(r"[A-Za-z ]{1,40}", title)
           and type(display) is str and re.fullmatch(r"[a-z][a-z0-9_]{2,63}", display))
     index, pages, creators, asset_body, event_body = context

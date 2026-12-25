@@ -1,7 +1,7 @@
 name: Pointify selective public library fixtures
 on:
   pull_request:
-    branches: [main, review/gallery-typed-event-create-plan, review/gallery-typed-event-create-writer]
+    branches: [main, review/gallery-typed-event-create-plan, review/gallery-typed-event-create-writer, review/gallery-typed-event-normal-pr, review/gallery-typed-retirement-plan]
     types: [opened, synchronize, reopened]
     paths:
       - .github/workflows/selective-public-library-fixtures.yml
@@ -20,6 +20,7 @@ on:
       - scripts/test_stage_event_cursor_library_workflow.py
       - scripts/stage_typed_regular_candidate.py
       - scripts/test_stage_typed_regular_candidate.py
+      - scripts/plan_typed_regular_retirement.py
 permissions:
   contents: read
 jobs:

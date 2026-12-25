@@ -67,6 +67,11 @@ class ExpertRecipeReview internal constructor(
 }
 
 /** A trusted Preview origin, never a link or a user setting. */
+internal fun exactRegularRecoveryBody(slot: Int, incarnation: String): JSONObject {
+    require(slot in 1..10 && incarnation.matches(Regex("[1-9][0-9]{0,10}:(0|[1-9][0-9]{0,8})")))
+    return JSONObject().put("incarnation", incarnation).put("deliveryReceipt", 1)
+}
+
 class ExpertRecipePublicationClient(
     origin: URI,
     private val session: suspend () -> Pair<String, String>
@@ -326,6 +331,16 @@ class ExpertRecipePublicationClient(
             publication.finalizationPath(), token, publication.finalizationBody().put("deliveryReceipt", 1),
             "application/json", regularMutation = true,
         )
+        require(session().first == owner)
+        return response.code == 200 && regularFinalizeWakeAccepted(JSONObject(response.bytes.decodeToString()))
+    }
+
+    /** Only the exact already-published owner incarnation; no candidate nonce or new write. */
+    internal suspend fun recoverRegularReceipt(ownerRequired: String, slot: Int, incarnation: String): Boolean {
+        val body = exactRegularRecoveryBody(slot, incarnation)
+        val (owner, token) = session()
+        require(owner == ownerRequired && token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val response = exchange("regular/slots/$slot/finalize", token, body, "application/json", regularMutation = true)
         require(session().first == owner)
         return response.code == 200 && regularFinalizeWakeAccepted(JSONObject(response.bytes.decodeToString()))
     }

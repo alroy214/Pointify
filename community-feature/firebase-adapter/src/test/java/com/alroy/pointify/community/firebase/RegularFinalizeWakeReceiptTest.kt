@@ -131,6 +131,11 @@ class RegularFinalizeWakeReceiptTest {
         assertEquals(RegularGalleryDelivery.Accepted, handoff.recoverExact(owner, 2, "100:1", ::request))
         assertEquals(listOf(Triple(owner, 2, "100:1")), calls)
         assertEquals(null, store.read(owner, 2))
+        // The same host may have accepted an old incarnation before a newer pending one appears.
+        val successor = handoff.remember(owner, 2, "101:2")
+        assertEquals(RegularGalleryDelivery.Unknown, handoff.recoverExact(owner, 2, "100:1", ::request))
+        assertEquals(successor, store.read(owner, 2))
+        assertEquals(listOf(Triple(owner, 2, "100:1")), calls)
     }
 
     @Test fun explicitRecoveryDoesNotReplacePendingReceiptOrAcceptRejectedSource() = runBlocking {

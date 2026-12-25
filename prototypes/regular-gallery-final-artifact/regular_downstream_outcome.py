@@ -4,8 +4,9 @@ Dispatch acceptance is not publication. These helpers deliberately do not change
 regularGalleryDelivery, render a marker, dispatch a job or grant authentication.
 A future mount must authenticate the existing Gallery App OIDC run/source before
 record_verified_workflow_phase; the owner mount must provide only the stable ID
-returned by its authenticated exact-current finalize transaction. No historical
-accepted event without a witnessed workflow begin can be reopened.
+returned by its authenticated exact-current finalize transaction. Ordinary recovery never reopens an accepted event without a witnessed begin.
+The separately gated historical repair is pinned to one exact reviewed public
+wire and consumes an absent downstream row only after external proof.
 """
 from hashlib import sha256
 import re
@@ -21,6 +22,10 @@ from regular_firestore_contract import (
 COLLECTION = "regularGalleryDownstreamOutcome"
 PHASES = frozenset(("begun", "mutation_started", "prewrite_failed"))
 _STATES = PHASES | {"redrive_claimed", "failed_final"}
+# Public canonical event wire digest and the known historical terminal run.
+HISTORICAL_WIRE_SHA256 = "b504782966c10bf312e3842d26d78890ef2e3fa1812a8bcc700a5d364d2dace5"
+HISTORICAL_RUN_ID = "51794936778"
+HISTORICAL_SOURCE = "e7515234b92b5b7b94042c6d5a48cc6f89103161"
 
 
 def _need(value):
@@ -43,12 +48,18 @@ def _key(raw):
 
 def _row(value, key):
     fields = {"schema", "wireHash", "firstRunId", "firstSource", "runId", "source", "attempt", "phase"}
-    _need(type(value) is dict and set(value) == fields and type(value["schema"]) is int
+    _need(type(value) is dict and set(value) in (fields, fields | {"historicalNextSource"})
+          and type(value["schema"]) is int
           and value["schema"] == 1 and value["wireHash"] == key
           and _run(value["firstRunId"]) and _run(value["runId"])
           and _sha(value["firstSource"]) and _sha(value["source"])
           and type(value["attempt"]) is int and value["attempt"] in (1, 2)
           and value["phase"] in _STATES)
+    if "historicalNextSource" in value:
+        _need(_sha(value["historicalNextSource"]) and value["historicalNextSource"] != HISTORICAL_SOURCE
+              and value["firstRunId"] == HISTORICAL_RUN_ID and value["firstSource"] == HISTORICAL_SOURCE
+              and (value["phase"] == "redrive_claimed" if value["attempt"] == 1
+                   else value["source"] == value["historicalNextSource"]))
     if value["attempt"] == 1:
         _need(value["runId"] == value["firstRunId"] and value["source"] == value["firstSource"]
               and value["phase"] != "failed_final")
@@ -68,7 +79,8 @@ def transition(before, key, source, run_id, phase):
                 "attempt": 1, "phase": phase}
     prior = _row(before, key)
     if prior["phase"] == "redrive_claimed":
-        _need(phase == "begun" and int(run_id) > int(prior["runId"]))
+        _need(phase == "begun" and int(run_id) > int(prior["runId"])
+              and ("historicalNextSource" not in prior or source == prior["historicalNextSource"]))
         return prior | {"runId": run_id, "source": source, "attempt": 2, "phase": "begun"}
     _need(prior["runId"] == run_id and prior["source"] == source)
     if prior["phase"] == phase:
@@ -152,4 +164,29 @@ def claim_verified_owner_redrive(db, stable, raw):
         _need(row is not None)
         consumed = claim(row.fields, key)
         return event, [db.write(path, consumed, version=row.version)]
+    return db.transact(write)
+
+def claim_verified_historical_owner_redrive(db, stable, raw, approved_source):
+    """Only the exact reviewed historical event after verified public absence.
+
+    The mounted owner caller must prove the known terminal run, exact source
+    and fresh GitHub target absence before reaching this transaction. No
+    outcome row may exist; no existing state (even failed) can be reset.
+    """
+    _need(type(stable) is str and re.fullmatch(r"[a-f0-9]{64}", stable) is not None)
+    _need(_sha(approved_source) and approved_source != HISTORICAL_SOURCE
+          and type(raw) is str and raw.isascii()
+          and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256)
+    key = _key(raw)
+    path = (COLLECTION, key)
+    def write(tx):
+        event = _current(db, tx, raw, expected_stable=stable)
+        row, = db.read(tx, path, require_complete=True)
+        _need(row is None)
+        consumed = {"schema": 1, "wireHash": key, "firstRunId": HISTORICAL_RUN_ID,
+                    "firstSource": HISTORICAL_SOURCE, "runId": HISTORICAL_RUN_ID,
+                    "source": HISTORICAL_SOURCE, "attempt": 1, "phase": "redrive_claimed",
+                    "historicalNextSource": approved_source}
+        _row(consumed, key)
+        return event, [db.write(path, consumed, exists=False)]
     return db.transact(write)

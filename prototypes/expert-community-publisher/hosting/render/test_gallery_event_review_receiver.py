@@ -6,6 +6,7 @@ import json
 from time import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -148,6 +149,63 @@ class CurrentReviewTest(unittest.TestCase):
         self.assertEqual(self.calls,[])  # no PR token mint or GitHub mutation
         self.value["phase"]="staged"
         self.assertEqual(self.request(record=record)[0],"400 Bad Request")
+
+    def test_historical_proof_exact_terminal_run_and_no_public_mutation(self):
+        raw = receiver.canonical(self.wire)
+        pin = sha256(raw.encode("ascii")).hexdigest()
+        old_path = "/actions/runs/" + receiver.HISTORICAL_RUN_ID
+        old_branch = "automation/community-typed-event-" + receiver.HISTORICAL_SOURCE + "-" + self.locator.wake()
+        run = {"id":int(receiver.HISTORICAL_RUN_ID), "run_number":6, "run_attempt":1,
+               "event":"workflow_dispatch", "status":"completed", "conclusion":"failure",
+               "head_branch":"main", "head_sha":receiver.HISTORICAL_SOURCE,
+               "path":".github/workflows/community-cursor-library-event.yml",
+               "actor":{"id":int(ACTOR_ID), "login":"pointify-gallery-events[bot]"},
+               "triggering_actor":{"id":int(ACTOR_ID)}, "repository":{"id":REPO_ID},
+               "head_repository":{"id":REPO_ID}}
+        jobs = [{"id":1,"run_id":int(receiver.HISTORICAL_RUN_ID),"status":"completed",
+                 "conclusion":"failure","name":"stage-and-review-current-regular"}]
+        original_get = self.get
+        old_exists = False
+        def historical_get(path, *, missing=False):
+            if path == old_path:
+                return run
+            if path == old_path + "/attempts/1/jobs?per_page=100":
+                return {"total_count":len(jobs), "jobs":jobs}
+            if path == "/git/ref/heads/" + old_branch and missing:
+                return {"present":True} if old_exists else None
+            return original_get(path, missing=missing)
+        with patch.object(receiver, "HISTORICAL_WIRE_SHA256", pin), patch.object(self, "get", side_effect=historical_get):
+            # Exact public absence is mandatory even when the historical run failed.
+            with self.assertRaises(ValueError):
+                receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            self.assets_rows = []
+            receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            old_exists = True
+            with self.assertRaises(ValueError):
+                receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            old_exists = False
+            self.branch_exists = True
+            with self.assertRaises(ValueError):
+                receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            self.branch_exists = False
+            for field, bad in (("run_attempt",2),("status","in_progress"),("conclusion","success"),
+                               ("head_sha","d"*40),("actor",{"id":0,"login":"not-bot"})):
+                with self.subTest(field=field):
+                    original = run[field]; run[field] = bad
+                    with self.assertRaises(ValueError):
+                        receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+                    run[field] = original
+            jobs[0]["status"] = "in_progress"
+            with self.assertRaises(ValueError):
+                receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            jobs[0]["status"] = "completed"
+            self.main = "d"*40
+            with self.assertRaises(ValueError):
+                receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            self.main = self.source
+            with self.assertRaises(ValueError):
+                receiver.prove_historical_prewrite_absence(raw + " ", self.source, self.native, self)
+        self.assertEqual(self.calls, [])  # no token mint, PR or asset mutation
 
     def test_exact_signed_event_to_normal_pr(self):
         self.assertEqual(self.request(),("200 OK",{"status":"review_created","number":42}))

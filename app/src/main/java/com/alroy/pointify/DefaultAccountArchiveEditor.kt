@@ -4,6 +4,7 @@ import com.alroy.pointify.core.AccountCopyBackup
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioBackupArchive
 import com.alroy.pointify.core.StudioBackupFiles
+import com.alroy.pointify.core.StudioBackups
 import com.alroy.pointify.core.withRestoredImageId
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -71,7 +72,7 @@ private fun StudioBackupArchive.exactBytes(): ByteArray? {
             tooLarge = { CloudBackupTooLargeException() }
         )
     }.toByteArray()
-    // The v1 format cannot encode every newer PointerDesign field. Never remove local data
+    // Archive formats cannot encode every newer PointerDesign field. Never remove local data
     // or replace account data when the written archive cannot reproduce the exact design.
     return bytes.takeIf { it.accountArchive().sameArchive(this) }
 }
@@ -123,5 +124,14 @@ private fun StudioBackupArchive.withReplacement(copy: AccountCopyBackup): Studio
     }
     val updated = copy.current.copy(design = copy.current.design.withRestoredImageId(targetImage))
     val saved = metadata.saved.map { if (it.id == updated.id) updated else it }
-    return withMembers(saved, metadata.favorites, available)
+    val replacement = withMembers(saved, metadata.favorites, available)
+    val recipe = updated.design.expertRecipe
+    val needsRecipeVersion = recipe != null &&
+        (metadata.version == StudioBackups.LEGACY_VERSION ||
+            (metadata.version == StudioBackups.RECIPE_VERSION && recipe.originalRasterSha256 != recipe.rasterSha256))
+    return if (needsRecipeVersion) {
+        replacement.copy(metadata = replacement.metadata.copy(version = StudioBackups.VERSION))
+    } else {
+        replacement
+    }
 }

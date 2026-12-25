@@ -271,8 +271,9 @@ def observe(value, raw, read_native, github):
     return StageProof(value["runId"],source,commit,wake,stem,alias,REPOSITORY,source,branch,(source,),wanted,True,True,True)
 
 
-def prove_prewrite_absence(value, raw, read_native, github):
+def prove_prewrite_absence(value, raw, read_native, github, *, note=lambda _: None):
     """Fresh exact public absence, independently checked before a failure grant."""
+    note("native-receipt")
     receipt = read_native(raw)
     wire, source = value["wire"], value["source"]
     need(receipt["event"] == wire["event"] and receipt["locator"] == wire["event"]["wake"])
@@ -286,28 +287,42 @@ def prove_prewrite_absence(value, raw, read_native, github):
     handle = "pixel_otter_0260" if alias == BRIDGE_ALIAS else "creator_" + alias
     creator = LIBRARY + "/creators/" + handle + "/README.md"
     def check():
-        need(github.ref("main") == source and github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
-        need(github.file(source, detail, missing=True) is None and stem not in github.file(source, INDEX)[1])
+        note("target-main")
+        need(github.ref("main") == source)
+        note("target-ref")
+        need(github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
+        note("target-detail")
+        need(github.file(source, detail, missing=True) is None)
+        note("target-index")
+        need(stem not in github.file(source, INDEX)[1])
+        note("target-creator")
         owner = github.file(source, creator, missing=True)
         need(owner is None or stem not in owner[1])
+        note("target-events")
         events = github.file(source, EVENTS, missing=True)
         if events is not None:
             records = _json_text(events[1])
             need(set(records) == {"schema", "events"} and records["schema"] == 1
                  and type(records["events"]) is dict and wake not in records["events"])
+        note("target-ledger")
         ledger = _json_text(github.file(source, LEDGER)[1])
         need(set(ledger) == {"schema", "release", "assets"} and ledger["schema"] == 1
              and type(ledger["release"]) is int and ledger["release"] > 0
              and type(ledger["assets"]) is list and not names & {r["name"] for r in ledger["assets"]})
+        note("target-assets")
         inventory = github.assets(ledger["release"])
         need(type(inventory) is list and not names & {r["name"] for r in inventory})
         return ledger["release"], inventory
     first = check()
-    need(read_native(raw) == receipt and check() == first)
+    note("native-recheck")
+    need(read_native(raw) == receipt)
+    second = check()
+    note("target-recheck")
+    need(second == first)
 
 
 
-def prove_historical_prewrite_absence(raw, approved_source, read_native, github):
+def prove_historical_prewrite_absence(raw, approved_source, read_native, github, *, note=lambda _: None):
     """One public historical wire; no trusted data from the owner request.
 
     The old attempt lacks today's phase callback. Require its exact terminal
@@ -315,6 +330,7 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github)
     refs and every target public artifact. Current main must be the explicitly
     reviewed handshake source, distinct from the old pre-handshake source.
     """
+    note("wire-pin")
     need(type(raw) is str and raw.isascii() and
          sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256)
     need(matches(approved_source, r"[a-f0-9]{40}") and approved_source != HISTORICAL_SOURCE)
@@ -323,6 +339,7 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github)
     old_branch = "automation/community-typed-event-" + HISTORICAL_SOURCE + "-" + wire["event"]["wake"]
     path = "/actions/runs/" + HISTORICAL_RUN_ID
     def old_terminal():
+        note("old-run")
         run = github.get(path)
         need(type(run) is dict and str(run["id"]) == HISTORICAL_RUN_ID
              and run["run_number"] == 6 and run["run_attempt"] == 1
@@ -334,6 +351,7 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github)
              and run["actor"]["login"] == "pointify-gallery-events[bot]"
              and run["triggering_actor"]["id"] == int(ACTOR_ID)
              and run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
+        note("old-jobs")
         job_report = github.get(path + "/attempts/1/jobs?per_page=100")
         jobs = job_report["jobs"]
         need(type(jobs) is list and 0 < len(jobs) <= 100 and job_report["total_count"] == len(jobs))
@@ -342,13 +360,19 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github)
                  for job in jobs))
         failed = [job for job in jobs if job["conclusion"] == "failure"]
         need(len(failed) == 1 and failed[0]["name"] == "stage-and-review-current-regular")
-        need(github.ref("main") == approved_source and
-             github.get("/git/ref/heads/" + quote(old_branch, safe="/"), missing=True) is None)
+        note("old-main")
+        need(github.ref("main") == approved_source)
+        note("old-candidate-ref")
+        need(github.get("/git/ref/heads/" + quote(old_branch, safe="/"), missing=True) is None)
         return run["id"], run["run_attempt"], tuple(sorted(job["id"] for job in jobs))
     first = old_terminal()
-    prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, read_native, github)
-    need(old_terminal() == first)
+    prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, read_native, github, note=note)
+    latest = old_terminal()
+    note("old-terminal-recheck")
+    need(latest == first)
+    note("rate-budget")
     github.require_remaining(HISTORICAL_REMAINING_CORE_READS)
+    note("all-preclaim-passed")
 
     def recheck_after_claim():
         # The complete double absence proof is already finished. After the

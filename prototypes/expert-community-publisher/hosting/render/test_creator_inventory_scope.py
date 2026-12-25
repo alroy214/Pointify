@@ -200,15 +200,22 @@ class CreatorInventoryScopeTest(TestCase):
         self.assertEqual(response(result=report | {"rows": [target | {"status": "unresolved"}]} )[2], 0)
         self.assertEqual(db.transactions, [])
 
-    def test_historical_binding_reads_only_exact_owner_slot_delivery_and_absent_outcome(self):
-        from regular_downstream_outcome import HISTORICAL_WIRE_SHA256
-        stable = "d"*64
-        ident = SCOPE.uid + "_2"
-        scope = NS(alias=inventory.HISTORICAL_DIAGNOSTIC_ALIAS, uid=SCOPE.uid, generation=1)
+    def test_historical_binding_and_claim_read_use_exact_owner_and_shared_domain_key(self):
+        from regular_downstream_outcome import COLLECTION, _key
+        from regular_event_v2_adapter import PublicLocator
+        stable, ident = "d"*64, SCOPE.uid + "_2"
+        alias, public = inventory.HISTORICAL_DIAGNOSTIC_ALIAS, inventory.HISTORICAL_DIAGNOSTIC_PUBLIC_ID
+        scope = NS(alias=alias, uid=SCOPE.uid, generation=1)
+        event = {"schema": 2, "kind": "regular", "visibility": "current", "revision": 1,
+                 "wake": PublicLocator(alias, public).wake(), "fence": "a"*64, "commitment": "b"*64}
+        raw = json.dumps({"creatorAlias": alias, "publicationId": public, "event": event}, sort_keys=True, separators=(",", ":"))
+        key = _key(raw)
+        self.assertNotEqual(key, sha256(raw.encode("ascii")).hexdigest())
+        self.assertEqual(key, sha256(("pointify-regular-downstream-v1\n" + raw).encode("ascii")).hexdigest())
         class BindingDB(FakeDB):
-            def __init__(self, outcome=None, state="accepted"):
+            def __init__(self, outcome=None):
                 super().__init__()
-                self.outcome, self.state = outcome, state
+                self.outcome = outcome
                 self.paths = []
             def read(self, tx, path, *, require_complete):
                 if require_complete is not True:
@@ -216,24 +223,36 @@ class CreatorInventoryScopeTest(TestCase):
                 self.paths.append(path)
                 if path[0] == "regularGalleryStableSlots":
                     return (NS(fields={"designId": ident, "authGeneration": 1, "stableId": stable}),)
-                if path == ("regularGalleryDelivery", stable):
-                    return (NS(version=DATE, fields={"schema": 1, "stableId": stable, "sourceVersion": DATE,
-                        "visibility": "current", "revision": 1, "state": self.state}),)
-                if path == ("regularGalleryDownstreamOutcome", HISTORICAL_WIRE_SHA256):
+                if path == (COLLECTION, key):
                     return (self.outcome,)
                 raise AssertionError("unexpected path")
         with patch.object(inventory, "resolve_creator_enrollment", return_value=scope), \
-             patch.object(inventory, "_opaque", return_value=inventory.HISTORICAL_DIAGNOSTIC_PUBLIC_ID):
+             patch.object(inventory, "_opaque", return_value=public):
             db = BindingDB()
             phases = []
-            self.assertEqual(inventory._historical_diagnostic_binding(db, phases.append, HISTORICAL_WIRE_SHA256), stable)
-            self.assertEqual(phases, ["owner-binding", "delivery-state", "downstream-outcome"])
+            self.assertEqual(inventory._historical_diagnostic_binding(db, phases.append), stable)
+            self.assertEqual(phases, ["owner-binding"])
             self.assertEqual(db.transactions, [True])
-            self.assertEqual(len(db.paths), 3)
-            for db in (BindingDB(outcome=object()), BindingDB(state="pending")):
-                with self.assertRaises(inventory.Unavailable):
-                    inventory._historical_diagnostic_binding(db, phases.append, HISTORICAL_WIRE_SHA256)
-                self.assertEqual(db.transactions, [True])
+            self.assertEqual(len(db.paths), 1)
+        with patch("regular_downstream_outcome._current", return_value=object()) as current:
+            phases = []
+            db = BindingDB()
+            self.assertTrue(inventory._historical_diagnostic_claim_read(db, stable, raw, phases.append))
+            self.assertEqual(phases, ["claim-current", "downstream-outcome"])
+            self.assertEqual(db.paths, [(COLLECTION, key)])
+            self.assertEqual(db.transactions, [True])
+            current.assert_called_once_with(db, "synthetic-read-tx", raw, expected_stable=stable)
+            existing = BindingDB(outcome=object())
+            with self.assertRaises(inventory.Unavailable):
+                inventory._historical_diagnostic_claim_read(existing, stable, raw, phases.append)
+            self.assertEqual(existing.paths, [(COLLECTION, key)])
+            self.assertEqual(existing.transactions, [True])
+            stale = BindingDB()
+            current.side_effect = ValueError("synthetic stale source")
+            with self.assertRaises(ValueError):
+                inventory._historical_diagnostic_claim_read(stale, stable, raw, phases.append)
+            self.assertEqual(stale.paths, [])
+            self.assertEqual(stale.transactions, [True])
 
     def test_historical_probe_never_calls_claim_postclaim_or_dispatch_even_on_success(self):
         from regular_event_v2_adapter import PublicLocator
@@ -258,6 +277,8 @@ class CreatorInventoryScopeTest(TestCase):
             note("old-jobs")
             raise ValueError("synthetic private exception must not be logged")
         with patch.object(inventory, "_historical_diagnostic_binding", return_value="d"*64), \
+             patch.object(inventory, "_historical_diagnostic_claim_read", return_value=True) as read_claim, \
+             patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", sha256(raw.encode("ascii")).hexdigest()), \
              patch("regular_event_v2_adapter.prepare_from_committed", return_value=candidate), \
              patch.object(inventory, "gallery_deadline_scope", side_effect=lambda _: nullcontext()), \
              patch("gallery_event_review_receiver.prove_historical_prewrite_absence", side_effect=prove_ok) as proof, \
@@ -265,15 +286,23 @@ class CreatorInventoryScopeTest(TestCase):
              patch("regular_event_runtime.make_gallery_event_sender") as sender:
             self.assertIsNone(inventory._run_historical_readonly_diagnostic(lambda: db, "a"*40, github=object(), emit=emit))
             proof.assert_not_called()
+            with patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", "0"*64):
+                self.assertFalse(inventory._run_historical_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
+            proof.assert_not_called()
+            read_claim.assert_not_called()
+            self.assertTrue(called[-1].endswith("phase=wire-pin result=proof-rejected"))
+            called.clear()
             self.assertTrue(inventory._run_historical_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
             self.assertEqual(len(called), 2)
             self.assertIn("wireSha256=" + sha256(raw.encode("ascii")).hexdigest(), called[0])
             self.assertTrue(called[1].endswith("phase=all-preclaim-passed"))
+            read_claim.assert_called_once()
             claim.assert_not_called()
             sender.assert_not_called()
             proof.side_effect = prove_no
             self.assertFalse(inventory._run_historical_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
             self.assertTrue(called[-1].endswith("phase=old-jobs result=proof-rejected"))
+            read_claim.assert_called_once()
             self.assertNotIn("synthetic private", str(called))
             claim.assert_not_called()
             sender.assert_not_called()

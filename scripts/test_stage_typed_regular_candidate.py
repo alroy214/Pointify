@@ -42,7 +42,7 @@ class WriterTest(TestCase):
         self.assertEqual(previous[self.old + ".png"], self.release.assets[self.old + ".png"])
         self.assertNotIn(self.old, files[LEDGER])
         creator = writer._creator_path("a" * 32)
-        self.assertIn("fixture_creator", files[creator])
+        self.assertIn("lunar_otter_1234", files[creator])
         self.assertIn(self.stem, files[creator])
         self.assertIn("Mint Arrow", files[writer.INDEX])
         self.assertEqual(len(writer._read_events(files[writer.EVENT_LEDGER])), 1)
@@ -102,7 +102,7 @@ class WriterTest(TestCase):
         self.receipt = wire.validate_receipt(self.raw, response)
 
     def test_exact_historical_bridge_preserves_reserved_block_and_expert(self):
-        self._bridge_receipt(writer.BRIDGE_NAME)
+        self._bridge_receipt("@" + writer.BRIDGE_NAME)
         path = writer._creator_path(writer.BRIDGE_ALIAS)
         present = ("# pixel_otter_0260\n\n## Regular\n\n<!-- pointify-reviewed-original-trio:start -->\n\n"
                    "No cursors listed in this category yet.\n\n<!-- pointify-reviewed-original-trio:end -->\n\n## Expert\n\nOriginal bytes\n")
@@ -115,11 +115,11 @@ class WriterTest(TestCase):
         self.assertNotIn("creator_" + writer.BRIDGE_ALIAS, self.candidate.staged[0][writer.INDEX])
 
     def test_wrong_bridge_name_or_legacy_collision_never_uploads(self):
-        legacy = f"{writer.LIBRARY_DIR}/creators/fixture_creator/README.md"
-        self.context = (*self.context[:2], {legacy: "# fixture_creator\n"}, *self.context[3:])
+        legacy = f"{writer.LIBRARY_DIR}/creators/lunar_otter_1234/README.md"
+        self.context = (*self.context[:2], {legacy: "# lunar_otter_1234\n"}, *self.context[3:])
         with self.assertRaises(writer.Unavailable):
             self.run_stage()
-        self._bridge_receipt("another_creator")
+        self._bridge_receipt("@swift_fox_0001")
         with self.assertRaises(writer.Unavailable):
             self.run_stage()
         self.assertFalse(self.trace)

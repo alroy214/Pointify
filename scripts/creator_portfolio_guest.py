@@ -58,8 +58,11 @@ def _regular_rows(db, tx, scope, check, note=lambda _: None):
         yield ident, row.version, date.value
 
 
-def _regular_proof(db, tx, ident, version, published, note):
-    asset = _read_creator_regular_assets(db, tx, ident, version, published, note=note)
+def _regular_proof(db, tx, ident, version, published, note, *, binding_probe=None):
+    if binding_probe is None:
+        asset = _read_creator_regular_assets(db, tx, ident, version, published, note=note)
+    else:
+        asset = _read_creator_regular_assets(db, tx, ident, version, published, note=note, binding_probe=binding_probe)
     descriptor = asset["descriptor"]
     if (descriptor["kind"] != "vector" or type(descriptor["caption"]) is not str
             or not 1 <= len(descriptor["caption"]) <= 80):
@@ -68,8 +71,22 @@ def _regular_proof(db, tx, ident, version, published, note):
 
 
 def _regular(db, tx, scope, check, note=lambda _: None):
-    for ident, version, published in _regular_rows(db, tx, scope, check, note=note):
-        yield _regular_proof(db, tx, ident, version, published, note)
+    # These masked existence probes only select native versus legacy proof.
+    # Batch all at most ten eligible source slots in the SAME transaction.
+    # Each full canonical proof below still revalidates source and binding.
+    rows = tuple(_regular_rows(db, tx, scope, check, note=note))
+    if not rows:
+        return
+    check()
+    note("regular-binding-probe")
+    paths = tuple(path for ident, _, _ in rows for path in _binding_probe_paths(ident))
+    probes = db.read(tx, *paths, mask=["schema"], require_complete=True)
+    if len(probes) != len(paths):
+        raise Unavailable()
+    for index, (ident, version, published) in enumerate(rows):
+        check()
+        pair = tuple(probes[index * 2:index * 2 + 2])
+        yield _regular_proof(db, tx, ident, version, published, note, binding_probe=pair)
 
 
 def _regular_image(db, tx, scope, cursor, check, note):
@@ -94,11 +111,16 @@ def _regular_image(db, tx, scope, cursor, check, note):
     return png
 
 
-def _read_creator_regular_assets(db, tx, ident, version, published, note=lambda _: None):
+def _binding_probe_paths(ident):
     stable_key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
-    note("regular-binding-probe")
-    head, stable = db.read(tx, ("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable_key),
-                           mask=["schema"], require_complete=True)
+    return ("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable_key)
+
+
+def _read_creator_regular_assets(db, tx, ident, version, published, note=lambda _: None, *, binding_probe=None):
+    if binding_probe is None:
+        note("regular-binding-probe")
+        binding_probe = db.read(tx, *_binding_probe_paths(ident), mask=["schema"], require_complete=True)
+    head, stable = binding_probe
     if head is not None or stable is not None:
         note("regular-native-assets")
         return read_current_regular_catalog_assets(db, tx, ident, source_version=version, published_at=published)

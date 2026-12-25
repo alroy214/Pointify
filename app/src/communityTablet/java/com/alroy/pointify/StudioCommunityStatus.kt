@@ -92,9 +92,7 @@ private fun StudioCommunityStatusControl(
     val active = state.studioShares.phase(uid, profile)
     val community = LocalEditorCommunityIconContext.current
     val shared = community.exactAction
-    val label = if (active != StudioSharePhase.Publishing && shared != null &&
-        profile.design.imageId != null
-    ) {
+    val label = if (active != StudioSharePhase.Publishing && shared != null) {
         shared.label
     } else {
         studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
@@ -158,7 +156,7 @@ private fun activeShareCancellation(
 }
 
 @Composable
-private fun EditorCommunityStatusAction(
+internal fun EditorCommunityStatusAction(
     label: Int,
     community: EditorCommunityIconContext,
     readStatus: () -> Unit
@@ -174,10 +172,17 @@ private fun EditorCommunityStatusAction(
             R.string.studio_community_publish_action,
             publish
         )
+        explicit?.actionLabel == R.string.studio_community_check_status -> CommunityPublicationIcon(
+            label,
+            R.string.studio_community_check_status,
+            explicit.action
+        )
         explicit != null -> ConfirmedCommunityActionIcon(
             label,
             requireNotNull(explicit.actionLabel),
-            explicit.action
+            explicit.action,
+            explicit.secondaryActionLabel,
+            explicit.secondaryAction
         )
         review != null -> CommunityPublicationIcon(
             label,
@@ -225,14 +230,32 @@ private fun ExpertEditAction(
 }
 
 @Composable
-internal fun ConfirmedCommunityActionIcon(label: Int, actionLabel: Int, action: (() -> Unit)?) {
-    var confirm by remember(label, actionLabel) { mutableStateOf(false) }
-    CommunityPublicationIcon(label, actionLabel, action?.let { { confirm = true } })
-    if (confirm && action != null) {
-        CommunityEditorConfirmDialog(actionLabel, onDismiss = { confirm = false }, onConfirm = {
-            confirm = false
-            action()
-        })
+internal fun ConfirmedCommunityActionIcon(
+    label: Int,
+    actionLabel: Int,
+    action: (() -> Unit)?,
+    secondaryLabel: Int? = null,
+    secondaryAction: (() -> Unit)? = null
+) {
+    var confirm by remember(label, actionLabel, secondaryLabel) { mutableStateOf<Int?>(null) }
+    CommunityPublicationIcon(
+        label,
+        actionLabel,
+        action?.let { { confirm = actionLabel } },
+        secondaryLabel,
+        secondaryAction?.let { { confirm = secondaryLabel } }
+    )
+    val selectedLabel = confirm
+    val selected = if (selectedLabel == actionLabel) action else secondaryAction
+    if (selectedLabel != null && selected != null) {
+        CommunityEditorConfirmDialog(
+            selectedLabel,
+            onDismiss = { confirm = null },
+            onConfirm = {
+                confirm = null
+                selected()
+            }
+        )
     }
 }
 

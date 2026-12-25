@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -83,6 +86,126 @@ class StudioBackgroundShareTest {
         compose.onNodeWithTag("studio-community-hint-action").performClick()
         compose.onNodeWithTag("studio-community-confirm").performClick()
         compose.runOnIdle { assertEquals(2, calls) }
+    }
+
+    @Test
+    fun updateAndHideStaySeparateInBothPublishedMenus() {
+        val profile = SavedPointer("fixture-edited", "Test design", PointerDesign())
+        val actions = DesignActions(emptySet(), true, {}, {}, {})
+        var updates = 0
+        var hides = 0
+        val shared = StudioEditorCommunityState(
+            R.string.studio_community_published_local_edits,
+            action = { updates++ },
+            actionLabel = R.string.studio_community_update_action,
+            secondaryAction = { hides++ },
+            secondaryActionLabel = R.string.studio_community_hide_action
+        )
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    EditorCommunityShareMenu(
+                        profile,
+                        actions,
+                        {},
+                        profile.design,
+                        null,
+                        null,
+                        shared.label,
+                        shared
+                    )
+                    ConfirmedCommunityActionIcon(
+                        shared.label,
+                        requireNotNull(shared.actionLabel),
+                        shared.action,
+                        shared.secondaryActionLabel,
+                        shared.secondaryAction
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithTag("publish-saved-design").performClick()
+        compose.onNodeWithTag("studio-community-confirm").performClick()
+        compose.runOnIdle {
+            assertEquals(1, updates)
+            assertEquals(0, hides)
+        }
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithTag("editor-secondary-community-action").performClick()
+        compose.onNodeWithTag("studio-community-confirm").performClick()
+        compose.runOnIdle { assertEquals(1, hides) }
+        compose.onNodeWithTag("studio-community-status").performClick()
+        compose.onNodeWithTag("studio-community-hint-secondary").performClick()
+        compose.onNodeWithTag("studio-community-dismiss").performClick()
+        compose.runOnIdle { assertEquals(1, hides) }
+        compose.onNodeWithTag("studio-community-status").performClick()
+        compose.onNodeWithTag("studio-community-hint-secondary").performClick()
+        compose.onNodeWithTag("studio-community-confirm").performClick()
+        compose.runOnIdle {
+            assertEquals(1, updates)
+            assertEquals(2, hides)
+        }
+    }
+
+    @Test
+    fun readStatusRetryUsesSharedActionInsteadOfMutationOrFallback() {
+        val profile = SavedPointer("fixture-retry", "Test design", PointerDesign())
+        val actions = DesignActions(emptySet(), true, {}, {}, {})
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var retries = 0
+        var fallback = 0
+        var shared by mutableStateOf(
+            StudioEditorCommunityState(R.string.studio_community_checking)
+        )
+        val failed = StudioEditorCommunityState(
+            R.string.studio_community_status_unavailable,
+            action = {
+                retries++
+                shared = StudioEditorCommunityState(R.string.studio_community_checking)
+            },
+            actionLabel = R.string.studio_community_check_status
+        )
+        shared = failed
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    EditorCommunityShareMenu(
+                        profile,
+                        actions,
+                        {},
+                        profile.design,
+                        null,
+                        null,
+                        shared.label,
+                        shared
+                    )
+                    EditorCommunityStatusAction(
+                        shared.label,
+                        EditorCommunityIconContext(exactAction = shared),
+                        readStatus = { fallback++ }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("studio-community-status").performClick()
+        compose.onNodeWithTag("studio-community-hint-action").performClick()
+        compose.onNodeWithTag("studio-community-confirm").assertDoesNotExist()
+        compose.onNodeWithTag("studio-community-checking").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, retries)
+            assertEquals(0, fallback)
+            shared = failed
+        }
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithText(context.getString(R.string.studio_community_check_status))
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithTag("studio-community-confirm").assertDoesNotExist()
+        compose.onNodeWithTag("studio-community-checking").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(2, retries)
+            assertEquals(0, fallback)
+        }
     }
 
     @Test

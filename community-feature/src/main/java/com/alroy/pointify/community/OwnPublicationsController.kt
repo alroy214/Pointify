@@ -45,6 +45,23 @@ class OwnPublicationsController(
         return item
     }
 
+    /** Exact owner receipt and revision, with an authoritative read after the mutation. */
+    suspend fun changeExactLocalVisibility(
+        id: String,
+        incarnation: String,
+        generationMs: Long,
+        revision: String,
+        restore: Boolean
+    ): OwnPublication {
+        check(!closed)
+        repository.changeExactLocalVisibility(id, incarnation, generationMs, revision, restore)
+        val confirmed = checkNotNull(readForLocalLink(id))
+        val expected = if (restore) PublicationStatus.PUBLISHED else PublicationStatus.HIDDEN
+        check(confirmed.incarnation == incarnation && confirmed.status == expected)
+        publicationsChanged()
+        return confirmed
+    }
+
     /** Do not lose a confirmed publication update while another own-list operation is running. */
     fun publicationsChanged() {
         if (closed) return

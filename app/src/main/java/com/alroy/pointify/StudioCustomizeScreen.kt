@@ -153,10 +153,14 @@ internal fun EditorCommunityShareMenu(
         actions
     )
     val label = vectorCommunityState?.actionLabel
-    var confirm by remember(profile, communityStatus, label) { mutableStateOf(false) }
+    val secondary = vectorCommunityState?.secondaryAction
+    val secondaryLabel = vectorCommunityState?.secondaryActionLabel
+    var confirm by remember(profile, communityStatus, label, secondaryLabel) {
+        mutableStateOf<Int?>(null)
+    }
     val menuAction = action?.let {
         if (communityActionRequiresConfirmation(label)) {
-            { confirm = true }
+            { confirm = label }
         } else {
             it
         }
@@ -168,13 +172,21 @@ internal fun EditorCommunityShareMenu(
         menuAction,
         communityBlocker,
         communityStatus,
-        label
+        label,
+        secondaryLabel,
+        secondary?.let { { confirm = secondaryLabel } }
     )
-    if (confirm && action != null && label != null) {
-        CommunityEditorConfirmDialog(label, onDismiss = { confirm = false }, onConfirm = {
-            confirm = false
-            action()
-        })
+    val selectedLabel = confirm
+    val selected = if (selectedLabel == label) action else secondary
+    if (selectedLabel != null && selected != null) {
+        CommunityEditorConfirmDialog(
+            selectedLabel,
+            onDismiss = { confirm = null },
+            onConfirm = {
+                confirm = null
+                selected()
+            }
+        )
     }
 }
 

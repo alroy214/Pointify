@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -24,6 +25,7 @@ import com.alroy.pointify.core.SavedPointer
 import java.security.MessageDigest
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,7 +63,7 @@ private fun editableVectorCommunityState(
     val own = state.controllers?.ownPublications
     var reload by remember(owner, uid, profile.id) { mutableIntStateOf(0) }
     val phase = state.studioShares.phase(uid, profile)
-    val linkRevision = state.libraryLinkRevision
+    val revision = state.libraryLinkRevision
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, uid) {
         val observer = LifecycleEventObserver { _, event ->
@@ -70,34 +72,40 @@ private fun editableVectorCommunityState(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val loaded by produceState<EditorVectorServerState?>(
-        null, owner, uid, own, profile, exactSavedDesign, online, reload, linkRevision, phase
-    ) {
-        value = null
-        if (!online || own == null) {
-            value = EditorVectorServerState(R.string.studio_community_status_unavailable)
-            return@produceState
-        }
-        value = try {
-            val stored =
-                withContext(Dispatchers.IO) { readStoredPublicationLink(context, uid, profile.id) }
-            val known = (stored as? StoredPublicationLink.Known)?.link
-            val found = known?.let { own.readForLocalLink(it.id) }
-            check(state.owner === owner && owner.ownsExpertSlot(uid))
-            val source = state.bridge.reviewStudioVector(profile)
-            val current =
-                vectorEditorPublication(stored, found, source?.id.orEmpty(), exactSavedDesign)
-            val approvedLink = known?.takeIf { exactSavedDesign }
-            val target = if (approvedLink != null && found != null && source != null) {
-                updateTarget(owner, uid, approvedLink, found, current, source.id)
-            } else {
-                null
+    val loaded by key(owner, uid, own, profile, exactSavedDesign, online, reload, revision, phase) {
+        produceState<EditorVectorServerState?>(null) {
+            value = null
+            if (!online || own == null) {
+                value = EditorVectorServerState(R.string.studio_community_status_unavailable)
+                return@produceState
             }
-            EditorVectorServerState(current.label(), target)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            EditorVectorServerState(R.string.studio_community_status_unavailable)
+            value = try {
+                val stored = withContext(Dispatchers.IO) {
+                    readStoredPublicationLink(context, uid, profile.id)
+                }
+                val known = (stored as? StoredPublicationLink.Known)?.link
+                val found = known?.let { own.readForLocalLink(it.id) }
+                check(state.owner === owner && owner.ownsExpertSlot(uid))
+                val source = state.bridge.reviewStudioVector(profile)
+                val current =
+                    vectorEditorPublication(stored, found, source?.id.orEmpty(), exactSavedDesign)
+                val approvedLink = known?.takeIf { exactSavedDesign }
+                val target = if (approvedLink != null && found != null && source != null) {
+                    updateTarget(owner, uid, approvedLink, found, current, source.id)
+                } else {
+                    null
+                }
+                val visibility = if (approvedLink != null && found != null && source != null) {
+                    visibilityTarget(approvedLink, found, source.id)
+                } else {
+                    null
+                }
+                EditorVectorServerState(current.label(), target, visibility)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                EditorVectorServerState(R.string.studio_community_status_unavailable)
+            }
         }
     }
     return editorVectorButton(state, profile, owner, uid, phase, loaded) { reload++ }
@@ -112,8 +120,62 @@ private data class EditorReplacementTarget(
 
 private data class EditorVectorServerState(
     val label: Int,
-    val update: EditorReplacementTarget? = null
+    val update: EditorReplacementTarget? = null,
+    val visibility: EditorVisibilityTarget? = null
 )
+
+private data class EditorVisibilityTarget(
+    val link: LocalPublicationLink,
+    val revision: String,
+    val localSource: String,
+    val restore: Boolean
+)
+
+private fun visibilityTarget(
+    link: LocalPublicationLink,
+    row: OwnPublication,
+    source: String
+): EditorVisibilityTarget? {
+    val revision = row.sourceRevision
+    val status = link.statusOf(row, link.revision)
+    val eligible = status == PublicationStatus.PUBLISHED ||
+        (status == PublicationStatus.HIDDEN && row.canRestore)
+    return if (revision != null && eligible && row.thumbnail != null) {
+        EditorVisibilityTarget(link, revision, source, status == PublicationStatus.HIDDEN)
+    } else {
+        null
+    }
+}
+
+private suspend fun updateEditorVisibility(
+    state: NativeHostState,
+    profile: SavedPointer,
+    owner: FirebaseCommunityHostSession,
+    uid: String,
+    target: EditorVisibilityTarget
+): Int {
+    check(state.owner === owner && owner.ownsExpertSlot(uid))
+    val source = checkNotNull(state.bridge.reviewStudioVector(profile))
+    check(source.id == target.localSource)
+    val generation = checkNotNull(owner.shareOwnerGeneration(uid))
+    val own = checkNotNull(state.controllers?.ownPublications)
+    val row = own.changeExactLocalVisibility(
+        target.link.id,
+        target.link.incarnation,
+        generation,
+        target.revision,
+        target.restore
+    )
+    check(state.owner === owner && owner.shareOwnerGeneration(uid) == generation)
+    state.libraryLinkRevision++
+    state.controllers?.gallery?.refresh()
+    return vectorEditorPublication(
+        StoredPublicationLink.Known(target.link),
+        row,
+        source.id,
+        true
+    ).label()
+}
 
 private suspend fun updateTarget(
     owner: FirebaseCommunityHostSession,
@@ -137,6 +199,34 @@ private suspend fun updateTarget(
     }
 }
 
+private class EditorMutationState {
+    var busy by mutableStateOf(false)
+        private set
+    private var feedback by mutableStateOf<Pair<SavedPointer, Int>?>(null)
+
+    fun feedbackFor(profile: SavedPointer): Int? = feedback?.takeIf { it.first == profile }?.second
+
+    fun clear() {
+        feedback = null
+    }
+
+    fun run(scope: CoroutineScope, profile: SavedPointer, mutate: suspend () -> Int) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                feedback = profile to mutate()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                feedback = profile to R.string.studio_community_status_unavailable
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
 @Composable
 private fun editorVectorButton(
     state: NativeHostState,
@@ -150,43 +240,80 @@ private fun editorVectorButton(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val target = loaded?.update
-    var busy by remember(owner, uid, profile.id) { mutableStateOf(false) }
-    var feedback by remember(owner, uid, profile) { mutableStateOf<Int?>(null) }
-    val current = feedback ?: loaded?.label
+    val visibility = loaded?.visibility
+    val mutation = remember(owner, uid, profile.id) { EditorMutationState() }
+    val feedback = mutation.feedbackFor(profile)
     val send: () -> Unit = {
-        if (target != null && !busy) {
-            busy = true
-            scope.launch {
-                try {
-                    val status = replaceEditorVector(context, state, profile, owner, uid, target)
-                    feedback = status
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    feedback = R.string.studio_community_status_unavailable
-                } finally {
-                    busy = false
-                }
+        if (target != null) {
+            mutation.run(scope, profile) {
+                replaceEditorVector(context, state, profile, owner, uid, target).also { refresh() }
             }
         }
     }
+    val changeVisibility: () -> Unit = {
+        if (visibility != null) {
+            mutation.run(scope, profile) {
+                updateEditorVisibility(state, profile, owner, uid, visibility).also { refresh() }
+            }
+        }
+    }
+    val readStatus: () -> Unit = {
+        mutation.clear()
+        refresh()
+    }
+    return vectorEditorActionState(
+        feedback,
+        mutation.busy || phase == StudioSharePhase.Publishing,
+        loaded,
+        EditorActionHandlers(send, changeVisibility, readStatus)
+    )
+}
+
+private data class EditorActionHandlers(
+    val send: () -> Unit,
+    val changeVisibility: () -> Unit,
+    val readStatus: () -> Unit
+)
+
+private fun vectorEditorActionState(
+    feedback: Int?,
+    busy: Boolean,
+    loaded: EditorVectorServerState?,
+    handlers: EditorActionHandlers
+): StudioEditorCommunityState {
+    val current = feedback ?: loaded?.label
+    val ready = feedback == null || feedback == loaded?.label
+    val target = loaded?.update
+    val visibility = loaded?.visibility
+    val visibilityLabel = if (visibility?.restore == true) {
+        R.string.studio_community_restore_action
+    } else {
+        R.string.studio_community_hide_action
+    }
+    val visibilityReady = visibility != null && ready
     return when {
-        busy || phase == StudioSharePhase.Publishing ->
+        busy ->
             StudioEditorCommunityState(R.string.library_community_publishing)
         current == null -> StudioEditorCommunityState(R.string.studio_community_checking)
         current == R.string.studio_community_not_on_server ->
             StudioEditorCommunityState(current, allowNew = true)
-        target != null &&
-            (feedback == null || feedback == R.string.studio_community_status_unavailable) ->
-            StudioEditorCommunityState(
-                current,
-                action = send,
-                actionLabel = R.string.studio_community_update_action
-            )
-        else -> StudioEditorCommunityState(current, action = {
-            feedback = null
-            refresh()
-        })
+        target != null && ready -> StudioEditorCommunityState(
+            current,
+            action = handlers.send,
+            actionLabel = R.string.studio_community_update_action,
+            secondaryAction = handlers.changeVisibility.takeIf { visibilityReady },
+            secondaryActionLabel = visibilityLabel.takeIf { visibilityReady }
+        )
+        visibilityReady -> StudioEditorCommunityState(
+            current,
+            action = handlers.changeVisibility,
+            actionLabel = visibilityLabel
+        )
+        else -> StudioEditorCommunityState(
+            current,
+            action = handlers.readStatus,
+            actionLabel = R.string.studio_community_check_status
+        )
     }
 }
 

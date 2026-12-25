@@ -71,8 +71,9 @@ class StudioCommunityStatusIconTest {
             MaterialTheme {
                 CommunityPublicationIcon(
                     R.string.library_community_published,
-                    R.string.studio_community_hide_action
-                ) { hides++ }
+                    R.string.studio_community_hide_action,
+                    onAction = { hides++ }
+                )
             }
         }
         compose.onNodeWithText(title).assertDoesNotExist()
@@ -91,8 +92,9 @@ class StudioCommunityStatusIconTest {
             MaterialTheme {
                 CommunityPublicationIcon(
                     R.string.library_community_publishing,
-                    R.string.ui_cancel
-                ) { cancels++ }
+                    R.string.ui_cancel,
+                    onAction = { cancels++ }
+                )
             }
         }
         openHint()
@@ -171,8 +173,9 @@ class StudioCommunityStatusIconTest {
             MaterialTheme {
                 CommunityPublicationIcon(
                     R.string.library_community_share_verify,
-                    R.string.library_community_publish
-                ) { submissions++ }
+                    R.string.library_community_publish,
+                    onAction = { submissions++ }
+                )
             }
         }
         openHint()
@@ -212,9 +215,11 @@ class StudioCommunityStatusIconTest {
                 } else {
                     R.string.studio_community_hide_action
                 }
-                CommunityPublicationIcon(phase.intValue, action) {
-                    if (uploading) cancellations++ else hides++
-                }
+                CommunityPublicationIcon(
+                    phase.intValue,
+                    action,
+                    onAction = { if (uploading) cancellations++ else hides++ }
+                )
             }
         }
         openHint()
@@ -237,8 +242,9 @@ class StudioCommunityStatusIconTest {
             MaterialTheme {
                 CommunityPublicationIcon(
                     R.string.studio_community_not_on_server,
-                    R.string.studio_community_publish_action
-                ) { publications++ }
+                    R.string.studio_community_publish_action,
+                    onAction = { publications++ }
+                )
             }
         }
         compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)

@@ -120,7 +120,9 @@ internal fun EditorShareMenu(
     shareToCommunity: (() -> Unit)? = null,
     @StringRes communityBlocker: Int? = null,
     @StringRes communityStatus: Int? = null,
-    @StringRes communityActionLabel: Int? = null
+    @StringRes communityActionLabel: Int? = null,
+    @StringRes secondaryCommunityActionLabel: Int? = null,
+    secondaryCommunityAction: (() -> Unit)? = null
 ) {
     EditorTransferMenu(
         R.string.ui_share,
@@ -174,6 +176,17 @@ internal fun EditorShareMenu(
                 leadingIcon = { ActionGlyph(StudioGlyph.Community) },
                 modifier = Modifier.testTag("publish-saved-design")
             )
+        }
+        SecondaryCommunityMenuItem(secondaryCommunityActionLabel, secondaryCommunityAction, close)
+    }
+}
+
+@Composable
+private fun SecondaryCommunityMenuItem(label: Int?, action: (() -> Unit)?, close: () -> Unit) {
+    if (action != null && label != null) {
+        EditorMenuItem(label, StudioGlyph.Community.drawable, "editor-secondary-community-action") {
+            close()
+            action()
         }
     }
 }

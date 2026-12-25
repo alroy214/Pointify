@@ -282,6 +282,7 @@ jobs:
               assert not ring_signature(Image.new('RGB',(144,144),'#eeeeee'))
               assert not ring_signature(Image.new('RGB',(32,32),COLORS[1]))
               print('Synthetic Ring image checks passed (closed center and missing colors rejected)')
+              selector_self_test()
 
           def verify_tile_thumbnail(tile):
               # OwnDesignTile source: 8dp padding + 64dp thumbnail; emulator is
@@ -316,6 +317,112 @@ jobs:
               # Source-derived vertically scrolling account page; overlapping, small steps.
               a,b = (1330,830) if direction == 'down' else (830,1330)
               p.adb('shell','input','swipe','530',str(a),'530',str(b),'440',phase='existing owner list navigation')
+
+          def exact_regular_tile(tree):
+              # The native thumbnail and caption both announce the title. Resolve
+              # their smallest actual clickable Regular card, not label count.
+              parents = {child: parent for parent in tree.iter() for child in parent}
+              candidates = set()
+              for caption in p.find(tree,TITLE):
+                  node = caption
+                  for _ in range(6):
+                      if node is None or node.get('package') != p.PACKAGE or not p.inside(caption,node):
+                          break
+                      if node.get('scrollable') == 'true':
+                          break
+                      if (node.get('clickable') == 'true' and node.get('class') in
+                              ('android.view.View','android.widget.Button','android.widget.TextView') and
+                              p.find(node,TITLE) and p.find(node,'Actions for Pointer 2')):
+                          candidates.add(node)
+                          break
+                      node = parents.get(node)
+              if len(candidates) > 1:
+                  owner_list_stop('distinct_regular_rows_ambiguous')
+              if not candidates:
+                  return None
+              tile = next(iter(candidates))
+              if tile.get('enabled') != 'true' or not p.find(tile,'Published') or any(p.find(tile,x) for x in ('Hidden','Draft','No preview available')):
+                  owner_list_stop('selected_current_regular_row_ineligible')
+              return tile
+
+          def exact_owner_dialog(tree, before_retry=False):
+              # OwnDesignDetail repeats the title in its thumbnail. Find the
+              # smallest real modal ancestor containing title, status and Close.
+              # An owner-list row/page cannot qualify: its exact Actions button
+              # is absent in the dialog and any scrollable ancestor is excluded.
+              parents = {child: parent for parent in tree.iter() for child in parent}
+              candidates = set()
+              for caption in p.find(tree,TITLE):
+                  node = caption
+                  for _ in range(8):
+                      if node is None or node.get('package') != p.PACKAGE or not p.inside(caption,node):
+                          break
+                      if node.get('scrollable') == 'true' or p.find(node,'Actions for Pointer 2'):
+                          break
+                      if p.find(node,'Published') and p.find(node,'Close'):
+                          try:
+                              p.nearest_action(node,'Close','selected owner dialog Close')
+                              if before_retry:
+                                  p.nearest_action(node,RETRY,'single selected existing gallery recovery')
+                          except p.Incomplete:
+                              node = parents.get(node)
+                              continue
+                          candidates.add(node)
+                          break
+                      node = parents.get(node)
+              if len(candidates) != 1:
+                  return None
+              detail = next(iter(candidates))
+              if any(p.find(detail,x) for x in ('Hidden','Draft','No preview available')):
+                  raise ValueError('existing owner detail is ineligible')
+              return detail
+
+          def selector_self_test():
+              from xml.etree.ElementTree import Element, SubElement
+              from contextlib import redirect_stdout
+              def n(parent, bounds, *, text='', desc='', kind='android.view.View', click=False, enabled=True):
+                  attrs = {'package':p.PACKAGE,'class':kind,'bounds':bounds,'text':text,'content-desc':desc,
+                           'clickable':str(click).lower(),'enabled':str(enabled).lower()}
+                  return Element('node',attrs) if parent is None else SubElement(parent,'node',attrs)
+              def tile(root, top, enabled=True):
+                  card = n(root,f'[30,{top}][1000,{top+150}]',click=True,enabled=enabled)
+                  n(card,f'[50,{top+10}][178,{top+138}]',desc=TITLE,kind='android.widget.ImageView')
+                  n(card,f'[190,{top+10}][290,{top+40}]',text=TITLE,kind='android.widget.TextView')
+                  n(card,f'[190,{top+45}][300,{top+75}]',text='Published')
+                  n(card,f'[850,{top+20}][940,{top+110}]',desc='Actions for Pointer 2',click=True)
+                  return card
+              root = n(None,'[0,0][1080,1920]')
+              good = tile(root,100)
+              assert exact_regular_tile(root) is good
+              tile(root,300)
+              with redirect_stdout(io.StringIO()):
+                  try:
+                      exact_regular_tile(root)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError('distinct rows not rejected')
+              disabled = n(None,'[0,0][1080,1920]')
+              tile(disabled,100,False)
+              with redirect_stdout(io.StringIO()):
+                  try:
+                      exact_regular_tile(disabled)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError('disabled row not rejected')
+              dialog = n(None,'[40,400][1040,1400]')
+              n(dialog,'[100,440][400,490]',text=TITLE)
+              n(dialog,'[100,500][228,628]',desc=TITLE,kind='android.widget.ImageView')
+              n(dialog,'[100,640][300,680]',text='Published')
+              n(dialog,'[180,1200][380,1270]',text='Close',kind='android.widget.Button',click=True)
+              retry = n(dialog,'[420,1200][800,1270]',text=RETRY,kind='android.widget.Button',click=True)
+              assert exact_owner_dialog(dialog,before_retry=True) is dialog
+              dialog.remove(retry)
+              n(dialog,'[100,700][650,740]',text=ACCEPTED)
+              assert exact_owner_dialog(dialog) is dialog
+              assert exact_owner_dialog(root,before_retry=True) is None
+              print('Synthetic canonical owner row and modal selectors passed')
 
           def selected_owner_detail():
               recovery_stage("verify_owner_profile", "native_account_check")
@@ -385,13 +492,10 @@ jobs:
                   owner_list_stop('section_beginning_unconfirmed')
               recovery_stage('scan_loaded_owner_rows','native_library_open')
               for _ in range(16):
-                  matches = p.find(tree,TITLE)
-                  if len(matches) > 1:
-                      owner_list_stop('selected_title_ambiguous')
-                  if len(matches) == 1:
+                  tile = exact_regular_tile(tree)
+                  if tile is not None:
                       recovery_stage("validate_current_published_row", "native_duplicate_check")
-                      tile = p.nearest_action(tree,TITLE,'existing Pointer 2 owned row')
-                      if not (len(p.find(tile,TITLE)) == 1 and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 2')):
+                      if not (p.find(tile,TITLE) and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 2')):
                           raise ValueError('selected row is not the existing published owner design')
                       if any(p.find(tile,x) for x in ('Hidden','Draft','No preview available')):
                           raise ValueError('selected row ineligible')
@@ -399,7 +503,8 @@ jobs:
                       verify_tile_thumbnail(tile)
                       recovery_stage("open_existing_owner_detail", "native_library_open")
                       p.tap_action(tile,'open selected existing Pointer 2 detail only')
-                      detail = p.same_screen(lambda t: len(p.find(t,TITLE))==1 and len(p.find(t,RETRY))==1 and bool(p.find(t,'Published')),attempts=12)
+                      detail_tree = p.same_screen(lambda t: exact_owner_dialog(t,before_retry=True) is not None,attempts=12)
+                      detail = exact_owner_dialog(detail_tree,before_retry=True)
                       recovery_stage("validate_existing_owner_detail", "native_local_proof")
                       if any(p.find(detail,x) for x in ('Hidden','Draft','No preview available',ACCEPTED,PENDING,UNKNOWN)):
                           raise ValueError('existing design detail not current or recovery already attempted')
@@ -460,8 +565,8 @@ jobs:
               recovery_stage("wait_exact_recovery_acknowledgment", "native_owner_receipt")
               deadline = time.monotonic()+60
               while time.monotonic()<deadline:
-                  tree = p.body()
-                  if len(p.find(tree,TITLE)) != 1:
+                  tree = exact_owner_dialog(p.body())
+                  if tree is None:
                       raise ValueError('selected detail lost after recovery')
                   if p.find(tree,ACCEPTED):
                       print('native-existing-ring-wake=accepted; no new publication',flush=True)
@@ -479,8 +584,8 @@ jobs:
               # actual reviewed exact public stem was provided, poll only its links.
               proof_deadline = time.monotonic()+60
               while time.monotonic()<proof_deadline:
-                  tree = p.body()
-                  if len(p.find(tree,TITLE)) != 1 or not p.find(tree,ACCEPTED):
+                  tree = exact_owner_dialog(p.body())
+                  if tree is None or not p.find(tree,ACCEPTED):
                       raise ValueError('acknowledged owner detail no longer visible')
                   if stem and public_exact_proof(stem):
                       print('native-existing-ring-public-exact-artifacts=verified; independent operation proof still required',flush=True)

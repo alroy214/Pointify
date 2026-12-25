@@ -38,10 +38,10 @@ class ExpertGuestImageTileTest {
 
     @Test
     fun loadedSearchUsesVerifiedNamesDoesNotInventCreatorsOrExpandTheCatalog() {
-        val fire = ExpertGuestRecipe("a".repeat(64), "image/png", "b".repeat(64), 0.5, 0.5)
-        val alien = ExpertGuestRecipe("c".repeat(64), "image/png", "d".repeat(64), 0.5, 0.5)
-        val unknown = ExpertGuestRecipe("e".repeat(64), "image/png", "f".repeat(64), 0.5, 0.5)
-        val unloaded = ExpertGuestRecipe("1".repeat(64), "image/png", "2".repeat(64), 0.5, 0.5)
+        val fire = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
+        val alien = syntheticGuestRecipe("c".repeat(64), "d".repeat(64))
+        val unknown = syntheticGuestRecipe("e".repeat(64), "f".repeat(64))
+        val unloaded = syntheticGuestRecipe("1".repeat(64), "2".repeat(64))
         val records = listOf(alien, unknown, fire)
         val index = mapOf(
             fire to ExpertSearchName("Fire", "@pixel_otter_0000"),
@@ -61,6 +61,11 @@ class ExpertGuestImageTileTest {
         assertEquals(null, ExpertLoadedSearch("fire", null).match(records))
         assertTrue(byTitle.incomplete)
     }
+
+    // These synthetic IDs exercise loaded-search behavior without a network or production factory.
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+    private fun syntheticGuestRecipe(id: String, digest: String): ExpertGuestRecipe =
+        ExpertGuestRecipe(id, "image/png", digest, 0.5, 0.5)
 
     @get:Rule
     val compose = createComposeRule()

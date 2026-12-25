@@ -190,3 +190,24 @@ def claim_verified_historical_owner_redrive(db, stable, raw, approved_source):
         _row(consumed, key)
         return event, [db.write(path, consumed, exists=False)]
     return db.transact(write)
+
+
+def verify_review_mutation_grant(db, raw, source, run_id):
+    """Historical/present phased rows may review only after their exact grant.
+
+    Existing unphased (non-historical) writers remain compatible during the
+    backend-first transition, but absence must be a complete attested read.
+    """
+    _need(_sha(source) and _run(run_id))
+    key = _key(raw)
+    def read(tx):
+        row, = db.read(tx, (COLLECTION, key), require_complete=True)
+        if row is None:
+            _need(sha256(raw.encode("ascii")).hexdigest() != HISTORICAL_WIRE_SHA256)
+            return True, []
+        _current(db, tx, raw)
+        prior = _row(row.fields, key)
+        _need(prior["source"] == source and prior["runId"] == run_id
+              and prior["phase"] == "mutation_started")
+        return True, []
+    return db.transact(read, read_only=True)

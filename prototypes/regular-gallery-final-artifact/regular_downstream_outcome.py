@@ -11,7 +11,7 @@ from hashlib import sha256
 import re
 
 from regular_event_v2_adapter import (
-    _decode, _locator, _read_current, _json, resolve_creator_enrollment,
+    _decode, _locator, _read_current, resolve_creator_enrollment,
     _private_owner_path,
 )
 from regular_firestore_contract import (
@@ -72,7 +72,9 @@ def transition(before, key, source, run_id, phase):
         return prior | {"runId": run_id, "source": source, "attempt": 2, "phase": "begun"}
     _need(prior["runId"] == run_id and prior["source"] == source)
     if prior["phase"] == phase:
-        return prior  # transport acknowledgement replay, not a new permission
+        # A lost mutation grant is ambiguous. Never acknowledge it twice.
+        _need(phase != "mutation_started")
+        return prior
     _need(prior["phase"] == "begun" and phase in ("mutation_started", "prewrite_failed"))
     if phase == "prewrite_failed" and prior["attempt"] == 2:
         phase = "failed_final"
@@ -141,6 +143,7 @@ def claim_verified_owner_redrive(db, stable, raw):
     Any ambiguous dispatch failure remains consumed. Existing accepted delivery,
     source, stable binding and canonical artifacts are never changed by this.
     """
+    _need(type(stable) is str and re.fullmatch(r"[a-f0-9]{64}", stable) is not None)
     key = _key(raw)
     path = (COLLECTION, key)
     def write(tx):

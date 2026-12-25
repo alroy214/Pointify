@@ -22,7 +22,7 @@
     <string name="community_open_preview">Abrir vista previa local</string>
     <string name="community_preview_notice">La vista previa no aplica ni guarda el diseño.</string>
     <string name="community_report_design">Denunciar diseño</string>
-    <string name="community_publish_title">Publicar diseño</string>
+    <string name="community_publish_title">Publicar cursor</string>
     <string name="community_choose_design">Elegir un diseño guardado</string>
     <string name="community_public_title">Título público (hasta 40 caracteres)</string>
     <string name="community_description">Descripción (hasta 280 caracteres)</string>
@@ -68,8 +68,8 @@
     <string name="community_status_draft">Borrador</string>
     <string name="community_status_published">Publicado</string>
     <string name="community_status_hidden">Oculto</string>
-    <string name="community_hide_design">Ocultar diseño</string>
-    <string name="community_hide_confirmation">¿Ocultar este diseño de la galería? No podrá volver a compartirse aquí. Quienes ya lo descargaron pueden conservar sus copias.</string>
+    <string name="community_hide_design">Ocultar cursor</string>
+    <string name="community_hide_confirmation">¿Ocultar este cursor de la comunidad?</string>
     <string name="community_cancel">Cancelar</string>
     <string name="community_error_connection">No se pudieron cargar los diseños de la comunidad. Inténtalo de nuevo.</string>
     <string name="community_error_access">Esta acción no está disponible en la comunidad por ahora. Aún puedes usar tus diseños guardados.</string>
@@ -153,4 +153,5 @@
     <string name="community_discover_my_shapes">Mis diseños publicados en Descubrir</string>
     <string name="community_my_shapes_clear_filter">Mis diseños publicados · Quitar filtro</string>
     <string name="community_avatar_expert">Avatar experto</string>
+    <string name="community_publish_prompt">¿Publicar este cursor en la comunidad?</string>
 </resources>

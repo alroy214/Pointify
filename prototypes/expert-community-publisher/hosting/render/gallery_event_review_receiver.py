@@ -17,6 +17,7 @@ from firestore_server import gallery_deadline_scope
 from gallery_event_app_sender import ACTOR_ID, API, REPO_ID, REPOSITORY
 from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, create_normal_review
 from regular_event_runtime import _result
+from regular_downstream_outcome import PHASES, record_verified_workflow_phase
 from regular_event_v2_adapter import _decode, receive_current
 from regular_gallery_dispatch import _NoRedirect
 from regular_gallery_github_library import (CLAIMS, EVENT_WRITER_AUDIENCE, EVENT_WRITER_ENVIRONMENT,
@@ -62,9 +63,13 @@ def _request(env):
     data = env["wsgi.input"].read(int(length))
     need(type(data) is bytes and len(data) == int(length))
     value = json.loads(data.decode("ascii"), object_pairs_hook=pairs)
-    need(type(value) is dict and set(value) == {"wire", "source", "commit", "runId"} and
-         matches(value["source"], r"[a-f0-9]{40}") and matches(value["commit"], r"[a-f0-9]{40}") and
-         value["commit"] != value["source"] and matches(value["runId"], r"[1-9][0-9]{0,19}"))
+    need(type(value) is dict and matches(value.get("source"), r"[a-f0-9]{40}") and
+         matches(value.get("runId"), r"[1-9][0-9]{0,19}"))
+    if "phase" in value:
+        need(set(value) == {"wire", "source", "runId", "phase"} and value["phase"] in PHASES)
+    else:
+        need(set(value) == {"wire", "source", "commit", "runId"} and
+             matches(value["commit"], r"[a-f0-9]{40}") and value["commit"] != value["source"])
     raw = canonical(value["wire"])
     _decode(raw)  # native canonical typed-current event only
     return value, raw
@@ -216,7 +221,42 @@ def observe(value, raw, read_native, github):
     return StageProof(value["runId"],source,commit,wake,stem,alias,REPOSITORY,source,branch,(source,),wanted,True,True,True)
 
 
-def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None, create=create_normal_review):
+def prove_prewrite_absence(value, raw, read_native, github):
+    """Fresh exact public absence, independently checked before a failure grant."""
+    receipt = read_native(raw)
+    wire, source = value["wire"], value["source"]
+    need(receipt["event"] == wire["event"] and receipt["locator"] == wire["event"]["wake"])
+    meta = receipt["metadata"]
+    stem, alias = meta["stem"], meta["creatorAlias"]
+    need(matches(stem, r"cursor-[a-f0-9]{64}") and alias == wire["creatorAlias"])
+    names = {stem + ".png", stem + ".pointify"}
+    wake = wire["event"]["wake"]
+    branch = "automation/community-typed-event-" + source + "-" + wake
+    detail = LIBRARY + "/cursors/" + stem + ".md"
+    handle = "pixel_otter_0260" if alias == BRIDGE_ALIAS else "creator_" + alias
+    creator = LIBRARY + "/creators/" + handle + "/README.md"
+    def check():
+        need(github.ref("main") == source and github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
+        need(github.file(source, detail, missing=True) is None and stem not in github.file(source, INDEX)[1])
+        owner = github.file(source, creator, missing=True)
+        need(owner is None or stem not in owner[1])
+        events = github.file(source, EVENTS, missing=True)
+        if events is not None:
+            records = _json_text(events[1])
+            need(set(records) == {"schema", "events"} and records["schema"] == 1
+                 and type(records["events"]) is dict and wake not in records["events"])
+        ledger = _json_text(github.file(source, LEDGER)[1])
+        need(set(ledger) == {"schema", "release", "assets"} and ledger["schema"] == 1
+             and type(ledger["release"]) is int and ledger["release"] > 0
+             and type(ledger["assets"]) is list and not names & {r["name"] for r in ledger["assets"]})
+        inventory = github.assets(ledger["release"])
+        need(type(inventory) is list and not names & {r["name"] for r in inventory})
+        return ledger["release"], inventory
+    first = check()
+    need(read_native(raw) == receipt and check() == first)
+
+
+def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None, create=create_normal_review, record=record_verified_workflow_phase):
     def app(env,start):
         if enabled is not True or env.get("PATH_INFO")!=ROUTE:
             return _reply(start,"404 Not Found",{"status":"not_found"})
@@ -232,6 +272,13 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
                 return _result(receive_current(db_factory(),wire,enabled=True))
         try:
             reader=github or PublicGithub()
+            if "phase" in value:
+                phase = value["phase"]
+                if phase == "prewrite_failed":
+                    prove_prewrite_absence(value, raw, native or read_native, reader)
+                with gallery_deadline_scope(monotonic()+40):
+                    need(record(db_factory(), raw, value["source"], value["runId"], phase) is True)
+                return _reply(start,"200 OK",{"status":"recorded"})
             number=create(lambda:observe(value,raw,native or read_native,reader),enabled=True)
             need(type(number) is int and number>0)
         except Exception:

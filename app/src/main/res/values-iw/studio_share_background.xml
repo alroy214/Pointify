@@ -14,7 +14,7 @@
     <string name="studio_community_update_conflict">הסמן הציבורי השתנה. בדוק שוב.</string>
     <string name="studio_community_check_status">רענן מצב</string>
     <string name="studio_community_not_on_server">לא פורסם</string>
-    <string name="studio_community_on_server">פורסם</string>
+    <string name="studio_community_on_server">כן בשרת</string>
     <string name="studio_community_status_checking">בבדיקת מצב</string>
     <string name="studio_community_status_uploading">מעלה סמן לקהילה...</string>
     <string name="studio_community_publish_action">פרסם סמן</string>

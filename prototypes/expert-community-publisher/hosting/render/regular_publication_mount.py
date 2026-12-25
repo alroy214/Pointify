@@ -13,6 +13,8 @@ from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable, vector_profile
 from regular_content_replacement import ReplacementConflict, prepare_replacement_delivery, replace_regular_content
 from regular_firestore_contract import VerifiedRegularOwner, inspect_regular_finalize_receipt, _regular_owner_visibility
+from regular_firestore_contract import INCARNATION_HINT, _canonical_instant
+from firestore_server import Timestamp
 from regular_firestore_contract import (
     attempt_regular_delivery, prepare_regular_first_writes, prepare_regular_reconcile,
     prepare_regular_reconcile_delivery, render_observed_regular,
@@ -32,6 +34,35 @@ def _pairs(expected, pairs):
     if len(parsed) != len(pairs) or set(parsed) not in allowed:
         raise ValueError("unexpected body")
     return parsed
+
+
+def _finalize_pairs(pairs):
+    # Exactly one existing native nonce or explicit owner-bound current incarnation.
+    keys = [key for key, _ in pairs]
+    if "candidateNonce" in keys:
+        return _pairs("candidateNonce", pairs)
+    parsed = _pairs("incarnation", pairs)
+    if set(parsed) != {"incarnation", "deliveryReceipt"}:
+        raise ValueError("current recovery requires delivery receipt")
+    return parsed
+
+
+def _inspect_current_finalize(db, tx, actor, slot, hint):
+    match = INCARNATION_HINT.fullmatch(hint)
+    if match is None:
+        raise Unavailable()
+    # The slot key is derived solely from the already verified owner identity.
+    # Never enumerate heads or accept an operation ID from this recovery request.
+    head, = db.read(tx, ("regularGalleryHeads", f"{actor.uid}_{slot}"), require_complete=True)
+    nonce = None if head is None else head.fields.get("operationId")
+    if type(nonce) is not str or NONCE.fullmatch(nonce) is None:
+        raise Unavailable()
+    inputs = {"slot": slot, "candidate_nonce": nonce, "enabled": True}
+    current, committed = inspect_regular_finalize_receipt(db, tx, actor, **inputs)
+    created = current.evidence.source.fields.get("createdAt")
+    if type(created) is not Timestamp or _canonical_instant(created.value) != tuple(map(int, match.groups())):
+        raise Unavailable()
+    return inputs, current, committed
 
 
 def _bounded_child(path, data, pin):
@@ -180,13 +211,16 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
             if len(raw) != length:
                 raise ValueError("invalid frame")
             is_reconcile = route[2] == "reconcile"
-            key = "incarnation" if is_reconcile else "candidateNonce"
-            body = json.loads(raw, object_pairs_hook=lambda pairs: _pairs(key, pairs))
+            body = json.loads(raw, object_pairs_hook=
+                              (lambda pairs: _pairs("incarnation", pairs)) if is_reconcile else _finalize_pairs)
+            recover_current = not is_reconcile and "incarnation" in body
+            key = "incarnation" if is_reconcile or recover_current else "candidateNonce"
             value = body[key]
             want_delivery = "deliveryReceipt" in body
             if want_delivery and (type(body["deliveryReceipt"]) is not int or body["deliveryReceipt"] != 1):
                 raise ValueError("invalid receipt version")
-            if type(value) is not str or (not is_reconcile and not NONCE.fullmatch(value)):
+            if (type(value) is not str or (not is_reconcile and not recover_current and not NONCE.fullmatch(value))
+                    or (recover_current and not INCARNATION_HINT.fullmatch(value))):
                 raise ValueError("invalid route body")
         except (KeyError, TypeError, ValueError):
             return reply(start, "400 Bad Request", "invalid_request")
@@ -210,18 +244,24 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
                 return reply(start, "503 Service Unavailable", "unavailable")
             delivery = attempt_regular_delivery(db, committed, post_commit_dispatch) if committed else "pending"
             return reply(start, "200 OK", "reconciled", delivery if want_delivery else None)
-        inputs = {"slot": slot, "candidate_nonce": value, "enabled": True}
+        def inspect(tx):
+            if recover_current:
+                return _inspect_current_finalize(db, tx, actor, slot, value)
+            inputs = {"slot": slot, "candidate_nonce": value, "enabled": True}
+            current, committed = inspect_regular_finalize_receipt(db, tx, actor, **inputs)
+            return inputs, current, committed
+
         try:
-            first, committed = db.transact(
-                lambda tx: (inspect_regular_finalize_receipt(db, tx, actor, **inputs), []), read_only=True,
-            )
+            inputs, first, committed = db.transact(lambda tx: (inspect(tx), []), read_only=True)
             if committed is None:
                 # Render only a new operation, outside the transaction so hide/erasure can win.
                 candidate = render_observed_regular(first, render_png=render_png, enabled=True)
                 stable_slot_candidate = token_hex(32)
 
                 def finalize(tx):
-                    _, already_done = inspect_regular_finalize_receipt(db, tx, actor, **inputs)
+                    latest_inputs, _, already_done = inspect(tx)
+                    if latest_inputs != inputs:
+                        raise Unavailable()
                     if already_done is not None:
                         # Another request won after our read. Use its original; no second create.
                         return already_done, []

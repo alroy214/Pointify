@@ -116,17 +116,23 @@ def skewed_first_publish_fixture():
     return db
 
 
-def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollment=False, render=fixture_render, finalize_receipt=False):
+def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollment=False, render=fixture_render,
+           finalize_receipt=False, body_override=None, slot=1, reject_claims=False):
     default = {"sub": UID, "auth_time": ACTOR.auth_time_seconds, "email_verified": True}
-    app = make_regular_wsgi(db, lambda _: claims or default, render, post_commit_dispatch=dispatch,
+    def verify(_):
+        if reject_claims:
+            raise ValueError("synthetic expired identity")
+        return claims if claims is not None else default
+
+    app = make_regular_wsgi(db, verify, render, post_commit_dispatch=dispatch,
                             creator_enrollment=creator_enrollment)
     data = {"candidateNonce": NONCE} if action == "finalize" else {"incarnation": INCARNATION}
     if (action == "reconcile" and receipt) or (action == "finalize" and finalize_receipt):
         data["deliveryReceipt"] = 1
-    raw = json.dumps(data).encode()
+    raw = json.dumps(data if body_override is None else body_override).encode()
     status = []
     body = b"".join(app({
-        "PATH_INFO": BASE + "regular/slots/1/" + action, "REQUEST_METHOD": "POST",
+        "PATH_INFO": BASE + f"regular/slots/{slot}/" + action, "REQUEST_METHOD": "POST",
         "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)),
         "HTTP_AUTHORIZATION": "Bearer fixture-id", "wsgi.input": BytesIO(raw),
     }, lambda value, _headers: status.append(value)))
@@ -134,6 +140,113 @@ def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollmen
 
 
 class DurableRegularDeliveryTest(unittest.TestCase):
+    def test_current_owner_first_receipt_recovery_is_exact_and_idempotent(self):
+        db = skewed_first_publish_fixture()
+        sender = Mock(return_value=False)
+        renderer = Mock(side_effect=fixture_render)
+        original = dict(db.rows)
+        body = {"incarnation": INCARNATION, "deliveryReceipt": 1}
+        status, reply = invoke(db, sender, "finalize", body_override=body, render=renderer)
+        self.assertEqual((status, reply), ("200 OK", {"status": "ready", "delivery": "pending"}))
+        binding, = (row for path, row in db.rows.items() if path[0] == "regularGalleryStableSlots")
+        final_key = ("regularGalleryFinalOperations", binding.fields["operationId"])
+        self.assertIn(final_key, db.rows)
+        self.assertEqual({path: db.rows[path] for path in original}, original)
+        sender.return_value = True
+        self.assertEqual(invoke(db, sender, "finalize", body_override=body, render=renderer),
+                         ("200 OK", {"status": "ready", "delivery": "accepted"}))
+        self.assertEqual(renderer.call_count, 1)
+        self.assertEqual(sender.call_count, 2)
+        self.assertEqual(sum(path[0] == "regularGalleryFinalOperations" for path in db.rows), 1)
+        self.assertEqual(sum(path[0] == "regularGalleryStableSlots" for path in db.rows), 1)
+        self.assertEqual(invoke(db, sender, "finalize", body_override=body, render=renderer)[1]["delivery"], "accepted")
+        self.assertEqual(sender.call_count, 2)
+        self.assertNotIn(NONCE, repr(reply))
+        self.assertNotIn(UID, repr(reply))
+
+    def test_current_owner_recovery_rejects_inexact_source_without_side_effects(self):
+        for fault in ("unknown-slot", "wrong-incarnation", "bad-incarnation", "both-selectors", "missing-delivery",
+                      "foreign-owner", "expired-identity", "unverified-owner", "hidden", "newer-source",
+                      "missing-head", "missing-operation", "wrong-operation", "wrong-design", "generation", "erasure"):
+            with self.subTest(fault=fault):
+                db = FirestoreFixture()
+                sender, renderer = Mock(return_value=True), Mock(side_effect=fixture_render)
+                body = {"incarnation": INCARNATION, "deliveryReceipt": 1}
+                kwargs = {}
+                expected = "409 Conflict"
+                head = ("regularGalleryHeads", UID + "_1")
+                receipt = ("regularGalleryOperations", NONCE)
+                if fault == "unknown-slot":
+                    kwargs["slot"] = 2
+                elif fault == "wrong-incarnation":
+                    body["incarnation"] = "1797724801:0"
+                elif fault == "bad-incarnation":
+                    body["incarnation"] = "1797724800:00"
+                    expected = "400 Bad Request"
+                elif fault == "both-selectors":
+                    body["candidateNonce"] = NONCE
+                    expected = "400 Bad Request"
+                elif fault == "missing-delivery":
+                    del body["deliveryReceipt"]
+                    expected = "400 Bad Request"
+                elif fault == "foreign-owner":
+                    kwargs["claims"] = {"sub": "foreign_synthetic", "auth_time": ACTOR.auth_time_seconds, "email_verified": True}
+                elif fault == "expired-identity":
+                    kwargs["reject_claims"] = True
+                    expected = "403 Forbidden"
+                elif fault == "unverified-owner":
+                    kwargs["claims"] = {"sub": UID, "auth_time": ACTOR.auth_time_seconds, "email_verified": False}
+                    expected = "403 Forbidden"
+                elif fault == "hidden":
+                    db.hide()
+                elif fault == "newer-source":
+                    row = db.rows[db.marker]
+                    db.rows[db.marker] = Document(HIDDEN, row.fields | {"updatedAt": Timestamp(HIDDEN)})
+                elif fault == "missing-head":
+                    del db.rows[head]
+                elif fault == "missing-operation":
+                    del db.rows[receipt]
+                elif fault in ("wrong-operation", "wrong-design"):
+                    row = db.rows[receipt]
+                    change = {"action": "replace"} if fault == "wrong-operation" else {"designId": "foreign_synthetic_1"}
+                    db.rows[receipt] = Document(row.version, row.fields | change)
+                elif fault == "generation":
+                    path = ("communityAccountErasureAccountGenerations", UID)
+                    db.rows[path] = Document(AT, {"createdAtMs": ACTOR.auth_time_seconds * 1000 + 1})
+                else:
+                    db.rows[native_erasure_operation_path(UID)] = Document(AT, {})
+                before = dict(db.rows)
+                status, reply = invoke(db, sender, "finalize", body_override=body, render=renderer, **kwargs)
+                self.assertEqual(status, expected)
+                self.assertEqual(db.rows, before)
+                self.assertEqual(db.commits, [])
+                renderer.assert_not_called()
+                sender.assert_not_called()
+                self.assertNotIn(NONCE, repr(reply))
+                self.assertNotIn(UID, repr(reply))
+
+    def test_current_owner_recovery_refuses_new_head_committed_during_render(self):
+        db = FirestoreFixture()
+        sender = Mock(return_value=True)
+        next_nonce = "e" * 64
+
+        def moved(*args, **kwargs):
+            stamp = Timestamp(HIDDEN)
+            row = db.rows[db.marker]
+            head = {"schema": 1, "operationId": next_nonce, "committedAt": stamp}
+            db.rows[db.marker] = Document(HIDDEN, row.fields | {"publishedAt": stamp, "updatedAt": stamp})
+            db.rows[("regularGalleryHeads", UID + "_1")] = Document(HIDDEN, head)
+            db.rows[("regularGalleryOperations", next_nonce)] = Document(HIDDEN, head | {"designId": UID + "_1", "action": "publish"})
+            return fixture_render(*args, **kwargs)
+
+        status, _ = invoke(db, sender, "finalize", body_override={"incarnation": INCARNATION, "deliveryReceipt": 1},
+                           render=moved)
+        self.assertEqual(status, "409 Conflict")
+        self.assertEqual(db.commits, [])
+        self.assertFalse(any(path[0] in ("regularGalleryStableSlots", "regularGalleryFinalOperations", "regularGalleryDelivery")
+                             for path in db.rows))
+        sender.assert_not_called()
+
     def test_exact_committed_event_envelope_from_native_receipt_without_extra_writes(self):
         db = skewed_first_publish_fixture()
         sender = Mock(return_value=False)
@@ -824,4 +937,3 @@ class SharedCreatorPublicationTest(unittest.TestCase):
             self.assertTrue(callable(typed))
             exact.assert_called_once_with(exact_regular=True)
             retirement.assert_not_called()
-

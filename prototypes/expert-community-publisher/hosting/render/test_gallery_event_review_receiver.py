@@ -103,7 +103,7 @@ class CurrentReviewTest(unittest.TestCase):
         response.geturl=lambda:request.full_url
         return response
 
-    def request(self, *, override=None, enabled=True, mounted=True, record=None):
+    def request(self, *, override=None, enabled=True, mounted=True, record=None, authorize=None):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -111,7 +111,9 @@ class CurrentReviewTest(unittest.TestCase):
         env={"PATH_INFO":receiver.ROUTE,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json","CONTENT_LENGTH":str(len(raw)),"wsgi.input":BytesIO(raw),"HTTP_AUTHORIZATION":"Bearer "+token}
         def create(observe,*,enabled=False):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
-        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=self,native=self.native,create=create,**({"record":record} if record is not None else {}))
+        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=self,native=self.native,create=create,
+            authorize_review=authorize or (lambda *args: True),
+            **({"record":record} if record is not None else {}))
         self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
         router=create_render_wsgi(lambda *_: self.fail("wrong route"),
             gallery=lambda *_: self.fail("generic gallery fallback"),
@@ -206,6 +208,16 @@ class CurrentReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receiver.prove_historical_prewrite_absence(raw + " ", self.source, self.native, self)
         self.assertEqual(self.calls, [])  # no token mint, PR or asset mutation
+
+    def test_normal_review_does_not_mint_until_exact_review_grant(self):
+        seen = []
+        def deny(db, raw, source, run_id):
+            seen.append((json.loads(raw), source, run_id))
+            return False
+        self.assertEqual(self.request(authorize=deny)[0], "503 Service Unavailable")
+        self.assertEqual(seen, [(self.wire, self.source, "123")])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.native_calls, 0)
 
     def test_exact_signed_event_to_normal_pr(self):
         self.assertEqual(self.request(),("200 OK",{"status":"review_created","number":42}))

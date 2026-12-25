@@ -154,6 +154,33 @@ class RegularFinalizeWakeReceiptTest {
         assertEquals(null, store.read(owner, 3))
     }
 
+    @Test fun statusSnapshotCannotCombineOldDiskReadWithLaterAcceptance() = runBlocking {
+        val store = MemoryStore()
+        val owner = "owner-a"
+        var fenceCalls = 0
+        var interleave = true
+        lateinit var handoff: RegularPublicationHandoff
+        handoff = RegularPublicationHandoff(this, { uid ->
+            // Deterministically advance state at the final owner fence after the IO read.
+            // The old split-lock implementation then read the new cached acknowledgement
+            // against its old absence snapshot, despite the new pending incarnation.
+            if (interleave && ++fenceCalls == 2) {
+                interleave = false
+                runBlocking {
+                    assertEquals(RegularGalleryDelivery.Accepted,
+                        handoff.recoverExact(owner, 2, "100:1") { _, _, _ -> true })
+                    handoff.remember(owner, 2, "101:2")
+                }
+            }
+            uid == owner
+        }, store) { _, _, _ -> error("not a new publication") }
+        assertEquals(RegularGalleryDelivery.Unknown, handoff.deliveryStatus(owner, 2, "100:1"))
+        assertFalse(interleave)
+        assertEquals(RegularGalleryDelivery.Unknown, handoff.deliveryStatus(owner, 2, "100:1"))
+        assertEquals(RegularGalleryDelivery.Pending, handoff.deliveryStatus(owner, 2, "101:2"))
+        assertEquals("101:2", store.read(owner, 2)?.incarnation)
+    }
+
     private class MemoryStore : RegularReceiptStore {
         private val receipts = mutableMapOf<Pair<String, Int>, RegularPendingReceipt>()
         override fun read(owner: String, slot: Int) = receipts[owner to slot]

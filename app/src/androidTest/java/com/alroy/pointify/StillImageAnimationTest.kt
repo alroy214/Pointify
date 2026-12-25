@@ -1,13 +1,18 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -17,12 +22,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.CursorMotionMode
@@ -231,5 +238,63 @@ class StillImageAnimationTest {
         val labelRightToLeft = label.getUnclippedBoundsInRoot()
         assertTrue(rightToLeft.right <= labelRightToLeft.left)
         assertTrue(rightToLeft.top < labelRightToLeft.bottom)
+    }
+
+    @Test
+    fun editorMotionLabelTapAndHeldDragSelectExactModesInBothDirections() {
+        val design = PointerDesign()
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val changes = mutableListOf<CursorMotionMode>()
+        val scroll = ScrollState(0)
+        val controls = StillImageCursorControls(startCursor = { _, _ -> false }, stop = {})
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                MaterialTheme {
+                    Column(Modifier.height(240.dp).verticalScroll(scroll)) {
+                        StudioCursorMotionPreviews(
+                            designKey = animationKey(design),
+                            selected = controls.mode(design),
+                            onSelected = {
+                                changes.add(it)
+                                controls.setMode(design, it)
+                            },
+                            appliesToCursor = true,
+                            hotspotX = 0.5f,
+                            hotspotY = 0.5f
+                        ) { Text("Preview") }
+                        Spacer(Modifier.height(500.dp))
+                    }
+                }
+            }
+        }
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle { direction.value = layout }
+            val label = compose.onNodeWithTag("studio-cursor-motion-label")
+            label.performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
+            label.performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
+            label.performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+            val always = if (layout == LayoutDirection.Ltr) .8f else .2f
+            val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
+            slider.performTouchInput { click(Offset(width * always, center.y)) }
+            compose.runOnIdle {
+                assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design))
+                changes.clear()
+            }
+            slider.performTouchInput {
+                down(Offset(width * always, center.y))
+                advanceEventTime(600)
+                moveTo(Offset(width * .5f, center.y))
+                moveTo(Offset(width * (1f - always), center.y))
+                up()
+            }
+            compose.runOnIdle {
+                assertEquals(listOf(CursorMotionMode.WhileMoving, CursorMotionMode.Off), changes)
+                assertEquals(CursorMotionMode.Off, controls.mode(design))
+                assertEquals(0, scroll.value)
+            }
+        }
     }
 }

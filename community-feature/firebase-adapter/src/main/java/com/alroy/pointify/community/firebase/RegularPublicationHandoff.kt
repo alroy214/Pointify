@@ -144,7 +144,14 @@ class RegularPublicationHandoff internal constructor(
         val status = deliveryStatus(owner, slot, incarnation)
         if (status != RegularGalleryDelivery.Unknown) return status
         val key = Triple(owner, slot, incarnation)
-        if (!synchronized(diskLock) { recoveryInFlight.add(key) }) return RegularGalleryDelivery.Pending
+        val start = synchronized(diskLock) {
+            when {
+                accepted[owner to slot] == incarnation -> RegularGalleryDelivery.Accepted
+                !recoveryInFlight.add(key) -> RegularGalleryDelivery.Pending
+                else -> RegularGalleryDelivery.Unknown
+            }
+        }
+        if (start != RegularGalleryDelivery.Unknown) return if (owns(owner)) start else RegularGalleryDelivery.Unknown
         try {
             val noPending = withContext(Dispatchers.IO) { synchronized(diskLock) { store.read(owner, slot) == null } }
             if (!noPending || !owns(owner)) return RegularGalleryDelivery.Unknown

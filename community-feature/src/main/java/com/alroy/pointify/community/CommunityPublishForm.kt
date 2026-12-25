@@ -38,7 +38,7 @@ fun CommunityPublishForm(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.community_publish_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.community_publish_prompt), style = MaterialTheme.typography.headlineSmall)
         FilledTonalButton(onClick = onChooseSource, enabled = !submitting, modifier = Modifier.fillMaxWidth()) {
             Text(draft.source?.title ?: stringResource(R.string.community_choose_design))
         }

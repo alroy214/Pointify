@@ -22,7 +22,7 @@
     <string name="community_open_preview">Open local preview</string>
     <string name="community_preview_notice">Previewing does not apply or save a design.</string>
     <string name="community_report_design">Report design</string>
-    <string name="community_publish_title">Publish design</string>
+    <string name="community_publish_title">Publish cursor</string>
     <string name="community_choose_design">Choose a saved design</string>
     <string name="community_public_title">Public title (up to 40 characters)</string>
     <string name="community_description">Description (up to 280 characters)</string>
@@ -48,7 +48,7 @@
     <string name="community_sign_in_google">Continue with Google</string>
     <string name="community_google_unavailable">Google sign-in is unavailable here. Use email and password.</string>
     <string name="community_google_no_account">No Google account was available. Add one in Android settings or use email and password.</string>
-    <string name="community_google_failed">Google sign-in could not be completed. Try again or use email and password.</string>
+    <string name="community_google_failed">Sign-in failed. Try again.</string>
     <string name="community_email">Email</string>
     <string name="community_password">Password</string>
     <string name="community_reset_password">Reset password</string>
@@ -68,8 +68,8 @@
     <string name="community_status_draft">Draft</string>
     <string name="community_status_published">Published</string>
     <string name="community_status_hidden">Hidden</string>
-    <string name="community_hide_design">Hide design</string>
-    <string name="community_hide_confirmation">Hide this design from the gallery? It can’t be shared again here. People who already downloaded it may keep their copies.</string>
+    <string name="community_hide_design">Hide cursor</string>
+    <string name="community_hide_confirmation">Hide this cursor from Community?</string>
     <string name="community_cancel">Cancel</string>
     <string name="community_error_connection">Couldn’t load community designs. Try again.</string>
     <string name="community_error_access">This community action isn’t available right now. You can still use your saved designs.</string>
@@ -153,4 +153,5 @@
     <string name="community_discover_my_shapes">My published designs in Discover</string>
     <string name="community_my_shapes_clear_filter">My published designs · Clear filter</string>
     <string name="community_avatar_expert">Expert avatar</string>
+    <string name="community_publish_prompt">Publish this cursor in Community?</string>
 </resources>

@@ -141,7 +141,11 @@ internal fun CommunityStatusHintMenu(
     }
     DropdownMenu(expanded = true, onDismissRequest = dismiss) {
         Text(
-            stateLabel,
+            if (snapshot.uploading && action != null) {
+                stringResource(R.string.editor_community_cancel_upload_title)
+            } else {
+                stateLabel
+            },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 .testTag("studio-community-hint"),
             style = MaterialTheme.typography.labelMedium

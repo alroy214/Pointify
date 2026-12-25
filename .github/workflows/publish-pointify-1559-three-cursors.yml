@@ -185,35 +185,50 @@ jobs:
           sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
           import rehearse_pixel_otter_inventory as p
 
+          def recovery_stage(name, helper_phase):
+              # Static call-site labels only; never log an exception, UI or input.
+              p.mark(helper_phase)
+              print("native-recovery-stage=" + name, flush=True)
+
           def native_login(email, password):
+              recovery_stage("launch", "native_launcher_start")
               p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
+              recovery_stage("initial_screen", "native_account_check")
               tree = p.body()
               if not p.find(tree, 'Sign in'):
+                  recovery_stage("account_tab", "native_account_check")
                   p.you(tree, hold=True)
                   tree = p.body()
               if p.find(tree, 'My profile'):
+                  recovery_stage("profile_entry", "native_account_check")
                   p.tap_action(p.nearest_action(tree,'My profile','profile'),'open profile')
                   tree = p.body()
               if not any(n.get('class') == 'android.widget.EditText' for n in tree.iter()):
+                  recovery_stage("open_sign_in", "native_account_check")
                   p.tap_action(p.nearest_action(tree,'Sign in','account entry'),'open sign in')
                   tree = p.body()
+              recovery_stage("validate_login_form", "native_account_check")
               fields = [n for n in tree.iter('node') if n.get('package') == p.PACKAGE and n.get('class') == 'android.widget.EditText' and n.get('enabled') == 'true']
               if len(fields) != 2 or not p.find(tree,'Email') or not p.find(tree,'Password'):
                   raise ValueError('account form unavailable')
               fields.sort(key=lambda n:p.center(n)[1])
+              recovery_stage("enter_protected_inputs", "native_account_check")
               for field, value in zip(fields,(email,password)):
                   x,y = p.center(field)
                   # Shell source is passed only over stdin. The emulator is ephemeral;
                   # no UI dump, stdout, screenshot or secret-valued process argv reaches CI logs.
                   p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
                   p.restore_empty_form_geometry()
+              recovery_stage("submit_login", "native_account_check")
               tree = p.body()
               p.tap_action(p.nearest_action(tree,'Sign in','submit sign in'),'submit native sign in')
               del tree, fields, email, password
+              recovery_stage("verify_current_account", "native_account_check")
               for _ in range(30):
                   time.sleep(1)
                   try:
                       p.prove_native_account()
+                      recovery_stage("current_account_verified", "native_account_confirmed")
                       return
                   except p.Incomplete:
                       pass
@@ -288,7 +303,9 @@ jobs:
               print('native-selected-ring-visual=verified',flush=True)
 
           def selected_owner_detail():
+              recovery_stage("verify_owner_profile", "native_account_check")
               tree = p.same_screen(lambda t: p.exact_handle_visible(t,OWNER),attempts=16)
+              recovery_stage("find_existing_owner_section", "native_library_open")
               section_seen = False
               section_opened = False
               for _ in range(10):
@@ -302,18 +319,23 @@ jobs:
                           except p.Incomplete:
                               action = None
                           if action is not None:
+                              recovery_stage("open_existing_owner_section", "native_library_open")
                               p.tap_action(action,'open existing community designs only')
                               section_opened = True
                               tree = p.body()
                   if section_seen and len(p.find(tree,TITLE)) == 1:
+                      recovery_stage("validate_current_published_row", "native_duplicate_check")
                       tile = p.nearest_action(tree,TITLE,'existing Pointer 2 owned row')
                       if not (len(p.find(tile,TITLE)) == 1 and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 2')):
                           raise ValueError('selected row is not the existing published owner design')
                       if any(p.find(tile,x) for x in ('Hidden','Draft','No preview available')):
                           raise ValueError('selected row ineligible')
+                      recovery_stage("verify_existing_ring_thumbnail", "native_local_proof")
                       verify_tile_thumbnail(tile)
+                      recovery_stage("open_existing_owner_detail", "native_library_open")
                       p.tap_action(tile,'open selected existing Pointer 2 detail only')
                       detail = p.same_screen(lambda t: len(p.find(t,TITLE))==1 and len(p.find(t,RETRY))==1 and bool(p.find(t,'Published')),attempts=12)
+                      recovery_stage("validate_existing_owner_detail", "native_local_proof")
                       if any(p.find(detail,x) for x in ('Hidden','Draft','No preview available',ACCEPTED,PENDING,UNKNOWN)):
                           raise ValueError('existing design detail not current or recovery already attempted')
                       return detail
@@ -362,9 +384,11 @@ jobs:
 
           def recover_once():
               detail = selected_owner_detail()
+              recovery_stage("resolve_single_retry_control", "native_ui_submit")
               action = p.nearest_action(detail,RETRY,'single selected existing gallery recovery')
               print('native-existing-ring-recovery-tap=one',flush=True)
               p.tap_action(action,'retry existing Pointer 2 gallery recovery once')
+              recovery_stage("wait_exact_recovery_acknowledgment", "native_owner_receipt")
               deadline = time.monotonic()+60
               while time.monotonic()<deadline:
                   tree = p.body()
@@ -379,6 +403,7 @@ jobs:
                   time.sleep(2)
               else:
                   raise ValueError('selected existing recovery timed out, no retry')
+              recovery_stage("dwell_acknowledged_existing_detail", "native_owner_receipt")
               stem = os.environ.get('RING_PROOF_STEM','')
               # Keep the same Activity and exact acknowledged detail alive while
               # independent owner/head/event/public evidence is observed. If an
@@ -397,12 +422,16 @@ jobs:
                   raise ValueError('exact public proof still pending; no second tap')
 
           def run():
+              recovery_stage("reviewed_source_identity", "workflow_identity")
               if os.environ.get('RING_SOURCE_SECONDS') != SOURCE_SECONDS:
                   raise ValueError('independent exact source seconds pin absent')
+              recovery_stage("validate_protected_account_inputs", "account_inputs")
               email,password,_ = p.take_access(os.environ)
+              recovery_stage("configure_emulator", "emulator_settings")
               p.adb('shell','wm','size','1080x1920')
               p.adb('shell','wm','density','320')
               p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
+              recovery_stage("install_verified_signed_apk", "target_install")
               p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-ring.apk',timeout=60)
               native_login(email,password)
               del email,password

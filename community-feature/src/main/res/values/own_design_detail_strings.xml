@@ -2,4 +2,8 @@
     <string name="community_own_detail_not_published">Not published</string>
     <string name="community_own_detail_publishing">Publishing…</string>
     <string name="community_own_detail_publish">Publish to Community</string>
+    <string name="community_retry_gallery_sync">Retry gallery sync</string>
+    <string name="community_gallery_wake_accepted">Gallery sync requested</string>
+    <string name="community_gallery_wake_pending">Gallery sync pending</string>
+    <string name="community_gallery_wake_unknown">Could not confirm gallery sync</string>
 </resources>

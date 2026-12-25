@@ -12,11 +12,15 @@ from urllib.error import HTTPError
 from PIL import Image
 
 from creator_portfolio_enrollment import resolve_creator_enrollment
+from firebase_gallery_vector import Unavailable as InvalidVector
+from regular_committed_event import prepare_committed_regular_event
 from firestore_server import Document, Firestore, Timestamp, decode_fields, fields, native_erasure_operation_path
 from gallery_event_app_sender import DISPATCH, INSTALL, REPOSITORY, REPO_ID, _log_gallery_event_phase, make_gallery_event_sender
 from publication_gateway import _publish
 from preview_mount import BASE, PROJECT
-from regular_firestore_contract import VerifiedRegularOwner, prepare_regular_reconcile_delivery
+from regular_firestore_contract import (
+    VerifiedRegularOwner, prepare_regular_reconcile_delivery, read_trusted_regular_stable_asset_descriptor,
+)
 from regular_publication_mount import make_regular_wsgi
 
 UID = "synthetic_owner"
@@ -130,6 +134,64 @@ def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollmen
 
 
 class DurableRegularDeliveryTest(unittest.TestCase):
+    def test_exact_committed_event_envelope_from_native_receipt_without_extra_writes(self):
+        db = skewed_first_publish_fixture()
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize")[0], "200 OK")
+        key, = (path for path in db.rows if path[0] == "regularGalleryDelivery")
+        stored = read_trusted_regular_stable_asset_descriptor(db, key[1], enabled=True)
+        expected = sha256(json.dumps({"descriptor": stored["descriptor"], "pngSha256": stored["pngSha256"],
+                                      "profileSha256": stored["profileSha256"]}, sort_keys=True,
+                                     separators=(",", ":")).encode("ascii")).hexdigest()
+        before = dict(db.rows)
+        commits = list(db.commits)
+        event = prepare_committed_regular_event(db, key[1], enabled=True)
+        self.assertEqual(event.source_version, db.rows[db.marker].version)
+        self.assertEqual(event.delivery_revision, 1)
+        self.assertEqual(event.content_envelope(), {"schema": 1, "kind": "regular", "wake": key[1], "revision": expected})
+        self.assertEqual(event.content_revision, expected)
+        self.assertNotIn(UID, repr(event))
+        self.assertNotIn(key[1], repr(event))
+        self.assertEqual(before, db.rows)
+        self.assertEqual(commits, db.commits)
+        self.assertEqual(sender.call_count, 1)  # no new dispatch by event preparation
+        sender.return_value = True
+        self.assertEqual(invoke(db, sender, "reconcile")[1]["delivery"], "accepted")
+        accepted = prepare_committed_regular_event(db, key[1], enabled=True)
+        self.assertEqual(event, accepted)  # ACK does not change logical event revision
+
+    def test_committed_event_default_off_and_current_durable_fences(self):
+        for fault in ("missing-delivery", "old-delivery", "missing-receipt", "missing-profile", "hidden", "erasure"):
+            with self.subTest(fault=fault):
+                db = FirestoreFixture()
+                sender = Mock(return_value=False)
+                self.assertEqual(invoke(db, sender, "finalize")[0], "200 OK")
+                key, = (path for path in db.rows if path[0] == "regularGalleryDelivery")
+                with self.assertRaises(InvalidVector):
+                    prepare_committed_regular_event(db, key[1])
+                if fault == "missing-delivery":
+                    del db.rows[key]
+                elif fault == "old-delivery":
+                    row = db.rows[key]
+                    db.rows[key] = Document(row.version, row.fields | {"sourceVersion": CREATED})
+                elif fault == "missing-receipt":
+                    del db.rows[("regularGalleryOperations", NONCE)]
+                elif fault == "missing-profile":
+                    path, = (path for path in db.rows if path[0] == "regularGalleryCanonicalProfile")
+                    del db.rows[path]
+                elif fault == "hidden":
+                    db.hide()
+                else:
+                    collection, fence = native_erasure_operation_path(UID)
+                    db.rows[(collection, fence)] = Document(AT, {})
+                snapshot = dict(db.rows)
+                writes = list(db.commits)
+                with self.assertRaises(InvalidVector):
+                    prepare_committed_regular_event(db, key[1], enabled=True)
+                self.assertEqual(snapshot, db.rows)
+                self.assertEqual(writes, db.commits)
+                self.assertEqual(sender.call_count, 1)
+
     def test_original_request_time_precision_skew_delivers_and_reconciles_without_new_artifact(self):
         db = skewed_first_publish_fixture()
         sender = Mock(return_value=False)
@@ -484,3 +546,282 @@ class SharedCreatorPublicationTest(unittest.TestCase):
         self.assertEqual("409 Conflict",
                          invoke(db, None, "finalize", claims=wrong, creator_enrollment=True)[0])
         self.assertEqual([], db.commits)
+
+    def test_v2_public_locator_roundtrip_exact_committed_native_original(self):
+        from regular_event_v2_adapter import NAME_POLICY, prepare_from_committed, receive_current
+        from gallery_event_v2_contract import classify_against_current
+        db = self.new_fixture()
+        # Even a stored free-text title is not authority for automatic naming.
+        source = db.rows[db.marker]
+        db.rows[db.marker] = Document(source.version, source.fields | {"title": "Synthetic private-looking title"})
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize", creator_enrollment=True)[0], "200 OK")
+        stable, = [key for collection, key in db.rows if collection == "regularGalleryDelivery"]
+        before = dict(db.rows)
+        commits = list(db.commits)
+        event = prepare_from_committed(db, stable, enabled=True)
+        inputs = event.dispatch_inputs()
+        self.assertEqual(set(inputs), {"event"})
+        raw = inputs["event"]
+        for private in (stable, UID, NONCE, db.rows[db.marker].version, "Synthetic private-looking title"):
+            self.assertNotIn(private, raw)
+            self.assertNotIn(private, json.dumps(event.metadata))
+        self.assertEqual(json.loads(raw)["event"]["revision"], 1)
+        self.assertEqual(event.png, fixture_render())
+        self.assertEqual(event.metadata["creatorName"], "@lunar_otter_1234")
+        self.assertEqual((event.metadata["title"], event.metadata["namePolicy"]), ("White Arrow", NAME_POLICY))
+        self.assertEqual(len(event.locator.publication_id), 32)
+        fresh = receive_current(db, raw, enabled=True)
+        self.assertEqual(event, fresh)
+        self.assertEqual(classify_against_current(event.envelope, fresh.envelope, event.envelope), "duplicate")
+        self.assertEqual(db.rows, before)
+        self.assertEqual(db.commits, commits)
+        self.assertEqual(sender.call_count, 1)
+        sender.return_value = True
+        self.assertEqual(invoke(db, sender, "reconcile")[1]["delivery"], "accepted")
+        self.assertEqual(event, receive_current(db, raw, enabled=True))
+
+    def test_v2_public_locator_fails_closed_without_fresh_authority(self):
+        from regular_event_v2_adapter import prepare_from_committed, receive_current, _json
+        db = self.new_fixture()
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize", creator_enrollment=True)[0], "200 OK")
+        stable, = [key for collection, key in db.rows if collection == "regularGalleryDelivery"]
+        with self.assertRaises(ValueError):
+            prepare_from_committed(db, stable)
+        event = prepare_from_committed(db, stable, enabled=True)
+        raw = event.dispatch_inputs()["event"]
+        wire = json.loads(raw)
+        for altered in (
+            wire | {"privateStableId": stable},
+            wire | {"title": "not accepted"},
+            wire | {"publicationId": "f" * 32},
+            wire | {"creatorAlias": "f" * 32},
+            wire | {"event": wire["event"] | {"revision": 2}},
+            wire | {"event": wire["event"] | {"commitment": "f" * 64}},
+            wire | {"event": wire["event"] | {"fence": "f" * 64}},
+        ):
+            with self.subTest(altered=altered), self.assertRaises(Exception):
+                receive_current(db, _json(altered).decode("ascii"), enabled=True)
+        key = ("regularGalleryDelivery", stable)
+        delivery = db.rows[key]
+        db.rows[key] = Document(delivery.version, delivery.fields | {"sourceVersion": CREATED})
+        with self.assertRaises(Exception):
+            receive_current(db, raw, enabled=True)
+        db.rows[key] = delivery
+        db.hide()
+        with self.assertRaises(Exception):
+            receive_current(db, raw, enabled=True)
+        self.assertEqual(sender.call_count, 1)
+
+    def test_generated_regular_names_are_deterministic_finite_and_profile_bound(self):
+        from regular_event_v2_adapter import generated_regular_title, _json
+        template = {"format": "pointify-profile", "version": 1, "name": "Community cursor", "image": None,
+                    "shape": "Arrow", "fill": -1, "outline": -16777216, "size": 34, "stroke": 2,
+                    "opacity": 1, "x": .2, "y": .1}
+
+        def name(profile):
+            canonical = _json(profile)
+            return generated_regular_title(canonical, sha256(canonical).hexdigest())
+
+        def argb(rgb):
+            return rgb - 0x1000000
+
+        for changes, expected in (
+            ({"shape": "ClassicArrow", "fill": argb(0x222B30), "outline": argb(0x86C8AB)}, "Mint Classic Arrow"),
+            ({"shape": "Diamond", "fill": argb(0xDFA84C), "outline": argb(0x593616)}, "Amber Diamond"),
+            ({"shape": "Arrow", "fill": argb(0xFFF3D8), "outline": argb(0x223968)}, "Ivory Arrow"),
+            ({"shape": "ModernDex", "fill": -16777216, "outline": -1}, "Black Modern DeX"),
+        ):
+            self.assertEqual(name(template | changes), expected)
+            self.assertEqual(name(template | changes), name(template | changes))
+        for changes in ({"name": "local private design"}, {"shape": "arbitrary user words"},
+                        {"fill": True}, {"outline": 0}, {"image": "import"}, {"privateTitle": "never"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                name(template | changes)
+        with self.assertRaises(ValueError):
+            generated_regular_title(_json(template), "0" * 64)
+
+    def test_exact_runtime_finalize_dispatch_and_protected_current_read(self):
+        from gallery_event_app_sender import ACTOR_ID
+        from regular_event_runtime import ROUTE, _make_exact_receiver, _post_commit
+        db = self.new_fixture()
+        render = Mock(side_effect=fixture_render)
+        requests = []
+        dispatch_inputs = []
+
+        class Response:
+            def __init__(self, url, status, data=None):
+                self.url, self.status, self.data = url, status, data
+
+            def geturl(self):
+                return self.url
+
+            def read(self, limit):
+                return json.dumps(self.data).encode()[:limit]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        def transport(request, timeout):
+            self.assertEqual(timeout, 4)
+            requests.append(request.full_url)
+            body = json.loads(request.data)
+            if request.full_url == INSTALL:
+                self.assertEqual(body, {"repository_ids": [REPO_ID], "permissions": {"actions": "write"}})
+                return Response(INSTALL, 201, {"permissions": {"actions": "write"},
+                                  "repositories": [{"id": REPO_ID, "full_name": REPOSITORY}],
+                                  "token": "ghs_fixture_never_log_this_token"})
+            self.assertEqual(request.full_url, DISPATCH)
+            self.assertEqual(body["ref"], "main")
+            self.assertEqual(set(body["inputs"]), {"event"})
+            dispatch_inputs.append(body["inputs"]["event"])
+            return Response(DISPATCH, 204)
+
+        with patch("gallery_event_app_sender.jwt.encode", return_value="fixture-private-assertion"):
+            exact = make_gallery_event_sender(open_request=transport, load_key=lambda: b"fixture-key", exact_regular=True)
+            self.assertFalse(exact({"kind": "regular", "stableId": "f" * 64}))
+            callback = _post_commit(db, exact)
+            self.assertEqual(invoke(db, callback, "finalize", creator_enrollment=True, render=render,
+                                    finalize_receipt=True), ("200 OK", {"status": "ready", "delivery": "accepted"}))
+            self.assertEqual(invoke(db, callback, "finalize", creator_enrollment=True, render=render,
+                                    finalize_receipt=True), ("200 OK", {"status": "ready", "delivery": "accepted"}))
+        self.assertEqual(requests, [INSTALL, DISPATCH])
+        render.assert_called_once()
+        raw, = dispatch_inputs
+        stable, = [key for collection, key in db.rows if collection == "regularGalleryDelivery"]
+        self.assertNotIn(stable, raw)
+        self.assertNotIn(UID, raw)
+        proof_factory = Mock(return_value=db)
+        before = list(db.commits)
+
+        def request(app, *, method="POST", auth="Bearer fixture", wire=raw):
+            response = []
+            payload = wire.encode("ascii")
+            env = {"PATH_INFO": ROUTE, "REQUEST_METHOD": method, "HTTP_AUTHORIZATION": auth,
+                   "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(payload)),
+                   "wsgi.input": BytesIO(payload)}
+            result = app(env, lambda status, _headers: response.append(status))
+            return response[0], json.loads(b"".join(result))
+
+        self.assertEqual(request(_make_exact_receiver(proof_factory, None))[0], "404 Not Found")
+        app = _make_exact_receiver(proof_factory, object(), enabled=True)
+        with patch("regular_event_runtime.verify_library_event_writer", return_value=False):
+            self.assertEqual(request(app)[0], "403 Forbidden")
+        proof_factory.assert_not_called()
+        with patch("regular_event_runtime.verify_library_event_writer", return_value=True) as verify:
+            self.assertEqual(request(app, method="GET")[0], "400 Bad Request")
+            self.assertEqual(request(app, wire=raw + " ")[0], "400 Bad Request")
+            proof_factory.assert_not_called()
+            status, body = request(app)
+            self.assertEqual(status, "200 OK")
+            self.assertEqual(body["metadata"]["title"], "White Arrow")
+            self.assertEqual(body["metadata"]["creatorName"], "@lunar_otter_1234")
+            self.assertEqual(body["pngSha256"], sha256(fixture_render()).hexdigest())
+            self.assertEqual(request(app), (status, body))
+            self.assertNotIn(stable, json.dumps(body))
+            self.assertEqual(verify.call_args.kwargs, {"trusted_app_actor_id": ACTOR_ID})
+            self.assertEqual(before, db.commits)
+            db.hide()
+            self.assertEqual(request(app), ("503 Service Unavailable", {"status": "unavailable"}))
+            self.assertFalse(callback({"kind": "regular", "stableId": stable}))
+        self.assertEqual(requests, [INSTALL, DISPATCH])
+
+    def test_typed_native_current_and_positively_retired_are_disjoint(self):
+        from regular_event_runtime import _typed_post_commit
+        from regular_firestore_contract import attempt_regular_delivery
+        db = self.new_fixture()
+        exact, retirement = Mock(return_value=True), Mock(return_value=True)
+        callback = _typed_post_commit(db, exact, retirement)
+        self.assertEqual(invoke(db, callback, "finalize", creator_enrollment=True, finalize_receipt=True),
+                         ("200 OK", {"status":"ready", "delivery":"accepted"}))
+        key, = [key for key in db.rows if key[0] == "regularGalleryDelivery"]
+        stable = key[1]
+        exact.assert_called_once()
+        event = exact.call_args.args[0]
+        self.assertEqual(event.metadata["title"], "White Arrow")
+        self.assertNotIn(stable, str(event.envelope.wire()))
+        retirement.assert_not_called()
+        self.assertEqual(attempt_regular_delivery(db, stable, callback), "accepted")
+        exact.assert_called_once()
+        db.hide()
+        self.assertEqual(invoke(db, callback, "reconcile")[1]["delivery"], "accepted")
+        retirement.assert_called_once_with({"kind":"regular", "stableId":stable})
+        exact.assert_called_once()
+        self.assertEqual((db.rows[key].fields["visibility"], db.rows[key].fields["revision"],
+                          db.rows[key].fields["state"]), ("retired", 2, "accepted"))
+        self.assertFalse(callback({"kind":"regular", "stableId":stable}))
+
+    def test_typed_current_stale_choice_never_falls_back_to_retirement(self):
+        from regular_event_runtime import _typed_post_commit
+        from regular_event_v2_adapter import prepare_from_committed
+        from regular_firestore_contract import attempt_regular_delivery, CommittedRegularChoice
+        db = self.new_fixture()
+        self.assertEqual(invoke(db, Mock(return_value=False), "finalize", creator_enrollment=True)[0], "200 OK")
+        key, = [key for key in db.rows if key[0] == "regularGalleryDelivery"]
+        stable = key[1]
+        old = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        exact, retirement = Mock(return_value=True), Mock(return_value=True)
+        callback = _typed_post_commit(db, exact, retirement)
+        def race(*args, **kwargs):
+            db.hide()
+            db.transact(lambda tx: prepare_regular_reconcile_delivery(
+                db, tx, ACTOR, slot=1, incarnation_hint=INCARNATION, enabled=True))
+            return prepare_from_committed(*args, **kwargs)
+        with patch("regular_event_runtime.prepare_from_committed", side_effect=race):
+            self.assertEqual(attempt_regular_delivery(db, stable, callback), "pending")
+        exact.assert_not_called()
+        retirement.assert_not_called()
+        self.assertFalse(callback(old))
+        self.assertEqual((db.rows[key].fields["visibility"], db.rows[key].fields["state"]), ("retired", "pending"))
+        # Only a new positively verified retired attempt uses the original wake.
+        self.assertEqual(attempt_regular_delivery(db, stable, callback), "accepted")
+        retirement.assert_called_once_with({"kind":"regular", "stableId":stable})
+
+    def test_typed_revision_mismatch_and_erasure_fail_without_any_sink(self):
+        from dataclasses import replace
+        from regular_event_runtime import _typed_post_commit
+        from regular_firestore_contract import attempt_regular_delivery, CommittedRegularChoice
+        db = self.new_fixture()
+        self.assertEqual(invoke(db, Mock(return_value=False), "finalize", creator_enrollment=True)[0], "200 OK")
+        key, = [key for key in db.rows if key[0] == "regularGalleryDelivery"]
+        stable = key[1]
+        choice = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        exact, retirement = Mock(return_value=False), Mock(return_value=True)
+        callback = _typed_post_commit(db, exact, retirement)
+        self.assertFalse(callback(replace(choice, revision=choice.revision+1)))
+        self.assertFalse(callback(replace(choice, visibility="retired")))
+        exact.assert_not_called(); retirement.assert_not_called()
+        # Real current transport rejection remains pending; no retirement fallback.
+        self.assertEqual(attempt_regular_delivery(db, stable, callback), "pending")
+        exact.assert_called_once(); retirement.assert_not_called()
+        db.hide()
+        db.transact(lambda tx: prepare_regular_reconcile_delivery(
+            db, tx, ACTOR, slot=1, incarnation_hint=INCARNATION, enabled=True))
+        retired = CommittedRegularChoice.from_pending(db.rows[key], stable)
+        parent, operation = native_erasure_operation_path(UID)
+        db.rows[(parent, operation)] = Document(HIDDEN, {"state":"pending"})
+        self.assertFalse(callback(retired))
+        retirement.assert_not_called()
+        self.assertEqual(db.rows[key].fields["state"], "pending")
+
+    def test_typed_sender_has_separate_default_off_gate(self):
+        from gallery_event_app_sender import FLAG as APP_FLAG, SCOPE
+        from regular_event_runtime import FLAG, TYPED_SENDER_FLAG, configured_typed_regular_sender
+        base = SCOPE | {FLAG:"1", APP_FLAG:"1", "GOOGLE_CLOUD_PROJECT":"pointify-community-preview",
+                        "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1":"1", "POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1":"1"}
+        retirement = Mock(return_value=True)
+        with patch("regular_event_runtime.make_gallery_event_sender") as exact:
+            self.assertIsNone(configured_typed_regular_sender(self.new_fixture(), retirement, base, preview_enabled=True))
+            self.assertIsNone(configured_typed_regular_sender(self.new_fixture(), retirement, base | {
+                TYPED_SENDER_FLAG:"1", "POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1":"0"}, preview_enabled=True))
+            exact.assert_not_called()
+            typed = configured_typed_regular_sender(self.new_fixture(), retirement, base | {
+                TYPED_SENDER_FLAG:"1"}, preview_enabled=True)
+            self.assertTrue(callable(typed))
+            exact.assert_called_once_with(exact_regular=True)
+            retirement.assert_not_called()
+

@@ -1,0 +1,240 @@
+"""Protected current-only normal PR caller. Source-only; no live mount or flags.
+
+The event writer's signed OIDC run/source binds the request. The server obtains
+fresh native receipt and exact public GitHub objects itself; request values are
+selectors, never caller assertions. No merge, retirement, direct writes or retry.
+"""
+from base64 import b64decode
+from hashlib import sha1, sha256
+import json
+import re
+from time import monotonic
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import ProxyHandler, Request, build_opener
+
+from firestore_server import gallery_deadline_scope
+from gallery_event_app_sender import ACTOR_ID, API, REPO_ID, REPOSITORY
+from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, create_normal_review
+from regular_event_runtime import _result
+from regular_event_v2_adapter import _decode, receive_current
+from regular_gallery_dispatch import _NoRedirect
+from regular_gallery_github_library import (CLAIMS, EVENT_WRITER_AUDIENCE, EVENT_WRITER_ENVIRONMENT,
+                                            EVENT_WRITER_WORKFLOW)
+from regular_gallery_github_read import _reply, _verify
+
+ROUTE = "/api/expert/v2/gallery/current-regular-review"
+REPO = API + "/repos/" + REPOSITORY
+LEDGER = LIBRARY + "/asset-index.json"
+EVENTS = "docs/community-cursor-event-index.json"
+INDEX = LIBRARY + "/README.md"
+ASSET_URL = "https://github.com/" + REPOSITORY + "/releases/download/community-cursor-library/"
+MAX_FILE = 131072
+MAX_MESSAGE = 1100
+NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
+                         r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
+
+
+def need(ok):
+    if not ok:
+        raise ValueError("unavailable")
+
+
+def matches(value, pattern):
+    return type(value) is str and re.fullmatch(pattern, value) is not None
+
+
+def pairs(items):
+    result = dict(items)
+    need(len(result) == len(items))
+    return result
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _request(env):
+    length = env.get("CONTENT_LENGTH")
+    need(env.get("REQUEST_METHOD") == "POST" and env.get("CONTENT_TYPE") == "application/json" and
+         not env.get("QUERY_STRING") and not env.get("HTTP_TRANSFER_ENCODING") and not env.get("HTTP_CONTENT_ENCODING") and
+         matches(length, r"[1-9][0-9]{0,3}") and int(length) <= MAX_MESSAGE)
+    data = env["wsgi.input"].read(int(length))
+    need(type(data) is bytes and len(data) == int(length))
+    value = json.loads(data.decode("ascii"), object_pairs_hook=pairs)
+    need(type(value) is dict and set(value) == {"wire", "source", "commit", "runId"} and
+         matches(value["source"], r"[a-f0-9]{40}") and matches(value["commit"], r"[a-f0-9]{40}") and
+         value["commit"] != value["source"] and matches(value["runId"], r"[1-9][0-9]{0,19}"))
+    raw = canonical(value["wire"])
+    _decode(raw)  # native canonical typed-current event only
+    return value, raw
+
+
+def _claims(value):
+    return CLAIMS | {"workflow_ref": EVENT_WRITER_WORKFLOW, "job_workflow_ref": EVENT_WRITER_WORKFLOW,
+        "environment": EVENT_WRITER_ENVIRONMENT, "actor_id": ACTOR_ID,
+        "sub": CLAIMS["sub"].replace(CLAIMS["environment"], EVENT_WRITER_ENVIRONMENT),
+        "sha": value["source"], "workflow_sha": value["source"], "job_workflow_sha": value["source"],
+        "run_id": value["runId"], "run_attempt": "1"}
+
+
+class PublicGithub:
+    """Fixed public read transport, not an App token and never follows redirects."""
+    def __init__(self, request=None):
+        self.open = request or build_opener(ProxyHandler({}), _NoRedirect()).open
+
+    def get(self, path, *, missing=False, limit=524288):
+        url = REPO + path
+        req = Request(url, method="GET", headers={"Accept":"application/vnd.github+json",
+            "X-GitHub-Api-Version":"2026-03-10", "User-Agent":"Pointify-Preview-Gallery-Review", "Cache-Control":"no-store"})
+        try:
+            with self.open(req, timeout=4) as reply:
+                need(reply.status == 200 and reply.geturl() == url and not reply.headers.get("Link"))
+                raw = reply.read(limit+1)
+        except HTTPError as exc:
+            if missing and exc.code == 404 and exc.geturl() == url:
+                return None
+            raise
+        need(0 < len(raw) <= limit)
+        return json.loads(raw, object_pairs_hook=pairs)
+
+    def ref(self, branch):
+        result = self.get("/git/ref/heads/" + quote(branch, safe="/"))
+        need(result["ref"] == "refs/heads/" + branch and result["object"]["type"] == "commit")
+        return result["object"]["sha"]
+
+    def commit(self, commit):
+        return self.get("/commits/"+commit+"?per_page=100")
+
+    def file(self, ref, path, *, missing=False):
+        item = self.get("/contents/"+quote(path,safe="/")+"?ref="+ref, missing=missing)
+        if item is None:
+            return None
+        need(type(item) is dict and item["type"] == "file" and item["path"] == path and item["encoding"] == "base64" and
+             type(item["size"]) is int and 0 <= item["size"] <= MAX_FILE)
+        content = b64decode(item["content"].replace("\n", ""), validate=True)
+        need(len(content) == item["size"] and sha1(b"blob "+str(len(content)).encode("ascii")+b"\0"+content).hexdigest() == item["sha"])
+        return item["sha"], content.decode("utf-8")
+
+    def assets(self, release):
+        tag = self.get("/releases/tags/community-cursor-library")
+        need(tag["id"] == release and tag["tag_name"] == "community-cursor-library" and tag["draft"] is False)
+        return self.get("/releases/"+str(release)+"/assets?per_page=100")
+
+
+def _append_regular(text, table):
+    # Byte-for-byte existing current-create writer contract; never rewrite old rows.
+    head, tail = "\n## Regular\n", "\n## Expert\n"
+    need(type(text) is str and text.endswith("\n") and text.count(tail) == 1 and text.count(head) <= 1)
+    if head not in text:
+        before, after = text.split(tail)
+        return before+head+"\n"+table+"\n"+tail+after
+    before, regular = text.split(head)
+    regular, after = regular.split(tail)
+    if regular.strip() == "No cursors listed in this category yet.":
+        regular = "\n"
+    else:
+        need("No cursors listed in this category yet." not in regular or "<!-- pointify-reviewed-original-trio:start -->" in regular)
+        need(regular.endswith("\n"))
+        if not regular.endswith("\n\n"):
+            regular += "\n"
+    return before+head+regular+table+"\n"+tail+after
+
+
+def _card(stem,title,prefix,owner):
+    target = prefix+"cursors/"+stem+".md"
+    return "\n".join((f"| **[{title}]({target})** |", "| :---: |",
+        f'| <a href="{target}"><img src="{ASSET_URL}{stem}.png" alt="{title} cursor" width="47" height="47"></a> |',
+        "| "+owner+" |", f"| [Download]({ASSET_URL}{stem}.pointify) |"))
+
+
+def _json_text(text):
+    return json.loads(text, object_pairs_hook=pairs)
+
+
+def observe(value, raw, read_native, github):
+    wire = value["wire"]
+    receipt = read_native(raw)
+    need(receipt["event"] == wire["event"] and receipt["locator"] == wire["event"]["wake"])
+    metadata = receipt["metadata"]
+    alias, stem, title, name = (metadata[key] for key in ("creatorAlias", "stem", "title", "creatorName"))
+    need(alias == wire["creatorAlias"] and metadata["publicationId"] == wire["publicationId"] and
+         metadata["namePolicy"] == "regular-color-shape-v1" and matches(stem,r"cursor-[a-f0-9]{64}") and
+         matches(title,r"[A-Za-z ]{1,40}") and matches(name,NATIVE_NAME.pattern))
+    display = name[1:]
+    handle = "pixel_otter_0260" if alias == BRIDGE_ALIAS else "creator_"+alias
+    need(alias != BRIDGE_ALIAS or display == handle)
+    creator = LIBRARY+"/creators/"+handle+"/README.md"
+    detail = LIBRARY+"/cursors/"+stem+".md"
+    wanted = frozenset((EVENTS,INDEX,LEDGER,detail,creator))
+    source, commit, wake = value["source"], value["commit"], wire["event"]["wake"]
+    branch = "automation/community-typed-event-"+source+"-"+wake
+    need(github.ref("main") == source and github.ref(branch) == commit)
+    changed = github.commit(commit)
+    need(changed["sha"] == commit and tuple(p["sha"] for p in changed["parents"]) == (source,))
+    files = changed["files"]
+    need(type(files) is list and len(files)==5 and frozenset(row["filename"] for row in files)==wanted)
+    old, new = {}, {}
+    for row in files:
+        path = row["filename"]
+        previous = github.file(source,path,missing=True)
+        current = github.file(commit,path)
+        need(current is not None and row["sha"] == current[0] and row["status"] == ("added" if previous is None else "modified"))
+        old[path] = None if previous is None else previous[1]
+        new[path] = current[1]
+    need(old[detail] is None and old[INDEX] is not None and old[LEDGER] is not None)
+    need(old[creator] is not None or alias != BRIDGE_ALIAS)
+    base_creator = old[creator] or f"# {display}\n\n[Back to the full gallery](../../README.md)\n\n## Expert\n\nNo cursors listed in this category yet.\n"
+    need(stem not in old[INDEX] and stem not in base_creator and base_creator.startswith(f"# {display}\n"))
+    expected_detail = "\n\n".join((f"# {title}", "Type: Regular", f"[{display}](../creators/{handle}/)",
+        f'<a href="{ASSET_URL}{stem}.png"><img src="{ASSET_URL}{stem}.png" alt="{title} cursor" width="260"></a>',
+        f"[**Download image**]({ASSET_URL}{stem}.png) · [**Download cursor profile**]({ASSET_URL}{stem}.pointify)",
+        "[Back to the cursor library](../README.md)"))+"\n"
+    need(new[detail]==expected_detail and new[INDEX]==_append_regular(old[INDEX],_card(stem,title,"",f"[{display}](creators/{handle}/)")) and
+         new[creator]==_append_regular(base_creator,_card(stem,title,"../../",chr(96)+handle+chr(96))))
+    event_record={"wire":wire,"stem":stem,"pngSha256":receipt["pngSha256"],"profileSha256":receipt["profileSha256"],"creatorPath":creator}
+    events = _json_text(old[EVENTS]) if old[EVENTS] is not None else {"schema":1,"events":{}}
+    need(set(events)=={"schema","events"} and events["schema"]==1 and type(events["events"]) is dict and wake not in events["events"])
+    need(_json_text(new[EVENTS]) == {"schema":1,"events":events["events"]|{wake:event_record}})
+    previous, current = _json_text(old[LEDGER]), _json_text(new[LEDGER])
+    need(set(previous)==set(current)=={"schema","release","assets"} and previous["schema"]==current["schema"]==1 and
+         previous["release"]==current["release"] and type(current["release"]) is int and current["release"]>0)
+    prior = {r["name"]:r for r in previous["assets"]}
+    latest = {r["name"]:r for r in current["assets"]}
+    names={stem+".png",stem+".pointify"}
+    need(len(prior)==len(previous["assets"]) and len(latest)==len(current["assets"]) and not names&prior.keys() and
+         latest.keys()==prior.keys()|names and all(latest[k]==v for k,v in prior.items()))
+    assets = github.assets(current["release"])
+    for suffix,kind in ((".png","png"),(".pointify","profile")):
+        asset=latest[stem+suffix]
+        blob=b64decode(receipt[kind+"Base64"], validate=True)
+        digest=sha256(blob).hexdigest()
+        need(digest==receipt[kind+"Sha256"] and set(asset)=={"id","name","sha256","size"} and asset["sha256"]==digest and asset["size"]==len(blob))
+        hits=[a for a in assets if a["name"]==stem+suffix]
+        need(len(hits)==1 and hits[0]["id"]==asset["id"] and hits[0]["size"]==len(blob) and hits[0]["digest"]=="sha256:"+digest)
+    need(github.ref("main")==source and github.ref(branch)==commit and read_native(raw)==receipt)
+    return StageProof(value["runId"],source,commit,wake,stem,alias,REPOSITORY,source,branch,(source,),wanted,True,True,True)
+
+
+def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None, create=create_normal_review):
+    def app(env,start):
+        if enabled is not True or env.get("PATH_INFO")!=ROUTE:
+            return _reply(start,"404 Not Found",{"status":"not_found"})
+        try:
+            value,raw=_request(env)
+        except Exception:
+            return _reply(start,"400 Bad Request",{"status":"invalid_request"})
+        if not _verify(env.get("HTTP_AUTHORIZATION"),jwks,audience=EVENT_WRITER_AUDIENCE,
+                       required=_claims(value),allow_github_x5t=True):
+            return _reply(start,"403 Forbidden",{"status":"forbidden"})
+        def read_native(wire):
+            with gallery_deadline_scope(monotonic()+40):
+                return _result(receive_current(db_factory(),wire,enabled=True))
+        try:
+            reader=github or PublicGithub()
+            number=create(lambda:observe(value,raw,native or read_native,reader),enabled=True)
+            need(type(number) is int and number>0)
+        except Exception:
+            return _reply(start,"503 Service Unavailable",{"status":"unavailable"})
+        return _reply(start,"200 OK",{"status":"review_created","number":number})
+    return app

@@ -102,7 +102,7 @@ class CurrentReviewTest(unittest.TestCase):
         response.geturl=lambda:request.full_url
         return response
 
-    def request(self, *, override=None, enabled=True, mounted=True):
+    def request(self, *, override=None, enabled=True, mounted=True, record=None):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -110,7 +110,7 @@ class CurrentReviewTest(unittest.TestCase):
         env={"PATH_INFO":receiver.ROUTE,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json","CONTENT_LENGTH":str(len(raw)),"wsgi.input":BytesIO(raw),"HTTP_AUTHORIZATION":"Bearer "+token}
         def create(observe,*,enabled=False):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
-        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=self,native=self.native,create=create)
+        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=self,native=self.native,create=create,**({"record":record} if record is not None else {}))
         self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
         router=create_render_wsgi(lambda *_: self.fail("wrong route"),
             gallery=lambda *_: self.fail("generic gallery fallback"),
@@ -118,6 +118,36 @@ class CurrentReviewTest(unittest.TestCase):
         status=[]
         body=b"".join(router(env,lambda s,h:status.append(s)))
         return status[0],json.loads(body)
+
+    def get(self,path,*,missing=False):
+        if path == "/git/ref/heads/" + self.branch and missing:
+            return {"present":True} if getattr(self,"branch_exists",False) else None
+        raise AssertionError("unexpected exact read")
+
+    def test_signed_disposition_only_and_independent_absence(self):
+        self.value={"wire":self.wire,"source":self.source,"runId":"123","phase":"begun"}
+        seen=[]
+        def record(db,raw,source,run_id,phase):
+            self.assertEqual(json.loads(raw),self.wire)
+            self.assertEqual((source,run_id),(self.source,"123"))
+            seen.append(phase)
+            return True
+        self.assertEqual(self.request(record=record),("200 OK",{"status":"recorded"}))
+        self.assertEqual(self.request(override={"run_id":"124"},record=record)[0],"403 Forbidden")
+        self.value["phase"]="mutation_started"
+        self.assertEqual(self.request(record=record),("200 OK",{"status":"recorded"}))
+        self.value["phase"]="prewrite_failed"
+        self.assertEqual(self.request(record=record)[0],"503 Service Unavailable")  # pair already exists
+        self.assertEqual(seen,["begun","mutation_started"])
+        self.assets_rows=[]
+        self.branch_exists=True
+        self.assertEqual(self.request(record=record)[0],"503 Service Unavailable")
+        self.branch_exists=False
+        self.assertEqual(self.request(record=record),("200 OK",{"status":"recorded"}))
+        self.assertEqual(seen,["begun","mutation_started","prewrite_failed"])
+        self.assertEqual(self.calls,[])  # no PR token mint or GitHub mutation
+        self.value["phase"]="staged"
+        self.assertEqual(self.request(record=record)[0],"400 Bad Request")
 
     def test_exact_signed_event_to_normal_pr(self):
         self.assertEqual(self.request(),("200 OK",{"status":"review_created","number":42}))

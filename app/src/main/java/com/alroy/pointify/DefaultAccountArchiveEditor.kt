@@ -4,6 +4,7 @@ import com.alroy.pointify.core.AccountCopyBackup
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioBackupArchive
 import com.alroy.pointify.core.StudioBackupFiles
+import com.alroy.pointify.core.withRestoredImageId
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,7 @@ private fun StudioBackupArchive.withReplacement(copy: AccountCopyBackup): Studio
         available[id] = bytes
         id
     }
-    val updated = copy.current.copy(design = copy.current.design.copy(imageId = targetImage))
+    val updated = copy.current.copy(design = copy.current.design.withRestoredImageId(targetImage))
     val saved = metadata.saved.map { if (it.id == updated.id) updated else it }
     return withMembers(saved, metadata.favorites, available)
 }

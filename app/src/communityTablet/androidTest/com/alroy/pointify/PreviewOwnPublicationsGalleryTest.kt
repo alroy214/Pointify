@@ -129,11 +129,11 @@ class PreviewOwnPublicationsGalleryTest {
             compose.onNodeWithTag("community-recover-gallery").assertIsNotEnabled()
             compose.runOnIdle { acknowledge.complete(Unit) }
             compose.onNodeWithText(
-                context.getString(CommunityR.string.community_gallery_wake_accepted),
+                context.getString(CommunityR.string.community_gallery_wake_accepted)
             ).assertIsDisplayed()
             compose.onNodeWithTag("community-recover-gallery").assertDoesNotExist()
             compose.onNodeWithText(
-                context.getString(CommunityR.string.community_close),
+                context.getString(CommunityR.string.community_close)
             ).performClick()
             compose.onNodeWithTag("community-own-design-fixture2").performScrollTo().performClick()
             compose.onNodeWithTag("community-recover-gallery").assertDoesNotExist()

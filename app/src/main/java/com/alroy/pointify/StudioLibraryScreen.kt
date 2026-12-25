@@ -54,9 +54,12 @@ internal fun StudioLibraryScreen(
         modifier = Modifier.testTag("library-filter-tabs")
     ) {
         tabs.forEach { tab ->
-            Tab(selected = filter == tab, onClick = {
-                onFilter(tab)
-            }, modifier = Modifier.testTag("library-filter-${tab.name}"), text = { Text(tab.displayLabel(), maxLines = 1) })
+            Tab(
+                selected = filter == tab,
+                onClick = { onFilter(tab) },
+                modifier = Modifier.testTag("library-filter-${tab.name}"),
+                text = { Text(tab.displayLabel(), maxLines = 1) }
+            )
         }
     }
     if (filter == LibraryFilter.Suggested) {

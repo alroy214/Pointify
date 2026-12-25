@@ -15,12 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -293,11 +288,11 @@ private fun HomeSavedDesigns(
         stringResource(
             R.string.ui_my_designs
         ),
-        pluralStringResource(
-            R.plurals.ui_design_count,
-            state.saved.size,
-            state.saved.size
-        ),
+        if (state.saved.size > HOME_SAVED_DESIGN_LIMIT) {
+            stringResource(R.string.ui_home_designs_show_all, state.saved.size)
+        } else {
+            pluralStringResource(R.plurals.ui_design_count, state.saved.size, state.saved.size)
+        },
         {
             openLibrary(LibraryFilter.MyDesigns)
         },
@@ -323,11 +318,10 @@ private fun HomeSavedDesignGrid(
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val newestFirst = state.saved.asReversed()
     if (newestFirst.isNotEmpty()) {
         PointerGrid(
-            if (expanded) newestFirst else newestFirst.take(HOME_SAVED_DESIGN_LIMIT),
+            newestFirst.take(HOME_SAVED_DESIGN_LIMIT),
             columns,
             images,
             state.favorites,
@@ -335,20 +329,6 @@ private fun HomeSavedDesignGrid(
             favorite,
             actions = actions
         )
-    }
-    if (newestFirst.size > HOME_SAVED_DESIGN_LIMIT) {
-        TextButton(
-            onClick = { expanded = !expanded },
-            modifier = Modifier.fillMaxWidth().testTag("home-my-designs-expand")
-        ) {
-            Text(
-                if (expanded) {
-                    stringResource(R.string.ui_home_designs_show_less)
-                } else {
-                    stringResource(R.string.ui_home_designs_show_all, newestFirst.size)
-                }
-            )
-        }
     }
 }
 

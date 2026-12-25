@@ -899,11 +899,12 @@ class SharedCreatorPublicationTest(unittest.TestCase):
                 digest = sha256(raw.encode("ascii")).hexdigest()
                 pin = "a" * 64 if mode == "wrong-pin" else digest
                 next_source = "c" * 40
-                proof = Mock()
+                postcheck = Mock(return_value=True)
+                proof = Mock(return_value=postcheck)
                 if mode == "proof-fails":
                     proof.side_effect = ValueError("unproved historical absence")
                 if mode == "post-claim-fails":
-                    proof.side_effect = (None, ValueError("uncertain after claim"))
+                    postcheck.side_effect = ValueError("uncertain after claim")
                 body = {"incarnation": INCARNATION, "deliveryReceipt": 1}
                 with (patch("regular_event_runtime.HISTORICAL_WIRE_SHA256", pin),
                       patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", pin)):
@@ -922,12 +923,14 @@ class SharedCreatorPublicationTest(unittest.TestCase):
                         self.assertEqual(rows, [])
                         exact.assert_called_once()
                         self.assertEqual(proof.call_count, 1 if mode == "proof-fails" else 0)
+                        postcheck.assert_not_called()
                         continue
                     self.assertEqual(len(rows), 1)
                     self.assertEqual((rows[0]["phase"], rows[0]["firstRunId"], rows[0]["firstSource"],
                                       rows[0]["historicalNextSource"]),
                                      ("redrive_claimed", HISTORICAL_RUN_ID, HISTORICAL_SOURCE, next_source))
-                    self.assertEqual(proof.call_count, 2)
+                    proof.assert_called_once()
+                    postcheck.assert_called_once()
                     self.assertEqual(result[1]["delivery"], "accepted" if mode == "success" else "pending")
                     self.assertEqual(exact.call_count, 2 if mode == "success" else 1)
                     if mode == "success":

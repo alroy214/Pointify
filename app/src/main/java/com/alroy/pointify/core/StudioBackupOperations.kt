@@ -79,8 +79,12 @@ internal class StudioBackupOperations(context: Context) {
         authorized: () -> Boolean
     ): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         check(authorized())
-        val linked = store.states.first().linkedAccountCopy(key)
-        if (linked == null) restoreLinkedCopy(archive, key, authorized)
+        val state = store.states.first()
+        val linked = state.linkedAccountCopy(key)
+        if (linked != null) return@withContext true
+        val source = archive.metadata.saved.single()
+        if (state.hasUnlinkedAccountCandidate(source)) return@withContext false
+        restoreLinkedCopy(archive, key, authorized)
         true
     }
 
@@ -97,7 +101,10 @@ internal class StudioBackupOperations(context: Context) {
             rebindRecipe = images::rebindExpertRecipe,
             commit = { transform ->
                 store.change { current ->
-                    check(authorized() && current.linkedAccountCopy(key) == null)
+                    check(
+                        authorized() && current.linkedAccountCopy(key) == null &&
+                            !current.hasUnlinkedAccountCandidate(archive.metadata.saved.single())
+                    )
                     val next = transform(current)
                     val saved = next.saved.drop(current.saved.size).single()
                     val reference = saved.id + "|" + saved.design.imageId.orEmpty()
@@ -117,14 +124,18 @@ internal class StudioBackupOperations(context: Context) {
         val local = withContext(Dispatchers.IO) {
             if (authorized()) store.states.first().linkedAccountCopy(key) else null
         }
-        val accepted = local != null && backup(
-            AccountCopyBackup(pointer, archive.images, local.copy(id = pointer.id))
-        )
-        return if (accepted && local != null) {
-            removeAfterAccountAck(key, local, authorized)
-        } else {
-            false
+        if (local == null || !authorized()) return false
+        val currentImages = withContext(Dispatchers.IO) {
+            val id = local.design.imageId
+            if (id == null) emptyMap() else mapOf(id to images.exportBytes(id))
         }
+        val accepted = authorized() && backup(
+            AccountCopyBackup(pointer, archive.images, local.copy(id = pointer.id), currentImages)
+        )
+        val unchanged = accepted && authorized() && withContext(Dispatchers.IO) {
+            currentImages.all { (id, bytes) -> images.exportBytes(id).contentEquals(bytes) }
+        }
+        return unchanged && removeAfterAccountAck(key, local, authorized)
     }
 
     private suspend fun removeAfterAccountAck(
@@ -153,7 +164,8 @@ internal class StudioBackupOperations(context: Context) {
 internal data class AccountCopyBackup(
     val source: SavedPointer,
     val sourceImages: Map<String, ByteArray>,
-    val current: SavedPointer
+    val current: SavedPointer,
+    val currentImages: Map<String, ByteArray> = emptyMap()
 )
 
 internal fun StudioState.linkedAccountCopy(key: String): SavedPointer? =
@@ -184,5 +196,18 @@ internal fun PointerDesign.sameRestoredRecipeDesign(
         copy(expertRecipe = local.copy(rasterSha256 = original.rasterSha256)) == expected
     } else {
         this == expected
+    }
+}
+
+/** A possible unlinked match is unresolved, not proof of provenance or permission to duplicate. */
+internal fun StudioState.hasUnlinkedAccountCandidate(source: SavedPointer): Boolean {
+    val linkedIds = accountDesignCopies.values.map { it.substringBefore('|') }.toSet()
+    return saved.any { local ->
+        val similar = local.id == source.id || local.name == source.name ||
+            (
+                (local.design.imageId == null) == (source.design.imageId == null) &&
+                    local.design.sameRestoredRecipeDesign(source.design, local.design.imageId)
+                )
+        local.id !in linkedIds && similar
     }
 }

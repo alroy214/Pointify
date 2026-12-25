@@ -739,6 +739,37 @@ def _log_regular_delivery_phase(phase):
         pass
 
 
+@dataclass(frozen=True)
+class CommittedRegularChoice:
+    """Private immutable admission observation, never an external event wire."""
+    stable: str
+    source_version: str
+    visibility: str
+    revision: int
+    row_version: str
+
+    @classmethod
+    def from_pending(cls, row, stable):
+        data = _delivery_row(row, stable)
+        if data is None or data["state"] != "pending":
+            raise Unavailable()
+        return cls(stable, data["sourceVersion"], data["visibility"], data["revision"], row.version)
+
+    def matches_pending(self, row, stable):
+        return self == CommittedRegularChoice.from_pending(row, stable)
+
+
+@dataclass(frozen=True)
+class CommittedRegularDispatch:
+    """Explicit server-only typed callback; old event dictionaries remain default."""
+    callback: object
+
+    def __call__(self, choice):
+        if type(choice) is not CommittedRegularChoice or not callable(self.callback):
+            return False
+        return self.callback(choice) is True
+
+
 def attempt_regular_delivery(db, stable, dispatch):
     """One on-demand attempt. Accepted means workflow acknowledged, not published."""
     if not callable(dispatch) or not _hex(stable) or getattr(db, "prefix", None) != PREFIX:
@@ -751,7 +782,9 @@ def attempt_regular_delivery(db, stable, dispatch):
             _log_regular_delivery_phase("already-accepted")
             return "accepted"
         phase = "send-rejected"
-        if dispatch({"kind": "regular", "stableId": stable}) is not True:
+        event = (CommittedRegularChoice.from_pending(chosen, stable) if type(dispatch) is CommittedRegularDispatch
+                 else {"kind": "regular", "stableId": stable})
+        if dispatch(event) is not True:
             _log_regular_delivery_phase(phase)
             return "pending"
 

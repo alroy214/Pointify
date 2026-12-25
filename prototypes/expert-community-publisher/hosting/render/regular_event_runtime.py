@@ -13,12 +13,14 @@ from expert_media_ingest import MAX_BYTES
 from firestore_server import gallery_deadline_scope
 from gallery_event_app_sender import ACTOR_ID, FLAG as SENDER_FLAG, SCOPE, make_gallery_event_sender
 from regular_event_v2_adapter import _decode, prepare_from_committed, receive_current
-from regular_firestore_contract import MAX_REGULAR_PROFILE_BYTES, _hex
+from regular_firestore_contract import (MAX_REGULAR_PROFILE_BYTES, CommittedRegularChoice,
+    CommittedRegularDispatch, _hex, _observe_regular_delivery)
 from regular_gallery_github_library import verify_library_event_writer
 from regular_gallery_github_read import _FixedGithubKeys, _reply
 
 ROUTE = "/api/expert/v2/gallery/library-current-regular-event"
 FLAG = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2"
+TYPED_SENDER_FLAG = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2_TYPED_SENDER"
 _READ_SECONDS = 40
 _MAX_REQUEST = 768
 
@@ -51,6 +53,50 @@ def configured_exact_regular_sender(db, env=None, *, preview_enabled=False):
     if not _enabled(env, preview_enabled):
         return None
     return _post_commit(db, make_gallery_event_sender(exact_regular=True))
+
+
+def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=None):
+    """Route only the private chosen pending revision, no exception fallback."""
+    def proof_db():
+        return db if proof_db_factory is None else proof_db_factory()
+
+    def dispatch(choice):
+        if (type(choice) is not CommittedRegularChoice or not _hex(choice.stable)
+                or not callable(exact_sender) or not callable(retirement_sender)):
+            return False
+        try:
+            if choice.visibility == "current":
+                with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                    result = prepare_from_committed(proof_db(), choice.stable, enabled=True, expected_choice=choice)
+                return exact_sender(result) is True
+            if choice.visibility == "retired":
+                # Positive fresh retirement proof for the same chosen row only.
+                # Preserve the established legacy retirement wake, rather than
+                # treating a failed/ambiguous current preparation as retirement.
+                with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                    scoped_db = proof_db()
+                    same = scoped_db.transact(lambda tx: (choice.matches_pending(
+                        _observe_regular_delivery(scoped_db, tx, choice.stable), choice.stable), []), read_only=True)
+                if same is not True:
+                    return False
+                return retirement_sender({"kind":"regular", "stableId":choice.stable}) is True
+        except Exception:
+            return False
+        return False
+    return CommittedRegularDispatch(dispatch)
+
+
+def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_enabled=False, proof_db_factory=None):
+    """Separate gated typed sender; the proof factory opens only inside its read scope."""
+    env = os.environ if env is None else env
+    if (not _enabled(env, preview_enabled) or env.get(TYPED_SENDER_FLAG) != "1"
+            or env.get("POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1") != "1"
+            or env.get("POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1") != "1"
+            or not callable(retirement_sender) or (proof_db_factory is not None and not callable(proof_db_factory))
+            or (db is None and proof_db_factory is None)):
+        return None
+    return _typed_post_commit(db, make_gallery_event_sender(exact_regular=True), retirement_sender,
+                              proof_db_factory=proof_db_factory)
 
 
 def _request(env):

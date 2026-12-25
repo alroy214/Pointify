@@ -1,12 +1,14 @@
 package com.alroy.pointify
 
 import com.alroy.pointify.core.AccountCopyBackup
+import com.alroy.pointify.core.RetainedExpertRecipe
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioBackupArchive
 import com.alroy.pointify.core.StudioBackupFiles
 import com.alroy.pointify.core.StudioBackups
 import com.alroy.pointify.core.StudioState
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -124,6 +126,51 @@ class DefaultAccountArchiveEditorTest {
         assertEquals(setOf(first.key), presence.exact)
         assertEquals(setOf(second.key), presence.unresolved)
         assertTrue(accountCopyPresence(rows, StudioState()).unresolved.isEmpty())
+    }
+
+    @Test
+    fun retainedRecipeSurvivesLegacyArchiveUpgradeAndSharedImageCollision() = runBlocking {
+        val fixture = Fixture()
+        val bytes = byteArrayOf(7, 8, 9)
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        val recipe = RetainedExpertRecipe(fixture.imageId, hash, 19L, listOf(3L) + List(11) { 0L })
+        val edited = fixture.first.copy(design = fixture.first.design.copy(expertRecipe = recipe))
+        val result = checkNotNull(
+            fixture.editor.backup(
+                fixture.archive,
+                AccountCopyBackup(fixture.first, fixture.archive.images, edited, mapOf(fixture.imageId to bytes))
+            )
+        )
+        val updated = result.metadata.saved.single { it.id == fixture.first.id }
+        val target = checkNotNull(updated.design.imageId)
+        assertTrue(target != fixture.imageId)
+        assertEquals(recipe.copy(imageId = target), updated.design.expertRecipe)
+        assertEquals(StudioBackups.VERSION, result.metadata.version)
+        assertArrayEquals(bytes, result.images.getValue(target))
+        assertArrayEquals(fixture.imageBytes, result.images.getValue(fixture.imageId))
+        assertEquals(fixture.second, result.metadata.saved.single { it.id == fixture.second.id })
+        assertEquals(fixture.archive.metadata.settings, result.metadata.settings)
+        assertEquals(1, fixture.gateway.writes)
+    }
+
+    @Test
+    fun reboundRecipeWithoutLinkIsUnresolvedEvenWhenIdAndNameDiffer() {
+        val fixture = Fixture()
+        val hash = MessageDigest.getInstance("SHA-256").digest(fixture.imageBytes)
+            .joinToString("") { "%02x".format(it) }
+        val record = RetainedExpertRecipe(fixture.imageId, hash, 19L, listOf(3L) + List(11) { 0L })
+        val source = fixture.first.copy(design = fixture.first.design.copy(expertRecipe = record))
+        val row = AccountCopyRow(source, "expert")
+        val localId = UUID.randomUUID().toString()
+        val local = source.copy(
+            id = UUID.randomUUID().toString(),
+            name = "Renamed local design",
+            design = source.design.copy(imageId = localId, expertRecipe = record.copy(imageId = localId))
+        )
+        val presence = accountCopyPresence(listOf(row), StudioState(saved = listOf(local)))
+        assertEquals(setOf(row.key), presence.unresolved)
+        assertTrue(presence.local.isEmpty() && presence.exact.isEmpty())
     }
 
     private class Fixture {

@@ -4,7 +4,11 @@ on:
     inputs:
       wake:
         description: Opaque Pointify wake identifier
-        required: true
+        required: false
+        type: string
+      event:
+        description: Canonical typed current Regular event; never combined with wake
+        required: false
         type: string
 permissions: {}
 jobs:
@@ -27,16 +31,22 @@ jobs:
         shell: bash
         env:
           WAKE: ${{ inputs.wake }}
+          EVENT: ${{ inputs.event }}
         run: |
           set -euo pipefail
-          if [[ ! "$WAKE" =~ ^[a-f0-9]{64}$ ]]; then
+          if [[ -n "$EVENT" ]]; then
+            if [[ -n "$WAKE" || ${#EVENT} -gt 768 ]]; then
+              echo 'Invalid typed event selection.'
+              exit 1
+            fi
+          elif [[ ! "$WAKE" =~ ^[a-f0-9]{64}$ ]]; then
             echo 'Invalid opaque wake.'
             exit 1
           fi
           echo 'Verified Pointify Gallery App dispatch; no gallery write was performed.'
   stage-public-gallery:
     needs: prove-dispatch
-    if: needs.prove-dispatch.result == 'success' && vars.POINTIFY_LIBRARY_EVENT_STAGE_ENABLED == '1'
+    if: needs.prove-dispatch.result == 'success' && inputs.event == '' && vars.POINTIFY_LIBRARY_EVENT_STAGE_ENABLED == '1'
     concurrency:
       group: pointify-cursor-library-writer
       cancel-in-progress: false
@@ -64,3 +74,73 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python scripts/stage_event_cursor_library_workflow.py
+  plan-typed-regular-candidate:
+    needs: prove-dispatch
+    if: >-
+      needs.prove-dispatch.result == 'success' && inputs.wake == '' && inputs.event != '' &&
+      vars.POINTIFY_LIBRARY_TYPED_EVENT_PLAN_ENABLED == '1' &&
+      !(vars.POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED == '1' && vars.POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED == '1')
+    concurrency:
+      group: pointify-cursor-library-writer
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pointify-preview-cursor-library-event-writer
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned image dependency
+        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Verify exactly one current Regular create plan without writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POINTIFY_LIBRARY_EVENT: ${{ inputs.event }}
+          POINTIFY_LIBRARY_WAKE: ${{ inputs.wake }}
+          POINTIFY_LIBRARY_TYPED_EVENT_PLAN_ENABLED: ${{ vars.POINTIFY_LIBRARY_TYPED_EVENT_PLAN_ENABLED }}
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python scripts/plan_typed_regular_gallery_event.py
+  stage-and-review-current-regular:
+    needs: prove-dispatch
+    if: >-
+      needs.prove-dispatch.result == 'success' && inputs.wake == '' && inputs.event != '' &&
+      vars.POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED == '1' &&
+      vars.POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED == '1'
+    concurrency:
+      group: pointify-cursor-library-writer
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pointify-preview-cursor-library-event-writer
+    permissions:
+      contents: write
+      id-token: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned image dependency
+        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Stage one verified current marker and request normal review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POINTIFY_LIBRARY_EVENT: ${{ inputs.event }}
+          POINTIFY_LIBRARY_WAKE: ${{ inputs.wake }}
+          POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED: ${{ vars.POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED }}
+          POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED: ${{ vars.POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED }}
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python scripts/stage_typed_regular_candidate.py

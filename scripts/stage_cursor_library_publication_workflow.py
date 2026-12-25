@@ -25,7 +25,8 @@ COMMIT = re.compile(r"[a-f0-9]{40}")
 _PHASES = frozenset({
     "writer-identity", "writer-source-ref", "github-token-format", "oidc-request", "render-bundle-proof",
     "render-manifest-freshness", "github-main-read", "complete-source-proof", "github-release-inventory",
-    "github-refresh-bundle", "github-refresh-baseline", "github-refresh-release-inventory",
+    "github-refresh-bundle", "github-refresh-typed-event-index", "github-refresh-baseline",
+    "github-refresh-release-inventory",
     "github-refresh-stale-unledgered", "github-refresh-eligibility", "github-refresh-candidate-preflight",
     "github-refresh-public-assets", "github-refresh-candidate-stage",
     "github-legacy-recovery-preflight", "github-legacy-recovery-create-only", "github-legacy-recovery-stage",

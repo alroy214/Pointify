@@ -158,6 +158,15 @@ class ManagedPublicCandidate(LibraryCandidate):
             raise Unavailable()
         return text
 
+    def assert_no_typed_event_index(self):
+        """Legacy full refresh cannot verify typed events or safely reproject their rows."""
+        self.assert_current_main()
+        docs = self._subtree(self._tree_for(self.main), "docs")
+        if not docs or "community-cursor-event-index.json" in self._entries(docs):
+            # Any presence, including malformed or empty, reserves this generation for
+            # the exact typed-event reconciliation path. Do not read or infer receipts.
+            raise Unavailable()
+
     def _baseline(self):
         self.assert_current_main()
         docs = self._subtree(self._tree_for(self.main), "docs")
@@ -280,6 +289,8 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release,
         raise Unavailable()
     _, expected, payloads = _manifest(lambda: bundle)
     current_stems = frozenset(name.split(".", 1)[0] for name in expected)
+    note("github-refresh-typed-event-index")
+    candidate.assert_no_typed_event_index()
     note("github-refresh-baseline")
     pages, creators, prior_ledger = candidate.read_context()
     prior = frozenset(pages)

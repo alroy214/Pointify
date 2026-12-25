@@ -1,7 +1,7 @@
 name: Pointify selective public library fixtures
 on:
   pull_request:
-    branches: [main]
+    branches: [main, review/gallery-typed-event-create-plan, review/gallery-typed-event-create-writer, review/gallery-typed-refresh-guard, fix/typed-current-native-creator-name]
     types: [opened, synchronize, reopened]
     paths:
       - .github/workflows/selective-public-library-fixtures.yml
@@ -12,10 +12,17 @@ on:
       - scripts/selected_regular_library_client.py
       - scripts/test_selective_public_library_recovery.py
       - scripts/refresh_managed_public_cursor_library.py
+      - scripts/test_refresh_managed_public_cursor_library.py
       - scripts/stage_cursor_library_publication_workflow.py
       - .github/workflows/community-cursor-library-publish.yml
       - scripts/library_release_assets.py
       - scripts/render_creator_github_files.py
+      - .github/workflows/community-cursor-library-event.yml
+      - scripts/plan_typed_regular_gallery_event.py
+      - scripts/test_plan_typed_regular_gallery_event.py
+      - scripts/test_stage_event_cursor_library_workflow.py
+      - scripts/stage_typed_regular_candidate.py
+      - scripts/test_stage_typed_regular_candidate.py
 permissions:
   contents: read
 jobs:
@@ -42,7 +49,7 @@ jobs:
           mkdir -p "$fixture_home"
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
-            "$python_bin" -m unittest -v test_selective_public_library_recovery test_refresh_managed_public_cursor_library test_stage_cursor_library_publication_workflow
+            "$python_bin" -m unittest -v test_selective_public_library_recovery test_refresh_managed_public_cursor_library test_stage_cursor_library_publication_workflow test_stage_event_cursor_library_workflow test_plan_typed_regular_gallery_event test_stage_typed_regular_candidate
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
             "$python_bin" scripts/recover_exact_legacy_two_workflow.py

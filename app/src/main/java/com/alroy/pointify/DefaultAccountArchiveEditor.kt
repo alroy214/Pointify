@@ -132,8 +132,8 @@ private fun StudioBackupArchive.withReplacement(copy: AccountCopyBackup): Studio
                 (
                     metadata.version == StudioBackups.RECIPE_VERSION &&
                         recipe.originalRasterSha256 != recipe.rasterSha256
-                )
-        )
+                    )
+            )
     return if (needsRecipeVersion) {
         replacement.copy(metadata = replacement.metadata.copy(version = StudioBackups.VERSION))
     } else {

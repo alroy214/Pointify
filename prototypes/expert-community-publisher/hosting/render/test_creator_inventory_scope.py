@@ -1,4 +1,5 @@
 """Synthetic, network-free contract fixtures for the unmounted creator scope."""
+from base64 import b64decode
 from contextlib import contextmanager, ExitStack, nullcontext
 from hashlib import sha256
 from io import BytesIO
@@ -13,7 +14,7 @@ ALIAS = "a" * 32
 PUBLIC = "b" * 32
 REV = "c" * 64
 DATE = "2026-01-01T00:00:00.000000000Z"
-SCOPE = NS(alias=ALIAS, generation=1, uid="synthetic-owner", cursor_key=b"x"*32)
+SCOPE = NS(alias=ALIAS, generation=1, uid="synthetic-owner", cursor_key=b"x"*32, public_name="@lunar_otter_1234")
 
 
 class FakeDB:
@@ -164,6 +165,121 @@ class CreatorInventoryScopeTest(TestCase):
             self.assertTrue(status.startswith("200"))
             self.assertTrue(report["completeWithinRegular"])
             self.assertNotIn("completeWithinCreator", report)
+
+
+    def _target(self, kind="legacy-regular", stored=None):
+        stored = stored if stored is not None else asset()
+        return {"type":kind, "publicId":PUBLIC, "stem":stored["descriptor"]["stem"],
+                "pngSha256":stored["pngSha256"], "profileSha256":stored["profileSha256"]}
+
+    def test_recovery_native_exact_pair_never_changes_metadata_route(self):
+        stored = asset()
+        target = self._target("native-regular", stored)
+        with fixture() as (db, row), patch.object(inventory, "read_current_regular_catalog_assets", return_value=stored) as read:
+            with self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target)
+            read.assert_not_called()
+            result = inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
+            read.assert_called_once_with(db, "synthetic-read-tx", row.internal_id,
+                            source_version=row.version, published_at=row.published)
+            self.assertEqual(db.transactions, [True])
+            self.assertEqual(result["kind"], "creator-regular-exact-recovery-asset")
+            proof, = result["rows"]
+            self.assertEqual(b64decode(proof["pngBase64"]), stored["png"])
+            self.assertEqual(b64decode(proof["profileBase64"]), stored["profile"])
+            self.assertEqual(proof["pngSize"], len(stored["png"]))
+            self.assertEqual(proof["profileSize"], len(stored["profile"]))
+            self.assertEqual(proof["creatorName"], SCOPE.public_name)
+            wire = json.dumps([ALIAS, REV, target, SCOPE.public_name], sort_keys=True,
+                              separators=(",", ":"), ensure_ascii=True).encode("ascii")
+            self.assertEqual(proof["creatorCommitment"], sha256(wire).hexdigest())
+            self.assertNotIn("synthetic-private-source", str(result))
+            self.assertNotIn("not exported", str(result))
+            metadata = selected(db, "native-regular")
+            self.assertNotIn("Base64", str(metadata))
+            self.assertNotIn("creatorName", metadata["rows"][0])
+            self.assertNotIn("creatorCommitment", metadata["rows"][0])
+            invalid = NS(**(vars(SCOPE) | {"public_name":"local arbitrary name"}))
+            with patch.object(inventory, "_enumerate", return_value=(invalid, {PUBLIC:row}, REV, 1)), \
+                    self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
+            for change in ({"stem":"cursor-"+"f"*64}, {"pngSha256":"f"*64},
+                           {"profileSha256":"f"*64}, {"publicId":"f"*32}, {"sourceId":"private"}):
+                with self.subTest(change=change), self.assertRaises(inventory.Unavailable):
+                    inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV,
+                            target=target | change, enabled=True)
+            with self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision="f"*64,
+                            target=target, enabled=True)
+
+    def test_recovery_legacy_requires_exact_existing_witness_and_post_guest(self):
+        stored = asset()
+        witness = NS(profile=stored["profile"], profile_sha256=stored["profileSha256"])
+        source = NS(version=DATE, published_at=DATE)
+        target = self._target(stored=stored)
+        with fixture("legacy-regular") as (db, row), ExitStack() as st:
+            pre = st.enter_context(patch.object(inventory, "read_public_legacy_vector", return_value={"synthetic":"guest"}))
+            st.enter_context(patch.object(inventory, "_capture_tx_source", return_value=source))
+            st.enter_context(patch.object(inventory, "read_legacy_public_regular_witness", return_value=witness))
+            read = st.enter_context(patch.object(inventory, "read_legacy_assets", return_value=stored))
+            post = st.enter_context(patch.object(inventory, "verify_legacy_public_guest", return_value=witness))
+            result = inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
+            self.assertEqual(db.transactions, [True, True])
+            pre.assert_called_once_with(row.internal_id)
+            read.assert_called_once_with(db, "synthetic-read-tx", witness)
+            post.assert_called_once_with(source)
+            self.assertEqual(b64decode(result["rows"][0]["pngBase64"]), stored["png"])
+            self.assertEqual(b64decode(result["rows"][0]["profileBase64"]), witness.profile)
+            post.return_value = object()
+            with self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
+            post.return_value = witness
+            changed = NS(**(vars(SCOPE) | {"public_name":"@lunar_otter_1235"}))
+            with patch.object(inventory, "_enumerate", side_effect=[(SCOPE, {PUBLIC:row}, REV, 1),
+                                                                      (changed, {PUBLIC:row}, REV, 1)]), \
+                    self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
+            read.return_value = stored | {"profile":b"changed"}
+            with self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
+            read.return_value = stored
+            with patch.object(inventory, "MAX_REGULAR_PROFILE_BYTES", 1), self.assertRaises(inventory.Unavailable):
+                inventory.read_creator_recovery_asset(db, ALIAS, expected_revision=REV, target=target, enabled=True)
+
+    def test_recovery_handler_exact_writer_gate_default_off_and_single_target(self):
+        from regular_gallery_github_library import WRITER_AUDIENCE, WRITER_CLAIMS
+        def response(app, data, path=inventory.RECOVERY_ROUTE):
+            body = json.dumps(data).encode("ascii")
+            status = []
+            env = {"PATH_INFO":path,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json",
+                   "CONTENT_LENGTH":str(len(body)), "wsgi.input":BytesIO(body), "HTTP_AUTHORIZATION":"Bearer synthetic"}
+            payload = b"".join(app(env, lambda code, headers: status.append(code)))
+            return status[0], json.loads(payload)
+        valid = {"schema":1,"creatorAlias":ALIAS,"expectedRevision":REV,"target":self._target("native-regular")}
+        def no_db():
+            raise AssertionError("DB before exact admission")
+        with patch("regular_gallery_github_read._verify", return_value=False) as verify:
+            app = inventory._make_recovery_asset(no_db, object(), reviewed_alias=ALIAS)
+            self.assertTrue(response(app, valid)[0].startswith("404"))
+            verify.assert_not_called()
+            app = inventory._make_recovery_asset(no_db, object(), enabled=True, reviewed_alias=ALIAS)
+            self.assertTrue(response(app, valid)[0].startswith("403"))
+            self.assertEqual(verify.call_args.kwargs["audience"], WRITER_AUDIENCE)
+            self.assertEqual(verify.call_args.kwargs["required"], WRITER_CLAIMS)
+        with patch("regular_gallery_github_read._verify", return_value=True):
+            app = inventory._make_recovery_asset(no_db, object(), enabled=True, reviewed_alias=ALIAS)
+            for bad in (valid | {"creatorAlias":"f"*32}, valid | {"expectedRevision":None},
+                        valid | {"target":[valid["target"]]}, valid | {"targets":[valid["target"]]},
+                        valid | {"target":valid["target"] | {"type":"expert"}},
+                        valid | {"target":valid["target"] | {"sourceId":"private"}}):
+                with self.subTest(bad=bad):
+                    self.assertTrue(response(app, bad)[0].startswith("400"))
+            with fixture() as (db, _), patch.object(inventory, "read_current_regular_catalog_assets", return_value=asset()):
+                app = inventory._make_recovery_asset(lambda:db, object(), enabled=True, reviewed_alias=ALIAS)
+                status, result = response(app, valid)
+                self.assertTrue(status.startswith("200"))
+                self.assertEqual(result["kind"], "creator-regular-exact-recovery-asset")
+                self.assertEqual(len(result["rows"]), 1)
 
 
 if __name__ == "__main__":

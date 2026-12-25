@@ -5,6 +5,7 @@ fresh native receipt and exact public GitHub objects itself; request values are
 selectors, never caller assertions. No merge, retirement, direct writes or retry.
 """
 from base64 import b64decode
+from copy import deepcopy
 from hashlib import sha1, sha256
 import json
 import re
@@ -17,6 +18,8 @@ from firestore_server import gallery_deadline_scope
 from gallery_event_app_sender import ACTOR_ID, API, REPO_ID, REPOSITORY
 from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, create_normal_review
 from regular_event_runtime import _result
+from regular_downstream_outcome import (PHASES, HISTORICAL_RUN_ID, HISTORICAL_SOURCE,
+    HISTORICAL_WIRE_SHA256, record_verified_workflow_phase, verify_review_mutation_grant)
 from regular_event_v2_adapter import _decode, receive_current
 from regular_gallery_dispatch import _NoRedirect
 from regular_gallery_github_library import (CLAIMS, EVENT_WRITER_AUDIENCE, EVENT_WRITER_ENVIRONMENT,
@@ -31,6 +34,10 @@ INDEX = LIBRARY + "/README.md"
 ASSET_URL = "https://github.com/" + REPOSITORY + "/releases/download/community-cursor-library/"
 MAX_FILE = 131072
 MAX_MESSAGE = 1100
+# Post-claim old/main/ref checks (5), three review observations with immutable
+# cache (17 + 6 + 6) and two spare public core reads. Fail before consumption
+# if the actual current shared GitHub budget cannot cover the route.
+HISTORICAL_REMAINING_CORE_READS = 36
 NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
 
@@ -62,9 +69,13 @@ def _request(env):
     data = env["wsgi.input"].read(int(length))
     need(type(data) is bytes and len(data) == int(length))
     value = json.loads(data.decode("ascii"), object_pairs_hook=pairs)
-    need(type(value) is dict and set(value) == {"wire", "source", "commit", "runId"} and
-         matches(value["source"], r"[a-f0-9]{40}") and matches(value["commit"], r"[a-f0-9]{40}") and
-         value["commit"] != value["source"] and matches(value["runId"], r"[1-9][0-9]{0,19}"))
+    need(type(value) is dict and matches(value.get("source"), r"[a-f0-9]{40}") and
+         matches(value.get("runId"), r"[1-9][0-9]{0,19}"))
+    if "phase" in value:
+        need(set(value) == {"wire", "source", "runId", "phase"} and value["phase"] in PHASES)
+    else:
+        need(set(value) == {"wire", "source", "commit", "runId"} and
+             matches(value["commit"], r"[a-f0-9]{40}") and value["commit"] != value["source"])
     raw = canonical(value["wire"])
     _decode(raw)  # native canonical typed-current event only
     return value, raw
@@ -79,20 +90,45 @@ def _claims(value):
 
 
 class PublicGithub:
-    """Fixed public read transport, not an App token and never follows redirects."""
+    """Fixed public read transport; cache only immutable commit-addressed data.
+
+    Instances are created per incoming request, never shared across requests.
+    Mutable refs, release inventory, workflow runs/jobs and native are always fresh.
+    """
     def __init__(self, request=None):
         self.open = request or build_opener(ProxyHandler({}), _NoRedirect()).open
+        self._files = {}
+        self._commits = {}
+        self.remaining = None
+
+    def _observe_rate(self, headers):
+        self.remaining = None
+        if headers is None or headers.get("X-RateLimit-Resource") != "core":
+            return
+        remaining, limit = headers.get("X-RateLimit-Remaining"), headers.get("X-RateLimit-Limit")
+        if (matches(remaining, r"[0-9]{1,10}") and matches(limit, r"[1-9][0-9]{0,9}")
+                and 0 <= int(remaining) <= int(limit)):
+            self.remaining = int(remaining)
+
+    def require_remaining(self, minimum):
+        need(type(minimum) is int and minimum > 0)
+        if type(self.remaining) is not int or self.remaining < minimum:
+            print("pointify-regular-historical-redrive phase=rate-budget-unavailable", flush=True)
+            raise ValueError("unavailable")
 
     def get(self, path, *, missing=False, limit=524288):
         url = REPO + path
         req = Request(url, method="GET", headers={"Accept":"application/vnd.github+json",
             "X-GitHub-Api-Version":"2026-03-10", "User-Agent":"Pointify-Preview-Gallery-Review", "Cache-Control":"no-store"})
+        self.remaining = None  # unknown on any new actual request until GitHub attests
         try:
             with self.open(req, timeout=4) as reply:
                 need(reply.status == 200 and reply.geturl() == url and not reply.headers.get("Link"))
+                self._observe_rate(reply.headers)
                 raw = reply.read(limit+1)
         except HTTPError as exc:
             if missing and exc.code == 404 and exc.geturl() == url:
+                self._observe_rate(exc.headers)
                 return None
             raise
         need(0 < len(raw) <= limit)
@@ -104,17 +140,36 @@ class PublicGithub:
         return result["object"]["sha"]
 
     def commit(self, commit):
-        return self.get("/commits/"+commit+"?per_page=100")
+        immutable = matches(commit, r"[a-f0-9]{40}")
+        if immutable and commit in self._commits:
+            return deepcopy(self._commits[commit])
+        value = self.get("/commits/"+commit+"?per_page=100")
+        if immutable:
+            need(type(value) is dict and value.get("sha") == commit and type(value.get("files")) is list)
+            self._commits[commit] = deepcopy(value)
+        return value
 
     def file(self, ref, path, *, missing=False):
+        immutable = matches(ref, r"[a-f0-9]{40}")
+        key = (ref, path)
+        if immutable and key in self._files:
+            value = self._files[key]
+            need(value is not None or missing is True)
+            return value
         item = self.get("/contents/"+quote(path,safe="/")+"?ref="+ref, missing=missing)
         if item is None:
+            need(missing is True)
+            if immutable:
+                self._files[key] = None  # only an exact, trusted immutable 404
             return None
         need(type(item) is dict and item["type"] == "file" and item["path"] == path and item["encoding"] == "base64" and
              type(item["size"]) is int and 0 <= item["size"] <= MAX_FILE)
         content = b64decode(item["content"].replace("\n", ""), validate=True)
         need(len(content) == item["size"] and sha1(b"blob "+str(len(content)).encode("ascii")+b"\0"+content).hexdigest() == item["sha"])
-        return item["sha"], content.decode("utf-8")
+        value = item["sha"], content.decode("utf-8")
+        if immutable:
+            self._files[key] = value
+        return value
 
     def assets(self, release):
         tag = self.get("/releases/tags/community-cursor-library")
@@ -216,7 +271,100 @@ def observe(value, raw, read_native, github):
     return StageProof(value["runId"],source,commit,wake,stem,alias,REPOSITORY,source,branch,(source,),wanted,True,True,True)
 
 
-def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None, create=create_normal_review):
+def prove_prewrite_absence(value, raw, read_native, github):
+    """Fresh exact public absence, independently checked before a failure grant."""
+    receipt = read_native(raw)
+    wire, source = value["wire"], value["source"]
+    need(receipt["event"] == wire["event"] and receipt["locator"] == wire["event"]["wake"])
+    meta = receipt["metadata"]
+    stem, alias = meta["stem"], meta["creatorAlias"]
+    need(matches(stem, r"cursor-[a-f0-9]{64}") and alias == wire["creatorAlias"])
+    names = {stem + ".png", stem + ".pointify"}
+    wake = wire["event"]["wake"]
+    branch = "automation/community-typed-event-" + source + "-" + wake
+    detail = LIBRARY + "/cursors/" + stem + ".md"
+    handle = "pixel_otter_0260" if alias == BRIDGE_ALIAS else "creator_" + alias
+    creator = LIBRARY + "/creators/" + handle + "/README.md"
+    def check():
+        need(github.ref("main") == source and github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
+        need(github.file(source, detail, missing=True) is None and stem not in github.file(source, INDEX)[1])
+        owner = github.file(source, creator, missing=True)
+        need(owner is None or stem not in owner[1])
+        events = github.file(source, EVENTS, missing=True)
+        if events is not None:
+            records = _json_text(events[1])
+            need(set(records) == {"schema", "events"} and records["schema"] == 1
+                 and type(records["events"]) is dict and wake not in records["events"])
+        ledger = _json_text(github.file(source, LEDGER)[1])
+        need(set(ledger) == {"schema", "release", "assets"} and ledger["schema"] == 1
+             and type(ledger["release"]) is int and ledger["release"] > 0
+             and type(ledger["assets"]) is list and not names & {r["name"] for r in ledger["assets"]})
+        inventory = github.assets(ledger["release"])
+        need(type(inventory) is list and not names & {r["name"] for r in inventory})
+        return ledger["release"], inventory
+    first = check()
+    need(read_native(raw) == receipt and check() == first)
+
+
+
+def prove_historical_prewrite_absence(raw, approved_source, read_native, github):
+    """One public historical wire; no trusted data from the owner request.
+
+    The old attempt lacks today's phase callback. Require its exact terminal
+    public run and job identities plus absence of both old and new candidate
+    refs and every target public artifact. Current main must be the explicitly
+    reviewed handshake source, distinct from the old pre-handshake source.
+    """
+    need(type(raw) is str and raw.isascii() and
+         sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256)
+    need(matches(approved_source, r"[a-f0-9]{40}") and approved_source != HISTORICAL_SOURCE)
+    _decode(raw)
+    wire = _json_text(raw)
+    old_branch = "automation/community-typed-event-" + HISTORICAL_SOURCE + "-" + wire["event"]["wake"]
+    path = "/actions/runs/" + HISTORICAL_RUN_ID
+    def old_terminal():
+        run = github.get(path)
+        need(type(run) is dict and str(run["id"]) == HISTORICAL_RUN_ID
+             and run["run_number"] == 6 and run["run_attempt"] == 1
+             and run["event"] == "workflow_dispatch" and run["status"] == "completed"
+             and run["conclusion"] == "failure" and run["head_branch"] == "main"
+             and run["head_sha"] == HISTORICAL_SOURCE
+             and run["path"] == ".github/workflows/community-cursor-library-event.yml"
+             and run["actor"]["id"] == int(ACTOR_ID)
+             and run["actor"]["login"] == "pointify-gallery-events[bot]"
+             and run["triggering_actor"]["id"] == int(ACTOR_ID)
+             and run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
+        job_report = github.get(path + "/attempts/1/jobs?per_page=100")
+        jobs = job_report["jobs"]
+        need(type(jobs) is list and 0 < len(jobs) <= 100 and job_report["total_count"] == len(jobs))
+        need(all(type(job) is dict and str(job["run_id"]) == HISTORICAL_RUN_ID
+                 and job["status"] == "completed" and job["conclusion"] in ("success", "skipped", "failure")
+                 for job in jobs))
+        failed = [job for job in jobs if job["conclusion"] == "failure"]
+        need(len(failed) == 1 and failed[0]["name"] == "stage-and-review-current-regular")
+        need(github.ref("main") == approved_source and
+             github.get("/git/ref/heads/" + quote(old_branch, safe="/"), missing=True) is None)
+        return run["id"], run["run_attempt"], tuple(sorted(job["id"] for job in jobs))
+    first = old_terminal()
+    prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, read_native, github)
+    need(old_terminal() == first)
+    github.require_remaining(HISTORICAL_REMAINING_CORE_READS)
+
+    def recheck_after_claim():
+        # The complete double absence proof is already finished. After the
+        # irreversible claim, confirm the old run remains terminal and both
+        # source/ref fences still hold; the new protected writer separately
+        # rechecks its live target asset/index/ledger before mutation.
+        need(old_terminal() == first)
+        branch = "automation/community-typed-event-" + approved_source + "-" + wire["event"]["wake"]
+        need(github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
+        return True
+    return recheck_after_claim
+
+
+def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None,
+                                 create=create_normal_review, record=record_verified_workflow_phase,
+                                 authorize_review=verify_review_mutation_grant):
     def app(env,start):
         if enabled is not True or env.get("PATH_INFO")!=ROUTE:
             return _reply(start,"404 Not Found",{"status":"not_found"})
@@ -232,6 +380,15 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
                 return _result(receive_current(db_factory(),wire,enabled=True))
         try:
             reader=github or PublicGithub()
+            if "phase" in value:
+                phase = value["phase"]
+                if phase == "prewrite_failed":
+                    prove_prewrite_absence(value, raw, native or read_native, reader)
+                with gallery_deadline_scope(monotonic()+40):
+                    need(record(db_factory(), raw, value["source"], value["runId"], phase) is True)
+                return _reply(start,"200 OK",{"status":"recorded"})
+            with gallery_deadline_scope(monotonic()+40):
+                need(authorize_review(db_factory(), raw, value["source"], value["runId"]) is True)
             number=create(lambda:observe(value,raw,native or read_native,reader),enabled=True)
             need(type(number) is int and number>0)
         except Exception:

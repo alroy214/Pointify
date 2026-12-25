@@ -16,7 +16,7 @@ from regular_firestore_contract import VerifiedRegularOwner, inspect_regular_fin
 from regular_firestore_contract import INCARNATION_HINT, _canonical_instant
 from firestore_server import Timestamp
 from regular_firestore_contract import (
-    attempt_regular_delivery, prepare_regular_first_writes, prepare_regular_reconcile,
+    CommittedRegularDispatch, attempt_regular_delivery, prepare_regular_first_writes, prepare_regular_reconcile,
     prepare_regular_reconcile_delivery, render_observed_regular,
 )
 
@@ -253,6 +253,7 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
 
         try:
             inputs, first, committed = db.transact(lambda tx: (inspect(tx), []), read_only=True)
+            existing_current = committed is not None
             if committed is None:
                 # Render only a new operation, outside the transaction so hide/erasure can win.
                 candidate = render_observed_regular(first, render_png=render_png, enabled=True)
@@ -280,8 +281,16 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
             return reply(start, "503 Service Unavailable", "unavailable")
         delivery = "pending"
         if post_commit_dispatch is not None:
-            # Exact same-nonce replay can drain an existing pending revision. No outbox backfill.
-            delivery = attempt_regular_delivery(db, committed, post_commit_dispatch)
+            # Only explicit current-owner recovery can consume a downstream failed-prewrite claim.
+            # Automatic nonce wakes, normal reconcile and first renders retain their old path.
+            recovered = None
+            if recover_current and existing_current and type(post_commit_dispatch) is CommittedRegularDispatch and callable(post_commit_dispatch.owner_redrive):
+                try:
+                    recovered = post_commit_dispatch.owner_redrive(committed)
+                except Exception:
+                    recovered = "pending"  # ambiguous grant; never fall through to more dispatches
+            # Exact same-nonce replay may still drain the existing pending revision, not accepted rows.
+            delivery = attempt_regular_delivery(db, committed, post_commit_dispatch) if recovered is None else recovered
         # Opt-in only. "Accepted" means the wake was acknowledged, not that GitHub published.
         return reply(start, "200 OK", "ready", delivery if want_delivery else None)
 

@@ -109,6 +109,7 @@ class RegularPublicationHandoff internal constructor(
 
     private val inFlight = HashSet<Pair<String, RegularPendingReceipt>>()
     private val accepted = HashMap<Pair<String, Int>, String>()
+    private val recoveryInFlight = HashSet<Triple<String, Int, String>>()
 
     internal suspend fun remember(owner: String, slot: Int, incarnation: String): RegularPendingReceipt {
         check(owns(owner))
@@ -131,6 +132,38 @@ class RegularPublicationHandoff internal constructor(
         if (pending != null) return if (pending.incarnation == incarnation) RegularGalleryDelivery.Pending else RegularGalleryDelivery.Unknown
         return synchronized(diskLock) {
             if (accepted[owner to slot] == incarnation) RegularGalleryDelivery.Accepted else RegularGalleryDelivery.Unknown
+        }
+    }
+
+    /** Explicit recovery of an already-current owned item, never creates or changes a receipt. */
+    internal suspend fun recoverExact(
+        owner: String, slot: Int, incarnation: String,
+        request: suspend (String, Int, String) -> Boolean,
+    ): RegularGalleryDelivery {
+        if (!owns(owner) || slot !in 1..10 || !incarnation.matches(Regex("[1-9][0-9]{0,10}:(0|[1-9][0-9]{0,8})"))) return RegularGalleryDelivery.Unknown
+        val status = deliveryStatus(owner, slot, incarnation)
+        if (status != RegularGalleryDelivery.Unknown) return status
+        val key = Triple(owner, slot, incarnation)
+        if (!synchronized(diskLock) { recoveryInFlight.add(key) }) return RegularGalleryDelivery.Pending
+        try {
+            val noPending = withContext(Dispatchers.IO) { synchronized(diskLock) { store.read(owner, slot) == null } }
+            if (!noPending || !owns(owner)) return RegularGalleryDelivery.Unknown
+            if (withTimeoutOrNull(deadlineMillis) { request(owner, slot, incarnation) } != true || !owns(owner)) return RegularGalleryDelivery.Unknown
+            val recorded = withContext(Dispatchers.IO) {
+                synchronized(diskLock) {
+                    if (!owns(owner) || store.read(owner, slot) != null) false else {
+                        accepted[owner to slot] = incarnation
+                        true
+                    }
+                }
+            }
+            return if (recorded && owns(owner)) RegularGalleryDelivery.Accepted else RegularGalleryDelivery.Unknown
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return RegularGalleryDelivery.Unknown
+        } finally {
+            synchronized(diskLock) { recoveryInFlight.remove(key) }
         }
     }
 

@@ -91,6 +91,7 @@ private fun communityIconState(label: Int): CommunityIconState = when (label) {
     R.string.studio_community_on_server,
     R.string.library_community_published,
     R.string.library_community_hidden,
+    R.string.expert_individual_hidden,
     R.string.studio_community_published_local_edits,
     R.string.studio_community_hidden_local_edits,
     R.string.studio_community_update_pending -> CommunityIconState.OnServer
@@ -104,7 +105,13 @@ internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null)
     CommunityPublicationIcon(label, null, onCheck)
 
 @Composable
-internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (() -> Unit)?) {
+internal fun CommunityPublicationIcon(
+    label: Int,
+    actionLabel: Int?,
+    onAction: (() -> Unit)?,
+    secondaryLabel: Int? = null,
+    onSecondary: (() -> Unit)? = null
+) {
     val state = communityIconState(label)
     val action = communityHintAction(state, label, actionLabel, onAction)
     val stateLabel = stringResource(communityHintLabel(state, label))
@@ -127,7 +134,14 @@ internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (
             }
         ) { CommunityPublicationGlyph(state, R.string.studio_community_status) }
         if (shown != null) {
-            CommunityStatusHintMenu(shown, stateLabel, actionLabel, action) { popup = null }
+            CommunityStatusHintMenu(
+                shown,
+                stateLabel,
+                actionLabel,
+                action,
+                secondaryLabel,
+                onSecondary.takeIf { state == CommunityIconState.OnServer }
+            ) { popup = null }
         }
     }
 }

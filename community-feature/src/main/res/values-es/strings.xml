@@ -60,7 +60,10 @@
     <string name="community_account_failed">No se pudo completar la acción en la cuenta. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="community_account_ready">Sesión iniciada</string>
     <string name="community_account_request_sent">Si la solicitud procede, recibirás un mensaje en tu correo.</string>
-    <string name="community_my_designs">Mis diseños</string>
+    <string name="community_my_designs">Mis diseños de la comunidad</string>
+    <string name="community_own_expert_published">Diseños Expert publicados</string>
+    <string name="community_own_expert_unavailable">Diseños Expert no disponibles</string>
+    <string name="community_own_regular_empty">No hay diseños de formas</string>
     <string name="community_no_publications">Aún no hay diseños en la comunidad.</string>
     <string name="community_status_draft">Borrador</string>
     <string name="community_status_published">Publicado</string>

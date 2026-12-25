@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,6 +35,37 @@ class ExpertGuestImageTileTest {
         assertEquals(null, verifiedExpertPngTitle("image/png", fire, false, "Verified title"))
         assertEquals(null, verifiedExpertPngTitle("image/gif", fire, true, null))
     }
+
+    @Test
+    fun loadedSearchUsesVerifiedNamesDoesNotInventCreatorsOrExpandTheCatalog() {
+        val fire = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
+        val alien = syntheticGuestRecipe("c".repeat(64), "d".repeat(64))
+        val unknown = syntheticGuestRecipe("e".repeat(64), "f".repeat(64))
+        val unloaded = syntheticGuestRecipe("1".repeat(64), "2".repeat(64))
+        val records = listOf(alien, unknown, fire)
+        val index = mapOf(
+            fire to ExpertSearchName("Fire", "@pixel_otter_0000"),
+            alien to ExpertSearchName("Neon Alien", null),
+            unknown to ExpertSearchName(null, null, incomplete = true),
+            unloaded to ExpertSearchName("Fire", "@pixel_otter_0000")
+        )
+        val byTitle = ExpertLoadedSearch(" FIRE ", index)
+        assertEquals(listOf(fire), byTitle.match(records))
+        assertEquals(listOf(fire), ExpertLoadedSearch("pixel", index).match(records))
+        assertEquals(listOf(alien), ExpertLoadedSearch("neon", index).match(records))
+        assertEquals(
+            emptyList<ExpertGuestRecipe>(),
+            ExpertLoadedSearch("unknown", index).match(records)
+        )
+        assertEquals(records, ExpertLoadedSearch("", null).match(records))
+        assertEquals(null, ExpertLoadedSearch("fire", null).match(records))
+        assertTrue(byTitle.incomplete)
+    }
+
+    // These synthetic IDs exercise loaded-search behavior without a network or production factory.
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+    private fun syntheticGuestRecipe(id: String, digest: String): ExpertGuestRecipe =
+        ExpertGuestRecipe(id, "image/png", digest, 0.5, 0.5)
 
     @get:Rule
     val compose = createComposeRule()

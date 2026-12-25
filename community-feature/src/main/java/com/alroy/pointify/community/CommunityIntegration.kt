@@ -21,6 +21,11 @@ data class OwnPublication(
 interface OwnPublicationsRepository {
     suspend fun loadOwnPublications(): List<OwnPublication>
     suspend fun hideOwnDesign(id: String)
+    suspend fun changeExactLocalVisibility(
+        id: String, incarnation: String, generationMs: Long, revision: String, restore: Boolean,
+    ) {
+        throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Exact visibility unavailable"))
+    }
     suspend fun publishOwnDraft(id: String, revision: String) {
         throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Publish unavailable"))
     }

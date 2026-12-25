@@ -28,6 +28,7 @@ class PreviewCommunityFirstExpandTest {
             screenName = mutableStateOf(Screen.Home.name),
             detailAnchor = mutableStateOf(null),
             sectionName = mutableStateOf(null),
+            pendingExitState = mutableStateOf(null),
             snapHome = mutableStateOf(false),
             homeScroll = ScrollState(0),
             editorScroll = ScrollState(0),
@@ -44,7 +45,13 @@ class PreviewCommunityFirstExpandTest {
                     if (navigation.page == Screen.Home) {
                         ExpandButton(title) { navigation.expand(Screen.Community) }
                     } else {
-                        CommunityTabletPage(navigation::back, null, {})
+                        CommunityTabletPage(
+                            navigation::back,
+                            null,
+                            {},
+                            openMyShapes = false,
+                            onMyShapesHandled = { error("First expand must not route My Shapes") }
+                        )
                     }
                 }
             }

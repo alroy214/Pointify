@@ -4,9 +4,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
@@ -126,7 +134,7 @@ private fun StudioCustomizeHeader(reset: () -> Unit) {
 }
 
 @Composable
-private fun EditorCommunityShareMenu(
+internal fun EditorCommunityShareMenu(
     profile: SavedPointer?,
     actions: DesignActions,
     shareImage: () -> Unit,
@@ -136,21 +144,82 @@ private fun EditorCommunityShareMenu(
     communityStatus: Int?,
     vectorCommunityState: StudioEditorCommunityState?
 ) {
+    val action = communityShareAction(
+        vectorCommunityState,
+        communityStatus,
+        publishDraft,
+        profile,
+        draft,
+        actions
+    )
+    val label = vectorCommunityState?.actionLabel
+    val secondary = vectorCommunityState?.secondaryAction
+    val secondaryLabel = vectorCommunityState?.secondaryActionLabel
+    var confirm by remember(profile, communityStatus, label, secondaryLabel) {
+        mutableStateOf<Int?>(null)
+    }
+    val menuAction = action?.let {
+        if (communityActionRequiresConfirmation(label)) {
+            { confirm = label }
+        } else {
+            it
+        }
+    }
     EditorShareMenu(
         profile,
         actions,
         shareImage,
-        communityShareAction(
-            vectorCommunityState,
-            communityStatus,
-            publishDraft,
-            profile,
-            draft,
-            actions
-        ),
+        menuAction,
         communityBlocker,
         communityStatus,
-        vectorCommunityState?.actionLabel
+        label,
+        secondaryLabel,
+        secondary?.let { { confirm = secondaryLabel } }
+    )
+    val selectedLabel = confirm
+    val selected = if (selectedLabel == label) action else secondary
+    if (selectedLabel != null && selected != null) {
+        CommunityEditorConfirmDialog(
+            selectedLabel,
+            onDismiss = { confirm = null },
+            onConfirm = {
+                confirm = null
+                selected()
+            }
+        )
+    }
+}
+
+internal fun communityActionRequiresConfirmation(label: Int?): Boolean =
+    label == R.string.studio_community_hide_action ||
+        label == R.string.studio_community_restore_action ||
+        label == R.string.studio_community_update_action
+
+@Composable
+internal fun CommunityEditorConfirmDialog(
+    label: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(label)) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("studio-community-confirm")
+            ) {
+                Text(stringResource(label))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("studio-community-dismiss")
+            ) {
+                Text(stringResource(R.string.ui_cancel))
+            }
+        }
     )
 }
 

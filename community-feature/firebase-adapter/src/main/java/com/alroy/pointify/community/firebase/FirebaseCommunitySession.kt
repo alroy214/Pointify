@@ -16,7 +16,9 @@ import com.alroy.pointify.community.LocalPublicationSource
 import com.alroy.pointify.community.TrustedExpertMediaPublication
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.alroy.pointify.community.OwnExpertCatalogController
 import com.alroy.pointify.community.OwnPublicationsController
+import com.alroy.pointify.community.OwnGalleryDelivery
 import com.google.firebase.FirebaseApp
 
 /** Main-thread owned session holder; close on exit and rebuild on account changes. */
@@ -75,7 +77,25 @@ class FirebaseCommunitySession internal constructor(
         val gallery = open()
         host?.let { return it }
         val remote = checkNotNull(repository)
-        val own = OwnPublicationsController(remote)
+        val verifiedOwner = identity?.takeIf { it.verified }?.uid
+        val expert = verifiedOwner?.takeIf { remote.supportsOwnerExpertCatalog }?.let { uid ->
+            OwnExpertCatalogController(remote, uid)
+        }
+        val own = OwnPublicationsController(
+            remote,
+            expert,
+            expertCatalogExpected = verifiedOwner != null && environment == FirebaseEnvironment.PREVIEW,
+            recoverRegularGallery = if (verifiedOwner != null && regularHandoff != null && regularFinalizer != null) {
+                { item ->
+                    when (regularHandoff.recoverExact(verifiedOwner, item.slot, checkNotNull(item.incarnation),
+                        regularFinalizer::recoverRegularReceipt)) {
+                        RegularGalleryDelivery.Accepted -> OwnGalleryDelivery.Accepted
+                        RegularGalleryDelivery.Pending -> OwnGalleryDelivery.Pending
+                        RegularGalleryDelivery.Unknown -> OwnGalleryDelivery.Unknown
+                    }
+                }
+            } else null,
+        )
         val board = sparkBoard
         val picker = board?.let { SparkPresetPicker(studio, it, sparkAssetIds) } ?: studio
         val publisher = board?.let { SparkPresetPublication(it, sparkAssetIds.toSet()) }

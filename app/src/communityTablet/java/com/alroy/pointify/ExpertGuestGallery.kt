@@ -2,8 +2,6 @@ package com.alroy.pointify
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +12,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -51,13 +49,11 @@ import java.io.IOException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONException
 
 internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (this) {
@@ -200,11 +196,21 @@ internal fun ExpertGuestGallery(
     val mediaRevision = images?.revision ?: recent
     val thumbnails = remember(client, mediaRevision) { client?.let(::ExpertGuestThumbnails) }
     val share = client?.let { rememberExpertImageShare(it) }.takeIf { client?.canShare == true }
-    var selected by remember(feed, motion, revision) {
-        mutableStateOf<ExpertGuestRecipe?>(null)
+    var query by remember(feed, motion) { mutableStateOf("") }
+    val search = rememberExpertLoadedSearch(thumbnails, recent, feed.invalidAnimations, query)
+    var selected by remember(feed, motion, revision) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    val scroll = rememberLazyGridState()
+    val open = selected
+    if (open != null && client != null && thumbnails != null) {
+        val invalidate = feed::markInvalidAnimation
+        ExpertSelectedDetail(client, open, thumbnails, favorites, share, stars, invalidate) {
+            selected = null
+        }
+        return
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(CommunityGalleryTileWidth),
+        state = scroll,
         modifier = Modifier.fillMaxSize().padding(
             horizontal = 16.dp
         ).testTag("community-expert-v2-gallery"),
@@ -212,10 +218,16 @@ internal fun ExpertGuestGallery(
         verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "expert-header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExpertGalleryHeader(recent?.isSuccess == true, images != null)
-                if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
-            }
+            ExpertDiscoveryCatalogHeader(
+                motion,
+                recent?.isSuccess == true,
+                images != null,
+                query,
+                { query = it },
+                favorites,
+                canRefresh = recent != null,
+                onRefresh = { refreshExpertCatalog(feed, images, revision) }
+            )
         }
         expertGalleryResults(
             recent,
@@ -226,14 +238,10 @@ internal fun ExpertGuestGallery(
             share,
             feed.invalidAnimations,
             images,
+            search,
             { selected = it },
             retry = { ExpertGuestRetry(feed, images, revision) }
         )
-    }
-    if (client != null) {
-        selected?.let { current ->
-            GuestRecipeDialog(client, current, feed::markInvalidAnimation) { selected = null }
-        }
     }
 }
 
@@ -246,6 +254,7 @@ private fun LazyGridScope.expertGalleryResults(
     share: ((ExpertGuestRecipe) -> Unit)?,
     invalidAnimations: Set<String>,
     images: ExpertImagePager?,
+    search: ExpertLoadedSearch,
     onSelect: (ExpertGuestRecipe) -> Unit,
     retry: @Composable () -> Unit
 ) {
@@ -264,8 +273,8 @@ private fun LazyGridScope.expertGalleryResults(
             val records = recent.getOrThrow().filter {
                 motion.acceptsTrustedArt(it.mime) && it.id !in invalidAnimations
             }
-            guestRecipeCards(records, motion, thumbnails, favorites, stars, share) {
-                onSelect(it)
+            expertSearchResults(records, search, retry)?.let { matches ->
+                guestRecipeCards(matches, motion, thumbnails, favorites, stars, share, onSelect)
             }
             if (images != null && (images.hasOlder || images.olderLoading)) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {
@@ -381,67 +390,6 @@ private fun GuestPngCard(
         star = { ExpertImageStarButton(item, stars) }
     )
 }
-
-@Composable
-private fun GuestRecipeDialog(
-    client: ExpertGuestSource,
-    record: ExpertGuestRecipe,
-    invalidAnimation: (String) -> Unit,
-    close: () -> Unit
-) {
-    val preview by produceState<Result<Drawable>?>(null, client, record) {
-        value = guestRead {
-            val bytes = client.guest(record)
-            withContext(Dispatchers.Default) {
-                if (record.mime == "image/gif" && !hasActualExpertMotion(bytes)) {
-                    throw InvalidPublishedAnimation()
-                }
-                if (record.mime == "image/png") guestPngBounds(bytes)
-                val decoded = requireNotNull(decodeExpertCommunityMedia(bytes, record.mime))
-                if (record.mime == "image/gif") require(decoded is AnimatedImageDrawable)
-                decoded
-            }
-        }
-    }
-    val result = preview
-    LaunchedEffect(record.id, result) {
-        if (result?.exceptionOrNull() is InvalidPublishedAnimation) invalidAnimation(record.id)
-    }
-    val label = stringResource(
-        if (record.mime == "image/gif") {
-            R.string.expert_v2_preview_gif
-        } else {
-            R.string.expert_v2_preview_png
-        }
-    )
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(label) },
-        text = {
-            when {
-                result == null -> CircularProgressIndicator()
-                result.isFailure -> Text(stringResource(R.string.expert_v2_media_unavailable))
-                record.mime == "image/png" -> StillImageAnimation(record.id) { motion ->
-                    RecipeDrawable(
-                        result.getOrThrow(),
-                        label,
-                        Modifier.testTag("community-expert-v2-media").then(motion)
-                    )
-                }
-                else -> RecipeDrawable(
-                    result.getOrThrow(),
-                    label,
-                    Modifier.testTag("community-expert-v2-media")
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = close) { Text(stringResource(R.string.ui_done)) }
-        }
-    )
-}
-
-private class InvalidPublishedAnimation : IllegalArgumentException()
 
 internal fun hasActualExpertMotion(bytes: ByteArray): Boolean = try {
     val clip = CursorGif.decode(bytes.inputStream())

@@ -2,11 +2,13 @@ package com.alroy.pointify
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +26,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -32,8 +35,10 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PrivateCursorAutoRestoreTest {
+    // Queue IO completions for the Compose test clock running on Android Main.
+    @OptIn(ExperimentalTestApi::class)
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
@@ -64,9 +69,18 @@ class PrivateCursorAutoRestoreTest {
         compose.onNodeWithText("Remote cursor").assertIsDisplayed()
         compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled()
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
-        compose.runOnIdle { gateway.session.value = null }
+        compose.runOnIdle {
+            gateway.session.value = null
+            assertNull(gateway.privateCursorBinding(gateway.origin))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("Remote cursor").fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithContentDescription(label).assertDoesNotExist()
         compose.onNodeWithText("Remote cursor").assertDoesNotExist()
+        assertEquals(before, runBlocking { StudioStore(context).states.first() })
     }
 
     @Test

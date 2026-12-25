@@ -60,7 +60,10 @@
     <string name="community_account_failed">Account action could not be completed. Check your connection and try again.</string>
     <string name="community_account_ready">Signed in</string>
     <string name="community_account_request_sent">If eligible, check your email for the requested message.</string>
-    <string name="community_my_designs">My designs</string>
+    <string name="community_my_designs">My community designs</string>
+    <string name="community_own_expert_published">Published Expert designs</string>
+    <string name="community_own_expert_unavailable">Expert designs unavailable</string>
+    <string name="community_own_regular_empty">No regular designs</string>
     <string name="community_no_publications">No community designs yet.</string>
     <string name="community_status_draft">Draft</string>
     <string name="community_status_published">Published</string>

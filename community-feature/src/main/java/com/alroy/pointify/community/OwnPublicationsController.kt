@@ -8,15 +8,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+enum class OwnGalleryDelivery { Unknown, Pending, Accepted }
+
+data class OwnGalleryDeliveryFeedback(val id: String, val incarnation: String, val status: OwnGalleryDelivery)
+
 data class OwnPublicationsState(
     val items: List<OwnPublication> = emptyList(),
     val busy: Boolean = false,
     val failure: CommunityFailure? = null,
     val loaded: Boolean = false,
-    val publishingId: String? = null
+    val publishingId: String? = null,
+    val galleryDelivery: OwnGalleryDeliveryFeedback? = null,
 )
 
-class OwnPublicationsController(private val repository: OwnPublicationsRepository) : ViewModel() {
+class OwnPublicationsController(
+    private val repository: OwnPublicationsRepository,
+    val expertCatalog: OwnExpertCatalogController? = null,
+    val expertCatalogExpected: Boolean = false,
+    private val recoverRegularGallery: (suspend (OwnPublication) -> OwnGalleryDelivery)? = null,
+) : ViewModel() {
     private val mutable = MutableStateFlow(OwnPublicationsState())
     val state = mutable.asStateFlow()
     private var job: Job? = null
@@ -24,10 +34,14 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
     private var closed = false
     private var refreshPending = false
 
-    fun ensureLoaded() {
-        if (!mutable.value.loaded) refresh()
+    fun ensureLoaded(refreshOnEntry: Boolean = false) {
+        if (!mutable.value.loaded || refreshOnEntry) refresh()
     }
-    fun refresh() = launchAction { repository.loadOwnPublications() }
+
+    fun refresh() {
+        launchAction { repository.loadOwnPublications() }
+        expertCatalog?.refresh()
+    }
 
     /** Explicit read for a revision-bound local label; never reads from a cached controller snapshot. */
     suspend fun readForLocalLink(id: String): OwnPublication? {
@@ -35,6 +49,23 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
         val item = repository.loadOwnPublications().singleOrNull { it.id == id }
         check(!closed)
         return item
+    }
+
+    /** Exact owner receipt and revision, with an authoritative read after the mutation. */
+    suspend fun changeExactLocalVisibility(
+        id: String,
+        incarnation: String,
+        generationMs: Long,
+        revision: String,
+        restore: Boolean
+    ): OwnPublication {
+        check(!closed)
+        repository.changeExactLocalVisibility(id, incarnation, generationMs, revision, restore)
+        val confirmed = checkNotNull(readForLocalLink(id))
+        val expected = if (restore) PublicationStatus.PUBLISHED else PublicationStatus.HIDDEN
+        check(confirmed.incarnation == incarnation && confirmed.status == expected)
+        publicationsChanged()
+        return confirmed
     }
 
     /** Do not lose a confirmed publication update while another own-list operation is running. */
@@ -82,6 +113,40 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
         }
     }
 
+    fun canRecoverGallery(item: OwnPublication): Boolean = recoverRegularGallery != null &&
+        item.status == PublicationStatus.PUBLISHED && item.thumbnail != null && item.sourceRevision != null &&
+        item.incarnation?.matches(Regex("[1-9][0-9]{0,10}:(0|[1-9][0-9]{0,8})")) == true
+
+    /** One explicit owner-detail action, never a new share or a catalog-wide recovery. */
+    fun recoverGallery(id: String, incarnation: String) {
+        val recover = recoverRegularGallery ?: return
+        if (closed || mutable.value.busy) return
+        val selected = mutable.value.items.singleOrNull { it.id == id && it.incarnation == incarnation }
+            ?.takeIf(::canRecoverGallery) ?: return
+        val generation = ++revision
+        mutable.value = mutable.value.copy(busy = true, galleryDelivery = null)
+        job = viewModelScope.launch {
+            var status = OwnGalleryDelivery.Unknown
+            try {
+                // Reuse the bounded owner-only authoritative read; only the chosen exact item proceeds.
+                val current = readForLocalLink(id)?.takeIf {
+                    canRecoverGallery(it) && it.incarnation == incarnation && it.sourceRevision == selected.sourceRevision
+                }
+                if (current != null && !closed && generation == revision) status = recover(current)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The current item may be stale or the server unavailable. Never try another target.
+            } finally {
+                if (!closed && generation == revision) {
+                    mutable.value = mutable.value.copy(busy = false,
+                        galleryDelivery = OwnGalleryDeliveryFeedback(id, incarnation, status))
+                    if (refreshPending) { refreshPending = false; refresh() }
+                }
+            }
+        }
+    }
+
     private fun launchAction(
         publishingId: String? = null,
         action: suspend () -> List<OwnPublication>
@@ -119,6 +184,7 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
         closed = true
         revision++
         refreshPending = false
+        expertCatalog?.close()
         job?.cancel()
         mutable.value = OwnPublicationsState()
     }

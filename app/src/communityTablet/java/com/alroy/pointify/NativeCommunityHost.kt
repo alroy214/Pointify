@@ -101,6 +101,7 @@ internal fun CommunityStudioScope(
             { profile, expert -> StudioCommunityStatus(state, profile, expert) },
         LocalStudioEditorCommunityState provides { profile, exact ->
             editorVectorCommunityState(state, profile, exact)
+                ?: editorExpertCommunityState(state, profile, exact)
         },
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalExpertDraftPublication provides state::draftPublication,

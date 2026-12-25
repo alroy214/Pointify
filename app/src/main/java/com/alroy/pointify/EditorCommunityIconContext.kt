@@ -128,6 +128,8 @@ internal fun CommunityStatusHintMenu(
     stateLabel: String,
     actionLabel: Int?,
     currentAction: (() -> Unit)?,
+    secondaryLabel: Int? = null,
+    secondaryAction: (() -> Unit)? = null,
     dismiss: () -> Unit
 ) {
     // The backend callback is bound to one attempt and rechecks owner and receipt on invoke.
@@ -152,6 +154,16 @@ internal fun CommunityStatusHintMenu(
                     action()
                 },
                 modifier = Modifier.testTag("studio-community-hint-action")
+            )
+        }
+        if (!snapshot.uploading && secondaryAction != null && secondaryLabel != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(secondaryLabel)) },
+                onClick = {
+                    dismiss()
+                    secondaryAction()
+                },
+                modifier = Modifier.testTag("studio-community-hint-secondary")
             )
         }
         if (snapshot.uploading) {

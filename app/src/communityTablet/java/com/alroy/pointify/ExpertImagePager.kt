@@ -118,25 +118,27 @@ internal fun ExpertGalleryHeader(showBadge: Boolean, paged: Boolean) {
             stringResource(R.string.expert_v2_recent),
             style = MaterialTheme.typography.titleMedium
         )
-        if (showBadge) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Text(
-                    stringResource(R.string.expert_v2_ai_badge),
-                    Modifier.testTag(
-                        "community-trusted-ai"
-                    ).padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-        }
+        if (showBadge) ExpertTrustedAiBadge()
     }
     if (!paged) {
         Text(
             stringResource(R.string.expert_v2_recent_only),
             style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+/** Display only for an already verified native Expert record. */
+@Composable
+internal fun ExpertTrustedAiBadge() {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Text(
+            stringResource(R.string.expert_v2_ai_badge),
+            Modifier.testTag("community-trusted-ai").padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall
         )
     }
 }

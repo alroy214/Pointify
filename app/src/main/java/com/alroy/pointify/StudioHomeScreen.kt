@@ -15,7 +15,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,7 +39,7 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import kotlin.math.roundToInt
 
-private const val HOME_SAVED_DESIGN_LIMIT = 3
+private const val HOME_SAVED_DESIGN_LIMIT = 2
 
 /**
  * Emit each natural stage directly into StudioStageLayout.
@@ -232,7 +238,7 @@ private fun HomeLibraryStage(
             }
             MiniDivider()
             HomeSavedDesigns(
-                state, columns, images, actions, openLibrary, choose, favorite,
+                state, images, actions, openLibrary, choose, favorite,
                 importImage, importDesign, canEditNew, editNew
             )
             MiniDivider()
@@ -273,7 +279,6 @@ private fun HomeSuggestedDesigns(
 @Composable
 private fun HomeSavedDesigns(
     state: StudioState,
-    columns: Int,
     images: LocalImages,
     actions: DesignActions,
     openLibrary: (LibraryFilter) -> Unit,
@@ -298,7 +303,7 @@ private fun HomeSavedDesigns(
         },
         icon = StudioGlyph.Library
     )
-    HomeSavedDesignGrid(state, columns, images, actions, choose, favorite)
+    HomeSavedDesignStrip(state, images, actions, choose, favorite)
     LibraryImportAndEditActions(
         actions.enabled,
         importImage,
@@ -310,25 +315,36 @@ private fun HomeSavedDesigns(
 }
 
 @Composable
-private fun HomeSavedDesignGrid(
+internal fun HomeSavedDesignStrip(
     state: StudioState,
-    columns: Int,
     images: LocalImages,
     actions: DesignActions,
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit
 ) {
-    val newestFirst = state.saved.asReversed()
-    if (newestFirst.isNotEmpty()) {
-        PointerGrid(
-            newestFirst.take(HOME_SAVED_DESIGN_LIMIT),
-            columns,
-            images,
-            state.favorites,
-            choose,
-            favorite,
-            actions = actions
-        )
+    var newestFirst by rememberSaveable { mutableStateOf(true) }
+    if (state.saved.isNotEmpty()) {
+        if (state.saved.size > 1) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(
+                    onClick = { newestFirst = !newestFirst },
+                    modifier = Modifier.testTag("home-my-designs-sort")
+                ) {
+                    Text(stringResource(if (newestFirst) {
+                        R.string.ui_home_designs_newest_first
+                    } else {
+                        R.string.ui_home_designs_oldest_first
+                    }))
+                }
+            }
+        }
+        // Reset to the first item when the user reverses the order.
+        key(newestFirst) {
+            PointerCarousel(
+                if (newestFirst) state.saved.asReversed() else state.saved,
+                images, state.favorites, choose, favorite, actions
+            )
+        }
     }
 }
 

@@ -15,6 +15,10 @@ jobs:
       github.event.workflow_run.pull_requests[0].number != null
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
       publish: ${{ steps.candidate.outputs.publish }}
     steps:
@@ -23,10 +27,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           [[ "$RUN" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
+          [[ "$PR" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          # Ready, open, same-repository and exact-head only. Fail closed on missing draft.
+          ready_head='if .state == "open" and .draft == false and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end'
+          fixture='{"state":"open","draft":false,"head":{"sha":"test-head","repo":{"full_name":"owner/repo"}},"base":{"repo":{"full_name":"owner/repo"}}}'
+          [[ "$(jq -r "$ready_head" <<< "$fixture")" == test-head ]]
+          [[ -z "$(jq '.draft = true' <<< "$fixture" | jq -r "$ready_head")" ]]
+          [[ -z "$(jq 'del(.draft)' <<< "$fixture" | jq -r "$ready_head")" ]]
+          [[ -z "$(jq '.state = "closed"' <<< "$fixture" | jq -r "$ready_head")" ]]
+          [[ -z "$(jq '.head.repo.full_name = "other/repo"' <<< "$fixture" | jq -r "$ready_head")" ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq "$ready_head")
+          if [[ "$current" != "$SHA" ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Draft, closed, foreign or outdated PR: validation only; no signing or APK publication." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           jobs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" | jq -ce '[.[].jobs[]]')
           if jq -e '[.[] | select(.name == "validated-candidate")] | length == 1 and .[0].conclusion == "success"' <<< "$jobs" >/dev/null; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -62,7 +83,7 @@ jobs:
           [[ "$PR" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ && "$SOURCE_WORKFLOW" =~ ^[0-9]+$ ]]
           workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pr-preview.yml" --jq '.id')
           [[ "$workflow" == "$SOURCE_WORKFLOW" ]]
-          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end')
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" and .draft == false and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end')
           [[ "$current" == "$SHA" ]]
           # The source workflow now owns the complete validation DAG.
           # Verify the successful attempt and all required jobs, not another run
@@ -123,6 +144,16 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Recheck ready PR before accessing the signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" and .draft == false and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end')
+          [[ "$current" == "$SHA" ]]
       - name: Sign APK with permanent preview certificate
         env:
           PREVIEW_KEYSTORE: ${{ secrets.POINTIFY_PREVIEW_KEYSTORE_BASE64 }}
@@ -172,7 +203,7 @@ jobs:
           TAG="pointify-pr-$PR-$RUN_ID-$ATTEMPT"
           # Global build number is also the public Preview number.
           preview_number="$BUILD"
-          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" and .draft == false and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end')
           [[ "$current" == "$SHA" ]]
           latest=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq 'if .status == "completed" and .conclusion == "success" then .run_attempt else 0 end')
           [[ "$latest" == "$ATTEMPT" ]]
@@ -198,7 +229,7 @@ jobs:
           [[ "$PR" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ && "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
           [[ "$VERSION" =~ ^0\.2\.[0-9]+$ && "$PREVIEW" =~ ^[0-9]+$ ]]
           [[ "$APK_URL" == https://github.com/"$GH_REPO"/releases/download/pointify-pr-"$PR"-"$RUN_ID"-"$ATTEMPT/"*.apk ]]
-          current=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
+          current=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'if .state == "open" and .draft == false and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end')
           if [[ "$current" != "$SHA" ]]; then
             echo "::notice::PR head changed; skipping outdated download announcement."
             exit 0
@@ -216,7 +247,7 @@ jobs:
           } > "$body"
           comments=$(gh api --paginate --slurp "repos/$GH_REPO/issues/$PR/comments?per_page=100")
           existing=$(jq -r --arg marker "$marker" '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith($marker)))][0].id // empty' <<< "$comments")
-          current=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
+          current=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'if .state == "open" and .draft == false and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end')
           [[ "$current" == "$SHA" ]] || exit 0
           if [[ -n "$existing" ]]; then
             [[ "$existing" =~ ^[0-9]+$ ]]

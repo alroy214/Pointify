@@ -309,7 +309,8 @@ HISTORICAL_DIAGNOSTIC_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
 HISTORICAL_DIAGNOSTIC_PUBLIC_ID = "fc6c87a5256ad7918494569979fbe6ff"
 _HISTORICAL_DIAGNOSTIC_PHASES = frozenset((
     "owner-binding", "claim-current", "downstream-outcome", "native-prepare", "wire-pin",
-    "old-run", "old-jobs", "old-main", "old-candidate-ref", "native-receipt", "target-main",
+    "actions-read-scope", "old-run", "old-run-identity", "old-run-state", "old-run-source",
+    "old-run-path", "old-run-actor", "old-run-repository", "old-jobs", "old-main", "old-candidate-ref", "native-receipt", "target-main",
     "target-ref", "target-detail", "target-index", "target-creator", "target-events", "target-ledger",
     "target-assets", "native-recheck", "target-recheck", "old-terminal-recheck", "rate-budget",
     "all-preclaim-passed",
@@ -403,7 +404,8 @@ def _run_historical_readonly_diagnostic(db_factory, approved_source, *, github=N
             with gallery_deadline_scope(monotonic() + _READ_SECONDS):
                 return _result(receive_current(db_factory(), wire, enabled=True))
         # The normal proof returns a post-claim closure; never invoke it here.
-        # No claim, mutation, dispatch, token mint, or broad reset exists in this path.
+        # No claim, mutation, dispatch, or broad reset exists in this path. The proof
+        # may mint only the repository-bound Actions read credential for old run/jobs.
         prove_historical_prewrite_absence(raw, approved_source, native, github or PublicGithub(), note=note)
         # Same current-authority and outcome predicates as the actual claim, but
         # execute in a separate read-only transaction and perform no CAS.

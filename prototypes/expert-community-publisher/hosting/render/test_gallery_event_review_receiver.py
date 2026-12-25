@@ -2,7 +2,8 @@
 from dataclasses import replace
 from base64 import b64encode
 from hashlib import sha1, sha256
-from io import BytesIO
+from io import BytesIO, StringIO
+from contextlib import redirect_stdout
 import json
 from time import time
 from types import SimpleNamespace
@@ -128,6 +129,10 @@ class CurrentReviewTest(unittest.TestCase):
             return {"present":True} if getattr(self,"branch_exists",False) else None
         raise AssertionError("unexpected exact read")
 
+    def begin_historical_actions(self, raw, source):
+        self.assertEqual(sha256(raw.encode("ascii")).hexdigest(), receiver.HISTORICAL_WIRE_SHA256)
+        self.assertEqual(source, self.source)
+
     def require_remaining(self, minimum):
         self.assertEqual(minimum, receiver.HISTORICAL_REMAINING_CORE_READS)
         self.rate_checks = getattr(self, "rate_checks", []) + [minimum]
@@ -191,20 +196,100 @@ class CurrentReviewTest(unittest.TestCase):
         self.assertEqual(seen.count("/contents/docs/example.md?ref="+immutable),2)
         self.assertNotEqual(reader.ref("main"),reader.ref("main"))
         self.assertNotEqual(reader.assets(10),reader.assets(10))
-        runpath = "/actions/runs/123"
-        jobpath = runpath + "/attempts/1/jobs?per_page=100"
-        self.assertNotEqual(reader.get(runpath),reader.get(runpath))
-        self.assertNotEqual(reader.get(jobpath),reader.get(jobpath))
+        # Arbitrary Actions reads are never admitted or authenticated.
+        with self.assertRaises(ValueError):
+            reader.get("/actions/runs/123")
         self.assertEqual(reader.remaining,budget)
         reader.require_remaining(budget)
         with self.assertRaises(ValueError):
             reader.require_remaining(budget+1)
         for invalid in ("missing","malformed"):
             rate_status = invalid
-            reader.get(runpath)  # actual mutable GET must replace stale budget
+            reader.ref("main")  # actual mutable GET must replace stale budget
             self.assertIsNone(reader.remaining)
             with self.assertRaises(ValueError):
                 reader.require_remaining(1)
+
+    def test_historical_actions_read_is_exact_scoped_fresh_and_no_credential_leak(self):
+        raw = receiver.canonical(self.wire)
+        pin = sha256(raw.encode("ascii")).hexdigest()
+        env = receiver.SCOPE | {"POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_DIAGNOSTIC_SOURCE": self.source}
+        token = "ghs_" + "R" * 40
+        old = "/actions/runs/" + receiver.HISTORICAL_RUN_ID
+        jobs = old + "/attempts/1/jobs?per_page=100"
+        seen = []
+        permissions = {"actions":"read", "metadata":"read"}
+        repo_id = REPO_ID
+        action_remaining = "99"
+        deny = False
+        def fake(request, timeout):
+            seen.append((request.full_url, request.get_method(), request.get_header("Authorization")))
+            if request.full_url == INSTALL:
+                self.assertEqual(request.get_method(), "POST")
+                self.assertEqual(json.loads(request.data), {"repository_ids":[REPO_ID], "permissions":{"actions":"read"}})
+                self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-app-assertion")
+                value = {"token":token, "permissions":permissions, "repositories":[{"id":repo_id,"full_name":REPOSITORY}]}
+                status = 201
+            elif request.full_url in (receiver.REPO + old, receiver.REPO + jobs):
+                self.assertEqual(request.get_method(), "GET")
+                self.assertEqual(request.get_header("Authorization"), "Bearer " + token)
+                if deny:
+                    raise receiver.HTTPError(request.full_url, 403, "secret raw reason", {
+                        "X-RateLimit-Resource":"core", "X-RateLimit-Limit":"5000", "X-RateLimit-Remaining":"0",
+                        "X-RateLimit-Reset":"1030", "Retry-After":"12"}, BytesIO())
+                status, value = 200, {"observed":len(seen)}
+            else:
+                self.assertEqual(request.full_url, receiver.REPO + "/git/ref/heads/main")
+                self.assertIsNone(request.get_header("Authorization"))
+                status, value = 200, {"ref":"refs/heads/main", "object":{"type":"commit","sha":self.source}}
+            reply = BytesIO(json.dumps(value).encode("ascii"))
+            reply.status = status
+            reply.headers = {"X-RateLimit-Resource":"core", "X-RateLimit-Limit":"5000", "X-RateLimit-Remaining":action_remaining if "actions/runs" in request.full_url else "59"}
+            reply.geturl = lambda: request.full_url
+            return reply
+        make = lambda e: receiver.PublicGithub(request=fake, historical_env=e, load_key=lambda:b"synthetic-key", clock=lambda:1000)
+        with patch.object(receiver, "HISTORICAL_WIRE_SHA256", pin), patch.object(receiver.jwt, "encode", return_value="synthetic-app-assertion"):
+            reader = make(env)
+            with self.assertRaises(ValueError): reader.get(old)
+            with self.assertRaises(ValueError): reader.begin_historical_actions(raw + " ", self.source)
+            for bad in ({}, env | {"RENDER_SERVICE_ID":"wrong"}, env | {"POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_DIAGNOSTIC_SOURCE":"f"*40}):
+                with self.assertRaises(ValueError): make(bad).begin_historical_actions(raw, self.source)
+            self.assertEqual(seen, [])
+            reader.begin_historical_actions(raw,self.source)
+            for path in ("/actions/runs/1", old + "/attempts/2/jobs?per_page=100", old + "?x=1"):
+                with self.assertRaises(ValueError): reader.get(path)
+            self.assertEqual(seen, [])
+            self.assertNotEqual(reader.get(old),reader.get(old))
+            self.assertNotEqual(reader.get(jobs),reader.get(jobs))
+            self.assertEqual(sum(row[0] == INSTALL for row in seen),1)
+            self.assertEqual(reader.actions_remaining,99)
+            self.assertIsNone(reader.remaining)
+            reader.ref("main")
+            self.assertEqual(reader.remaining,59)
+            self.assertEqual(reader.actions_remaining,99)
+            reader.require_remaining(36)
+            action_remaining = "1"
+            reader.get(jobs)
+            with self.assertRaises(ValueError): reader.require_remaining(36)
+            self.assertEqual(reader.remaining,59)
+            action_remaining = "invalid"
+            reader.get(jobs)
+            self.assertIsNone(reader.actions_remaining)
+            with self.assertRaises(ValueError): reader.require_remaining(36)
+            deny = True
+            output = StringIO()
+            with redirect_stdout(output), self.assertRaises(receiver.HTTPError): reader.get(old)
+            self.assertIn("lane=actions http=403 remaining=0 reset=minute retryAfter=12",output.getvalue())
+            self.assertNotIn(token,output.getvalue()); self.assertNotIn("secret raw reason",output.getvalue())
+            self.assertEqual(reader.remaining,59)
+            deny = False
+            for perms, ident in (({"actions":"write"},REPO_ID), ({"actions":"read","contents":"read"},REPO_ID), ({"actions":"read"},0)):
+                permissions, repo_id = perms, ident
+                fresh = make(env); fresh.begin_historical_actions(raw,self.source)
+                before = len(seen)
+                with self.assertRaises(ValueError): fresh.get(old)
+                self.assertEqual(len(seen),before+1)
+                self.assertEqual(seen[-1][0],INSTALL)
 
     def test_signed_disposition_only_and_independent_absence(self):
         self.value={"wire":self.wire,"source":self.source,"runId":"123","phase":"begun"}

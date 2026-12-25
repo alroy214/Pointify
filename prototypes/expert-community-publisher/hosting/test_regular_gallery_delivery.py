@@ -942,6 +942,35 @@ class SharedCreatorPublicationTest(unittest.TestCase):
                     invoke(db, callback, "finalize", body_override=body, render=renderer)
                     self.assertEqual(exact.call_count, 2 if mode == "success" else 1)
 
+    def test_review_mutation_grant_checks_current_exact_phase_without_blocking_legacy(self):
+        from hashlib import sha256
+        from regular_event_runtime import _typed_post_commit
+        from regular_downstream_outcome import (COLLECTION, record_verified_workflow_phase,
+            verify_review_mutation_grant)
+        db = self.new_fixture()
+        exact = Mock(return_value=True)
+        callback = _typed_post_commit(db, exact, Mock(return_value=True))
+        self.assertEqual(invoke(db, callback, "finalize", creator_enrollment=True,
+                                finalize_receipt=True)[1]["delivery"], "accepted")
+        raw = exact.call_args.args[0].dispatch_inputs()["event"]
+        before = dict(db.rows)
+        source = "a"*40
+        digest = sha256(raw.encode("ascii")).hexdigest()
+        # Complete absence permits only ordinary unphased legacy review.
+        self.assertTrue(verify_review_mutation_grant(db, raw, source, "10"))
+        with patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", digest):
+            with self.assertRaises(ValueError):
+                verify_review_mutation_grant(db, raw, source, "10")
+        self.assertTrue(record_verified_workflow_phase(db, raw, source, "10", "begun"))
+        with self.assertRaises(ValueError):
+            verify_review_mutation_grant(db, raw, source, "10")
+        self.assertTrue(record_verified_workflow_phase(db, raw, source, "10", "mutation_started"))
+        self.assertTrue(verify_review_mutation_grant(db, raw, source, "10"))
+        for wrong_source, wrong_run in (("b"*40,"10"),(source,"11")):
+            with self.assertRaises(ValueError):
+                verify_review_mutation_grant(db, raw, wrong_source, wrong_run)
+        self.assertEqual({k:v for k,v in db.rows.items() if k[0] != COLLECTION}, before)
+
     def test_typed_native_current_and_positively_retired_are_disjoint(self):
         from regular_event_runtime import _typed_post_commit
         from regular_firestore_contract import attempt_regular_delivery

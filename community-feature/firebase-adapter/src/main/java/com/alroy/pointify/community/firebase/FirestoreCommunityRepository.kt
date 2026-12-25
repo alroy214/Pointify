@@ -3,11 +3,13 @@ package com.alroy.pointify.community.firebase
 import com.alroy.pointify.community.*
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /** Explicitly constructed after opt-in. Server reads only; no durable community cache. */
 class FirestoreCommunityRepository internal constructor(
@@ -680,6 +683,7 @@ class FirestoreCommunityRepository internal constructor(
             check(!restore || expectedRevision != null)
         }
         val ref = designs.document(pathSegment(id))
+        val staged = AtomicReference<DocumentSnapshot?>()
         suspend fun attempt(proofGeneration: Long?): CommittedRegularVisibility? =
             db.runTransaction { tx ->
                 sameSession(viewer)
@@ -710,6 +714,8 @@ class FirestoreCommunityRepository internal constructor(
                     FieldValue.serverTimestamp(), FieldValue.delete(),
                 )
                 tx.update(ref, mutation)
+                // Only a callback that actually passed the exact CAS and staged a write is a witness.
+                if (expectedRevision != null) staged.compareAndSet(null, current)
                 if (regularFinalizer != null && sessionVerified &&
                     current.getLong("version") == 1L && current.getBoolean("hasImage") == false
                 ) {
@@ -721,15 +727,34 @@ class FirestoreCommunityRepository internal constructor(
                     null
                 }
             }.await()
-        val committed = try {
+        suspend fun compatibleAttempt(): CommittedRegularVisibility? = try {
             attempt(null)
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             if (restore || generation == null ||
                 e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
             ) throw e
             sameSession(viewer)
+            if (expectedRevision != null) {
+                // Retain the older rule-compatible generation proof only after definite denial
+                // and a fresh, exactly unchanged source. Never retry an ambiguous mutation.
+                val prior = staged.get() ?: throw e
+                val server = exactVisibilityServerRow(ref, viewer, generation)
+                if (!server.exists() || server.data != prior.data) throw e
+                staged.set(null)
+            }
             attempt(generation)
         }
+        val result = resolveExactVisibilityAcknowledgement(
+            write = { compatibleAttempt() },
+            staged = { staged.get() },
+            confirm = { before ->
+                val exactGeneration = checkNotNull(generation)
+                confirmExactVisibilityTarget(ref, viewer, exactGeneration, before, restore)
+            },
+        )
+        // The confirmed-current result is not a claim that this client performed the write.
+        // The caller already re-reads authoritative owner status before presenting a label.
+        val committed = result.hint
         sameSession(viewer)
         if (expectedIncarnation != null) {
             check(auth.currentUser?.metadata?.creationTimestamp == expectedGeneration)
@@ -744,6 +769,57 @@ class FirestoreCommunityRepository internal constructor(
                 }
             }
         }
+    }
+
+    private suspend fun exactVisibilityServerRow(
+        ref: DocumentReference, viewer: String, generation: Long,
+    ): DocumentSnapshot {
+        sameSession(viewer)
+        check(sessionVerified && auth.currentUser?.isEmailVerified == true)
+        check(auth.currentUser?.metadata?.creationTimestamp == generation)
+        val row = ref.get(Source.SERVER).await()
+        sameSession(viewer)
+        check(auth.currentUser?.isEmailVerified == true)
+        check(auth.currentUser?.metadata?.creationTimestamp == generation)
+        check(!row.metadata.isFromCache && !row.metadata.hasPendingWrites())
+        return row
+    }
+
+    private suspend fun confirmExactVisibilityTarget(
+        ref: DocumentReference, viewer: String, generation: Long, before: DocumentSnapshot,
+        restore: Boolean,
+    ): ExactVisibilityAcknowledgement.ConfirmedCurrent<CommittedRegularVisibility?>? {
+        val current = exactVisibilityServerRow(ref, viewer, generation)
+        val slot = before.getString("slot") ?: return null
+        if (slot.toIntOrNull()?.let { it in 1..10 && it.toString() == slot } != true) return null
+        val sameOwner = current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer
+        val oldRevision = before.getTimestamp("updatedAt") ?: return null
+        val newRevision = current.getTimestamp("updatedAt") ?: return null
+        val mutableFields = setOf("status", "ownerManualHide", "updatedAt")
+        val priorData = before.data ?: return null
+        val currentData = current.data ?: return null
+        val unchangedSource = priorData.filterKeys { it !in mutableFields } ==
+            currentData.filterKeys { it !in mutableFields } &&
+            before.communityPointer() == current.communityPointer()
+        if (before.getTimestamp("publishedAt") == null ||
+            (restore && current.contains("ownerManualHide"))
+        ) {
+            return null
+        }
+        val observed = ExactVisibilityObservation(
+            manualVisibilitySnapshot(current, generation),
+            sameOwner,
+            unchangedSource,
+            newRevision.compareTo(oldRevision) > 0,
+        )
+        val prior = manualVisibilitySnapshot(before, generation)
+        if (!confirmsExactVisibilityTarget(prior, observed, restore)) return null
+        val hint = if (regularFinalizer != null) {
+            regularVisibilityReconcileHint(
+                slot, prior.status, observed.snapshot.status, publicationIncarnation(current),
+            )
+        } else null
+        return ExactVisibilityAcknowledgement.ConfirmedCurrent(hint)
     }
 
     private fun manualHidePrior(current: DocumentSnapshot, generation: Long?): String? =
@@ -865,4 +941,59 @@ internal fun pathSegment(value: String): String {
 internal fun checkedRating(value: Long?): Int {
     require(value != null && value in 0..Int.MAX_VALUE.toLong())
     return value.toInt()
+}
+
+/** Distinguishes a transaction acknowledgement from read-only confirmation of its target state. */
+internal sealed interface ExactVisibilityAcknowledgement<out T> {
+    val hint: T
+    data class Acknowledged<T>(override val hint: T) : ExactVisibilityAcknowledgement<T>
+    data class ConfirmedCurrent<T>(override val hint: T) : ExactVisibilityAcknowledgement<T>
+}
+
+/** No mutation retry: only a genuinely staged attempt may be resolved by current evidence. */
+internal suspend fun <W : Any, T> resolveExactVisibilityAcknowledgement(
+    write: suspend () -> T,
+    staged: () -> W?,
+    confirm: suspend (W) -> ExactVisibilityAcknowledgement.ConfirmedCurrent<T>?,
+): ExactVisibilityAcknowledgement<T> = try {
+    ExactVisibilityAcknowledgement.Acknowledged(write())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    val before = staged() ?: throw failure
+    val verified = try {
+        confirm(before)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+    verified ?: throw failure
+}
+
+internal data class ExactVisibilityObservation(
+    val snapshot: OwnerVisibilitySnapshot,
+    val sameOwner: Boolean,
+    val unchangedSource: Boolean,
+    val newerRevision: Boolean,
+)
+
+internal fun confirmsExactVisibilityTarget(
+    before: OwnerVisibilitySnapshot,
+    observed: ExactVisibilityObservation,
+    restore: Boolean,
+): Boolean {
+    val after = observed.snapshot
+    if (!observed.sameOwner || !observed.unchangedSource || !observed.newerRevision ||
+        before.generationMs == null || before.generationMs != after.generationMs ||
+        before.incarnation == null || before.incarnation != after.incarnation ||
+        before.updatedAt == null || after.updatedAt == null
+    ) return false
+    return if (restore) {
+        ownerVisibilityRestorePrior(before) == "published" &&
+            after.status == "published" && !after.proofPresent
+    } else {
+        before.status == "published" && !before.proofPresent &&
+            ownerVisibilityRestorePrior(after) == "published"
+    }
 }

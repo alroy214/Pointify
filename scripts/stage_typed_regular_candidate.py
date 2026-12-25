@@ -5,6 +5,9 @@ update, retirement, rollback/delete or main promotion. Partial orphan stops.
 from base64 import b64encode
 from dataclasses import dataclass
 from hashlib import sha256
+from time import monotonic
+from urllib.request import ProxyHandler, Request, build_opener
+import os
 import json
 import re
 
@@ -18,6 +21,7 @@ from prepare_regular_gallery_workflow import _mint_job_token
 from publish_github_gallery import GitHub
 from refresh_managed_public_cursor_library import ManagedPublicRelease
 from stage_event_cursor_library_workflow import EVENT_IDENTITY, AUDIENCE
+from regular_render_gallery_preflight import _NoRedirect, _TOKEN
 from refresh_managed_public_cursor_library import LEDGER, ManagedPublicCandidate, _ledger_ids, _ledger_text, _row_identity
 from render_creator_github_files import LIBRARY_DIR
 from selective_public_library_recovery import BROWSED
@@ -27,6 +31,8 @@ INDEX = f"{LIBRARY_DIR}/README.md"
 MAX_EVENTS = 200
 MAX_EVENT_LEDGER = 100_000
 WRITE_FLAG = "POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED"
+REVIEW_FLAG = "POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED"
+REVIEW_ENDPOINT = "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/gallery/current-regular-review"
 # Independently reviewed exact existing public alias and creator route (#744).
 BRIDGE_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
 BRIDGE_NAME = "pixel_otter_0260"
@@ -283,3 +289,62 @@ def stage_from_workflow(env):
     candidate = TypedEventCandidate(GitHub(github_token, commit), commit, wire["event"]["wake"])
     return stage_one_current(raw, read_current_receipt=lambda: _read_receipt(raw, token),
                              candidate=candidate, release=ManagedPublicRelease(github_token))
+
+
+def request_exact_review(env, raw, commit, *, mint=_mint_job_token, request=None):
+    """Request one ordinary review; neither approval nor publication success."""
+    _need(env.get(WRITE_FLAG) == "1" and env.get(REVIEW_FLAG) == "1" and not env.get("POINTIFY_LIBRARY_WAKE")
+          and all(env.get(k) == v for k, v in EVENT_IDENTITY.items()))
+    source, run_id = env.get("GITHUB_SHA"), env.get("GITHUB_RUN_ID")
+    _need(_matches(source, COMMIT) and source == env.get("GITHUB_WORKFLOW_SHA")
+          and _matches(commit, COMMIT) and commit != source and type(run_id) is str
+          and re.fullmatch(r"[1-9][0-9]{0,19}", run_id) and raw == env.get("POINTIFY_LIBRARY_EVENT"))
+    wire = decode_typed_event(raw)
+    token = mint(env, AUDIENCE)
+    _need(type(token) is str and 1 <= len(token) <= 8192 and _TOKEN.fullmatch(token))
+    body = _json({"wire":wire,"source":source,"commit":commit,"runId":run_id})
+    _need(1 <= len(body) <= 1100)
+    open_request = request or build_opener(ProxyHandler({}), _NoRedirect()).open
+    req = Request(REVIEW_ENDPOINT, method="POST", data=body, headers={
+        "Authorization":"Bearer "+token, "Content-Type":"application/json",
+        "Accept":"application/json", "Cache-Control":"no-store",
+    })
+    with open_request(req, timeout=240) as reply:
+        lengths = reply.headers.get_all("Content-Length", [])
+        _need(reply.status == 200 and reply.geturl() == REVIEW_ENDPOINT
+              and reply.headers.get_content_type() == "application/json"
+              and not reply.headers.get_all("Content-Encoding") and not reply.headers.get_all("Transfer-Encoding")
+              and len(lengths)==1 and re.fullmatch(r"[1-9][0-9]{0,2}", lengths[0]) and int(lengths[0]) <= 256)
+        result_bytes=reply.read(int(lengths[0])+1)
+        _need(type(result_bytes) is bytes and len(result_bytes)==int(lengths[0]) and not reply.read(1))
+    result=json.loads(result_bytes, object_pairs_hook=_pairs)
+    _need(type(result) is dict and set(result)=={"status","number"} and result["status"]=="review_created"
+          and type(result["number"]) is int and result["number"]>0)
+    return result["number"]
+
+
+def stage_and_request_review(env, *, stage=stage_from_workflow, review=request_exact_review):
+    # Validate BOTH explicit gates and trusted run before any asset creation.
+    _need(env.get(WRITE_FLAG)=="1" and env.get(REVIEW_FLAG)=="1" and not env.get("POINTIFY_LIBRARY_WAKE")
+          and all(env.get(k)==v for k,v in EVENT_IDENTITY.items()) and _matches(env.get("GITHUB_SHA"), COMMIT)
+          and env.get("GITHUB_WORKFLOW_SHA")==env.get("GITHUB_SHA") and type(env.get("GITHUB_RUN_ID")) is str
+          and re.fullmatch(r"[1-9][0-9]{0,19}", env["GITHUB_RUN_ID"]))
+    raw=env.get("POINTIFY_LIBRARY_EVENT")
+    decode_typed_event(raw)
+    commit,state=stage(env)
+    if state=="duplicate":
+        _need(commit is None)
+        return None
+    _need(state=="staged-review" and _matches(commit,COMMIT) and commit!=env["GITHUB_SHA"])
+    # A rejected review is a failed handoff, never a success or a reason to restage.
+    number=review(env,raw,commit)
+    _need(type(number) is int and number>0)
+    return number
+
+
+if __name__ == "__main__":
+    try:
+        number=stage_and_request_review(os.environ)
+    except Exception:
+        raise SystemExit("Pointify current event stage/review stopped; no main update was attempted.") from None
+    print("Current event already exact on main." if number is None else f"Created ordinary gallery review #{number}; not yet published.")

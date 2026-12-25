@@ -200,19 +200,19 @@ LIBRARY_DISPLAY_TITLES = {
 }
 
 
-def _library_title(row, public_assets=None):
-    reviewed = reviewed_regular_metadata(row, public_assets)
+def _library_title(row, public_assets=None, recovered=None):
+    reviewed = (recovered or {}).get(row["stem"]) or reviewed_regular_metadata(row, public_assets)
     return reviewed[0] if reviewed is not None else LIBRARY_DISPLAY_TITLES.get(row["stem"], row["caption"])
 
 
-def _library_creator(row, public_assets=None, *, prefix=""):
-    reviewed = reviewed_regular_metadata(row, public_assets)
+def _library_creator(row, public_assets=None, *, prefix="", recovered=None):
+    reviewed = (recovered or {}).get(row["stem"]) or reviewed_regular_metadata(row, public_assets)
     if reviewed is None:
         return LIBRARY_CREATOR_PLACEHOLDER
     return f"[`{reviewed[1]}`]({prefix}creators/{reviewed[1]}/)"
 
 
-def _library_card_tables(rows, public_assets=None):
+def _library_card_tables(rows, public_assets=None, *, recovered=None):
     tables = []
     for offset in range(0, len(rows), 3):
         cards = rows[offset:offset + 3]
@@ -221,15 +221,15 @@ def _library_card_tables(rows, public_assets=None):
             cells = [cell(row) for row in cards] + [" "] * (3 - len(cards))
             return "| " + " | ".join(cells) + " |"
 
-        names = table_row(lambda r: f"**[{_library_title(r, public_assets)}](cursors/{r['stem']}.md)**")
+        names = table_row(lambda r: f"**[{_library_title(r, public_assets, recovered)}](cursors/{r['stem']}.md)**")
         images = table_row(lambda r: f'<a href="cursors/{r["stem"]}.md">'
-                           + _library_image(r["stem"], _library_title(r, public_assets), 47, square=True) + "</a>")
+                           + _library_image(r["stem"], _library_title(r, public_assets, recovered), 47, square=True) + "</a>")
         downloads = table_row(lambda r: f"[Download]({LIBRARY_RELEASE}{r['stem']}.pointify)")
-        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(lambda r: _library_creator(r, public_assets)), downloads]))
+        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(lambda r: _library_creator(r, public_assets, recovered=recovered)), downloads]))
     return tables
 
 
-def render_public_cursor_library(*, regular, expert, public_assets, previous_stems):
+def render_public_cursor_library(*, regular, expert, public_assets, previous_stems, recovered_metadata=None):
     """Pure plan from a complete, same-snapshot trusted public inventory.
 
     public_assets contains independently confirmed exact release digests.
@@ -246,16 +246,34 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
              _library_source(expert, kind="expert", public_assets=public_assets, stems=stems))
     if regular["revision"] != expert["revision"]:
         raise Unavailable()
+    recovered = {} if recovered_metadata is None else recovered_metadata
+    if recovered:
+        # Only the already-moderated exact reviewed legacy tuples can override
+        # historical display suppression. No caller-supplied arbitrary stems.
+        from plan_exact_legacy_candidate import CREATOR, MISSING_STEM, MISSING_PNG, MISSING_PROFILE, _PALETTE, _SHAPE_LABELS
+        from plan_exact_regular_adoption import OLD_STEM, OLD_PNG, OLD_PROFILE
+        allowed = {OLD_STEM:(OLD_PNG,OLD_PROFILE),MISSING_STEM:(MISSING_PNG,MISSING_PROFILE)}
+        regular_stems = {row["stem"] for group in lists[0] for row in group}
+        if type(recovered) is not dict or not set(recovered) <= allowed.keys() & regular_stems:
+            raise Unavailable()
+        labels = {color+" "+shape for color,_ in _PALETTE for shape in _SHAPE_LABELS.values()}
+        for stem,metadata in recovered.items():
+            if (type(metadata) is not tuple or len(metadata)!=2 or metadata[1]!=CREATOR
+                    or type(metadata[0]) is not str or metadata[0] not in labels
+                    or tuple(public_assets.get(stem+suffix) for suffix in (".png",".pointify"))!=allowed[stem]):
+                raise Unavailable()
+    elif type(recovered) is not dict:
+        raise Unavailable()
     files = {}
     body = ["# Pointify Community Cursor Library",
             "Browse public Regular and Expert cursors.",
             "[Back to Pointify](../../README.md)"]
 
     def append_cursor(row, name):
-        stem, caption = row["stem"], _library_title(row, public_assets)
+        stem, caption = row["stem"], _library_title(row, public_assets, recovered)
         href = f"cursors/{stem}.md"
         files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
-            f"# {caption}", f"Type: {name}", _library_creator(row, public_assets, prefix="../"),
+            f"# {caption}", f"Type: {name}", _library_creator(row, public_assets, prefix="../", recovered=recovered),
             f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
             (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
              f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
@@ -264,12 +282,12 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
 
     for (_, name), (dated, undated) in zip(LIBRARY_SECTIONS, lists):
         body += [f"## {name}"]
-        visible_dated = [row for row in dated if row["stem"] not in LIBRARY_UNLISTED_STEMS]
-        visible_undated = [row for row in undated if row["stem"] not in LIBRARY_UNLISTED_STEMS]
+        visible_dated = [row for row in dated if row["stem"] not in LIBRARY_UNLISTED_STEMS or row["stem"] in recovered]
+        visible_undated = [row for row in undated if row["stem"] not in LIBRARY_UNLISTED_STEMS or row["stem"] in recovered]
         if not (visible_dated or visible_undated):
             body += ["No cursors listed in this category yet."]
-        body.extend(_library_card_tables(visible_dated, public_assets))
-        body.extend(_library_card_tables(visible_undated, public_assets))
+        body.extend(_library_card_tables(visible_dated, public_assets, recovered=recovered))
+        body.extend(_library_card_tables(visible_undated, public_assets, recovered=recovered))
         for row in dated + undated:
             append_cursor(row, name)
     files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"

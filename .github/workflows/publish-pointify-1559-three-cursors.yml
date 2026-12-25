@@ -38,16 +38,16 @@ jobs:
       - name: Download exact public release and validate signature
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-756-51698316403-1/Pointify.0.2.52.Preview.2069.apk' --output "$RUNNER_TEMP/pointify-2069.apk"
-          printf '%s  %s\n' 'f09fd1cabf61447483ed9587d6e0df1ff380c4b9babb7c04851a3b0246de7121' "$RUNNER_TEMP/pointify-2069.apk" | sha256sum -c -
+          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51576942291-1/Pointify.0.2.51.Preview.2055.apk' --output "$RUNNER_TEMP/pointify-2055.apk"
+          printf '%s  %s\n' '538ed8522034b65a854460b7f861d827e9ad68f5b91df8bb7ce399585bba4b17' "$RUNNER_TEMP/pointify-2055.apk" | sha256sum -c -
           tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
           test -x "$tools"
-          "$tools" verify "$RUNNER_TEMP/pointify-2069.apk"
+          "$tools" verify "$RUNNER_TEMP/pointify-2055.apk"
           # Signature verification and certificate identity are independent checks.
           # Avoid parsing changing apksigner console labels. The exact APK has
           # one v2 signer and its exact certificate DER digest is pinned here.
-          python3 -I - "$RUNNER_TEMP/pointify-2069.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-2055.apk" <<'PY'
           from hashlib import sha256
           from pathlib import Path
           from struct import unpack_from
@@ -95,7 +95,29 @@ jobs:
           assert sha256(cert).hexdigest() == '5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
           print('Exact v2 signer certificate verified')
           PY
-          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-2069.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='102069' versionName='0.2.52-preview-2069'"
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-2055.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='102055' versionName='0.2.51-preview-2055'"
+      - name: Fail closed before emulator if signed APK lacks native automatic gallery configuration
+        run: |
+          python3 -I - "$RUNNER_TEMP/pointify-2055.apk" <<'PY'
+          import json, sys
+          from zipfile import ZipFile
+          with ZipFile(sys.argv[1]) as apk:
+              entry = apk.getinfo("assets/pointify-community-preview.json")
+              assert 0 < entry.file_size <= 32768
+              config = json.loads(apk.read(entry))
+              required = (
+                  "enableAccountBackup", "enableNativeVisibility", "enableExpertMedia",
+                  "enableExpertRecipeQueue", "enableFirestoreExpertVisibility",
+                  "enableFirestoreExpertImagePaging", "enableNamedCursorProfiles",
+                  "enableRegularPublicationReceipts", "enableRegularFinalization",
+                  "enableRegularDurableWakeReceipt",
+              )
+              if any(config.get(name) is not True for name in required) or config.get(
+                  "regularFinalizationOrigin"
+              ) != "https://pointify-expert-preview-backup.onrender.com":
+                  raise SystemExit("Required native automatic gallery configuration is absent")
+          print("Exact signed Preview contains required native Regular automatic receipt flags and origin")
+          PY
       - name: Prepare native-only app automation
         run: |
           cat > "$RUNNER_TEMP/publish-one-native.py" <<'PY'
@@ -177,7 +199,7 @@ jobs:
 
           def menu_item_status(tree, status):
               # Require the same enabled editor menu item: never infer from a
-              # library row or an unrelated icon. 2069 changed the action to Hide.
+              # library row or an unrelated icon. Accept only the corresponding known Community action.
               parents = {child: parent for parent in tree.iter() for child in parent}
               matched = set()
               for caption in ('Share to Community', 'Hide', 'Hide from Community'):
@@ -230,7 +252,7 @@ jobs:
               p.adb('shell','wm','size','1080x1920')
               p.adb('shell','wm','density','320')
               p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
-              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-2069.apk',timeout=60)
+              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-2055.apk',timeout=60)
               p.mark('native_account_check')
               native_login(email,password)
               del email,password
@@ -267,4 +289,4 @@ jobs:
           script: python3 "$RUNNER_TEMP/publish-one-native.py"
       - name: Remove temporary app and script
         if: always()
-        run: rm -f "$RUNNER_TEMP/pointify-2069.apk" "$RUNNER_TEMP/publish-one-native.py"
+        run: rm -f "$RUNNER_TEMP/pointify-2055.apk" "$RUNNER_TEMP/publish-one-native.py"

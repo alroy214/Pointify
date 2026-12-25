@@ -1,7 +1,7 @@
 name: Pointify exact Regular native event fixtures
 on:
   pull_request:
-    branches: [deploy/pointify-expert-render-v2-preview, review/pointify-regular-v2-runtime-d14, review/regular-event-receiver-d15]
+    branches: [deploy/pointify-expert-render-v2-preview, review/pointify-regular-v2-runtime-d14, review/regular-event-receiver-d15, review/regular-event-typed-sender-d15]
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/regular-current-event-fixtures.yml'

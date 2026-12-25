@@ -30,6 +30,7 @@ _SELECTED_LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_SELECTED_REGULAR_WRITER_V1"
 _CREATOR_REGULAR_INVENTORY_RUNTIME = "POINTIFY_RENDER_GALLERY_CREATOR_REGULAR_INVENTORY_V1"
 _CREATOR_INVENTORY_ALIAS = "POINTIFY_RENDER_GALLERY_CREATOR_INVENTORY_ALIAS"
 _CURRENT_REGULAR_EVENT_RUNTIME = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2"
+_TYPED_REGULAR_EVENT_SENDER_RUNTIME = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2_TYPED_SENDER"
 _EVENT_APP_SENDER_RUNTIME = "POINTIFY_RENDER_GALLERY_EVENT_APP_SENDER_V1"
 _LEGACY_MIGRATION_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_MIGRATION_V1"
 _LEGACY_APPROVED_DESIGNS = "POINTIFY_RENDER_LEGACY_REGULAR_APPROVED_DESIGNS"
@@ -307,6 +308,27 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         }
         if app_sender is not None:
             options = {"regular_gallery_event_sender": app_sender, "expert_gallery_event_sender": app_sender}
+        # The separate typed switch is off by default. When requested but not
+        # fully configured, retain pending delivery instead of using any broad
+        # legacy/credential fallback for a current or ambiguous marker.
+        if os.getenv(_TYPED_REGULAR_EVENT_SENDER_RUNTIME) == "1":
+            typed = None
+            if exact_regular_receiver_enabled and app_sender is not None:
+                from firestore_server import Firestore, gallery_read_deadline
+                from regular_event_runtime import configured_typed_regular_sender
+
+                def db_for_typed_event():
+                    # Called only after durable committed admission, inside the
+                    # exact sender's 40s read-only non-catalog transport scope.
+                    shared = gallery_read_deadline()
+                    if shared is None:
+                        raise ValueError("missing typed event deadline")
+                    return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
+
+                typed = configured_typed_regular_sender(None, app_sender, os.environ,
+                            preview_enabled=preview_enabled, proof_db_factory=db_for_typed_event)
+            options.pop("regular_gallery_credential", None)
+            options["regular_gallery_event_sender"] = typed if typed is not None else lambda _: False
         return make_client_wsgi(supplier or adc_supplier(), "backup",
                                 worker=worker if worker_enabled else None, **options)
 

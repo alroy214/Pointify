@@ -11,19 +11,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PresetStyle
+import com.alroy.pointify.core.Presets
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -58,7 +65,7 @@ class StudioLibraryEmptyTest {
             }
         }
         val browse = compose.onNodeWithTag("library-browse-suggested")
-        browse.assertIsDisplayed().performClick()
+        browse.performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(LibraryFilter.Suggested, selection.value)
             assertNull(style.value)
@@ -67,8 +74,50 @@ class StudioLibraryEmptyTest {
     }
 
     @Test
+    fun savedDesignsStripShowsTwoItemsAndReversesChronologicalOrderInRtl() {
+        val designs = Presets.all.take(4)
+        val width = mutableStateOf(320.dp)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    Column(Modifier.width(width.value).verticalScroll(rememberScrollState())) {
+                        HomeSavedDesignStrip(
+                            state = StudioState(saved = designs),
+                            images = LocalImages(LocalContext.current),
+                            actions = DesignActions(emptySet(), true, {}, {}, {}),
+                            choose = {},
+                            favorite = {}
+                        )
+                    }
+                }
+            }
+        }
+        fun card(index: Int) = compose.onNodeWithTag("home-saved-card-${designs[index].id}")
+        fun verifyPair(first: Int, second: Int, hidden: Int) {
+            val strip = compose.onNodeWithTag("home-my-designs-carousel")
+                .fetchSemanticsNode().boundsInRoot
+            val a = card(first).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val b = card(second).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals(a.width, b.width, 1.5f)
+            assertEquals(strip.right, a.right, 1.5f)
+            assertEquals(strip.left, b.left, 1.5f)
+            card(hidden).assertIsNotDisplayed()
+        }
+        val sort = compose.onNodeWithTag("home-my-designs-sort")
+        for (windowWidth in listOf(320.dp, 600.dp)) {
+            compose.runOnIdle { width.value = windowWidth }
+            verifyPair(3, 2, 1)
+            card(0).performScrollTo().assertIsDisplayed()
+            sort.performClick()
+            verifyPair(0, 1, 2)
+            sort.performClick()
+        }
+    }
+
+    @Test
     fun newCursorIsASeparateActionAlongsideBothImports() {
         val canEditNew = mutableStateOf(false)
+        val selection = mutableStateOf(LibraryFilter.All)
         var newClicks = 0
         var importClicks = 0
         compose.setContent {
@@ -82,9 +131,9 @@ class StudioLibraryEmptyTest {
                             state = StudioState(),
                             images = LocalImages(LocalContext.current),
                             wide = false,
-                            filter = LibraryFilter.MyDesigns,
+                            filter = selection.value,
                             suggestedFilter = null,
-                            onFilter = {},
+                            onFilter = { selection.value = it },
                             onSuggestedFilter = {},
                             actions = DesignActions(emptySet(), true, {}, {}, {}),
                             choose = {},
@@ -97,6 +146,11 @@ class StudioLibraryEmptyTest {
                     }
                 }
             }
+        }
+        for (filter in LibraryFilter.entries) {
+            compose.runOnIdle { selection.value = filter }
+            compose.onNodeWithTag("library-filter-${filter.name}").assertIsSelected()
+            assertQuickActionsAboveTabs()
         }
         val image = compose.onNodeWithTag("import-image").assertIsDisplayed()
         val file = compose.onNodeWithTag("import-design").assertIsDisplayed()
@@ -117,6 +171,18 @@ class StudioLibraryEmptyTest {
         compose.runOnIdle {
             assertEquals(1, newClicks)
             assertEquals(0, importClicks)
+        }
+    }
+
+    private fun assertQuickActionsAboveTabs() {
+        val title = compose.onNodeWithTag("library-title").fetchSemanticsNode().boundsInRoot
+        val tabs = compose.onNodeWithTag("library-filter-tabs").fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("import-image", "import-design", "library-edit-new")) {
+            compose.onAllNodesWithTag(tag).assertCountEquals(1)
+            val action = compose.onNodeWithTag(tag).assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(title.bottom <= action.top + 0.5f)
+            assertTrue(action.bottom <= tabs.top + 0.5f)
         }
     }
 }

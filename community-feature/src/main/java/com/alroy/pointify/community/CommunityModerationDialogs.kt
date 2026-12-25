@@ -29,6 +29,8 @@ import androidx.compose.ui.window.DialogProperties
 fun CommunityModerationDialogs(
     controller: CommunityModerationController,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)? = null,
+    detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     val state by controller.state.collectAsState()
     when {
@@ -57,7 +59,7 @@ fun CommunityModerationDialogs(
             requireNotNull(state.hiddenCreators), controller,
         )
         state.report != null -> ReportDialog(requireNotNull(state.report), controller)
-        state.creator != null -> CommunityCreatorCreations(state, controller, preview)
+        state.creator != null -> CommunityCreatorCreations(state, controller, preview, detailFavorite, detailShare)
     }
 }
 

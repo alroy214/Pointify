@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -11,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -84,43 +86,63 @@ internal fun ExpertGuestImageTile(
     creator: String? = null,
     star: (@Composable () -> Unit)? = null
 ) {
+    val verified = thumbnail?.isSuccess == true
     CommunityGalleryTile(
         title = label,
-        creator = creator,
+        creator = verifiedExpertCreatorLabel(creator, verified),
         onClick = open,
         clickModifier = Modifier.semantics {
             contentDescription = label
         }.testTag("community-expert-v2-entry"),
-        preview = { ExpertThumbnail(thumbnail) },
-        actions = {
-            CommunityCursorActions(
-                favorite = {
-                    if (favorite != null) {
-                        FavoriteSaveButton(
-                            id = label,
-                            favorite = favorite.label == R.string.expert_image_favorite_remove,
-                            pending = null,
-                            enabled = favorite.canRun(thumbnail?.isSuccess == true)
-                        ) { favorite.run() }
-                    }
-                },
-                share = if (share != null) {
-                    {
-                        CommunityShareButton(
-                            label,
-                            thumbnail?.isSuccess == true,
-                            "expert-image-share"
-                        ) {
-                            share()
-                        }
-                    }
-                } else {
-                    null
+        preview = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ExpertThumbnail(thumbnail)
+                if (verified) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { ExpertTrustedAiBadge() }
                 }
-            ) { star?.invoke() }
+            }
+        },
+        actions = if (favorite != null || share != null || star != null) {
+            {
+                CommunityCursorActions(
+                    favorite = if (favorite != null) {
+                        {
+                            FavoriteSaveButton(
+                                id = label,
+                                favorite = favorite.label == R.string.expert_image_favorite_remove,
+                                pending = null,
+                                enabled = favorite.canRun(thumbnail?.isSuccess == true)
+                            ) { favorite.run() }
+                        }
+                    } else {
+                        null
+                    },
+                    share = if (share != null) {
+                        {
+                            CommunityShareButton(
+                                label,
+                                thumbnail?.isSuccess == true,
+                                "expert-image-share"
+                            ) {
+                                share()
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    star = star
+                )
+            }
+        } else {
+            null
         }
     )
 }
+
+@Composable
+internal fun verifiedExpertCreatorLabel(creator: String?, mediaVerified: Boolean): String =
+    creator?.takeIf { mediaVerified && it.isNotBlank() }
+        ?: stringResource(com.alroy.pointify.community.R.string.community_creator_unknown)
 
 @Composable
 private fun ExpertThumbnail(thumbnail: Result<Bitmap>?) {

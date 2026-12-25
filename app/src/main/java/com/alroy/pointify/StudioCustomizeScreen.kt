@@ -203,7 +203,17 @@ internal fun CommunityEditorConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(label)) },
+        title = {
+            Text(
+                stringResource(
+                    if (label == R.string.studio_community_hide_action) {
+                        R.string.editor_community_hide_confirm_title
+                    } else {
+                        label
+                    }
+                )
+            )
+        },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,

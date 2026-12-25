@@ -83,8 +83,10 @@ private fun ExpertGuestDetail(
         title = label,
         onBack = close,
         artwork = { ExpertDetailArtwork(record, label, result) },
-        creator = credit?.creator?.let { name ->
-            @Composable { CommunityDetailCreatorLine(name) }
+        creator = if (mediaVerified) {
+            { CommunityDetailCreatorLine(verifiedExpertCreatorLabel(credit?.creator, true)) }
+        } else {
+            null
         },
         metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
         actions = {
@@ -188,10 +190,11 @@ private fun ExpertDetailActionRow(
             { CommunityShareButton(label, true, "expert-detail-share") { share() } }
         } else {
             null
+        },
+        star = capabilities.stars?.let { stars ->
+            { ExpertImageStarButton(record, stars) }
         }
-    ) {
-        capabilities.stars?.let { ExpertImageStarButton(record, it) }
-    }
+    )
 }
 
 private class InvalidPublishedAnimation : IllegalArgumentException()

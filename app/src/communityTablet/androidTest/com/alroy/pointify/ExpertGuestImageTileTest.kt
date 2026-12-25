@@ -92,11 +92,13 @@ class ExpertGuestImageTileTest {
             }
         }
         compose.onNodeWithTag("expert-image-thumbnail-loading").assertIsDisplayed()
+        compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("expert-image-share").assertIsNotEnabled()
         compose.runOnIdle {
             thumbnail.value = Result.success(Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888))
         }
         compose.onNodeWithTag("expert-image-thumbnail", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Image 1").assertHasClickAction().performClick()
         compose.runOnIdle {
             assertEquals(1, opened)
@@ -117,5 +119,39 @@ class ExpertGuestImageTileTest {
             assertEquals(1, shared)
             assertEquals(1, saved)
         }
+    }
+
+    @Test
+    fun verifiedCardShowsRealCreatorOrHonestFallbackWithoutUnprovenAi() {
+        val thumbnail = mutableStateOf<Result<Bitmap>?>(null)
+        val credit = mutableStateOf<String?>("Verified creator")
+        val unknown = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .targetContext.getString(
+                com.alroy.pointify.community.R.string.community_creator_unknown
+            )
+        compose.setContent {
+            MaterialTheme {
+                ExpertGuestImageTile(
+                    "Fixture art",
+                    thumbnail.value,
+                    {},
+                    share = null,
+                    creator = credit.value
+                )
+            }
+        }
+        compose.onNodeWithText("Verified creator", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(unknown, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle {
+            thumbnail.value = Result.success(Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888))
+        }
+        compose.onNodeWithText("Verified creator", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("expert-image-share").assertDoesNotExist()
+        compose.runOnIdle { credit.value = null }
+        compose.onNodeWithText(unknown, useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { thumbnail.value = Result.failure(IllegalArgumentException()) }
+        compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertDoesNotExist()
     }
 }

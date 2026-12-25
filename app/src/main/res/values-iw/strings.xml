@@ -404,6 +404,6 @@
     <string name="ui_generated_size_summary">תמונה שנוצרה ב־AI · גודל %1$d</string>
     <string name="ui_image_size_summary">תמונה · גודל %1$d</string>
     <string name="editor_community_imported_unavailable">סמן מיבוא תמונה אינו ניתן לשיתוף</string>
-    <string name="editor_community_generated_unavailable">כדי לפרסם, יש ליצור את התמונה מחדש ולשתף אותה ממעצב ה־AI.</string>
-    <string name="studio_community_not_verified">לא נמצא אישור לפרסום.</string>
+    <string name="editor_community_generated_unavailable">כדי לשתף את הסמן, יש ליצור אותו מחדש באמצעות הסטודיו.</string>
+    <string name="studio_community_not_verified">רענן מצב</string>
 </resources>

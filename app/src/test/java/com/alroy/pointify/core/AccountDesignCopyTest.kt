@@ -29,6 +29,32 @@ class AccountDesignCopyTest {
     }
 
     @Test
+    fun losslessReencodingKeepsLinkedRecipeButDifferentOriginalDoesNot() {
+        val sourceId = "11111111-1111-1111-1111-111111111111"
+        val localId = "22222222-2222-2222-2222-222222222222"
+        val recipe = RetainedExpertRecipe(
+            sourceId,
+            "a".repeat(64),
+            42L,
+            listOf(3L) + List(11) { 0L }
+        )
+        val fromAccount = source.copy(
+            design = PointerDesign(imageId = sourceId, expertRecipe = recipe)
+        )
+        val rebound = recipe.copy(imageId = localId, rasterSha256 = "b".repeat(64))
+        val local = copy.copy(design = PointerDesign(imageId = localId, expertRecipe = rebound))
+        val copied = StudioState(
+            saved = listOf(local),
+            accountDesignCopies = mapOf("scope" to "allocated|$localId")
+        )
+        assertEquals(local, copied.verifiedAccountCopy("scope", fromAccount))
+        val different = rebound.copy(originalRasterSha256 = "c".repeat(64))
+        val changedLocal = local.copy(design = local.design.copy(expertRecipe = different))
+        val changed = copied.copy(saved = listOf(changedLocal))
+        assertNull(changed.verifiedAccountCopy("scope", fromAccount))
+    }
+
+    @Test
     fun replacedImageDoesNotClaimOriginalExactContent() {
         val sourceId = "11111111-1111-1111-1111-111111111111"
         val priorId = "22222222-2222-2222-2222-222222222222"

@@ -189,7 +189,7 @@ private fun CommunityGalleryRoute(
             }
         }
     )
-    CommunityModerationDialogs(session.moderation, preview)
+    CommunityModerationDialogs(session.moderation, preview, detailFavorite, detailShare)
 }
 
 @Composable

@@ -98,7 +98,10 @@ class StudioCommunityStatusIconTest {
             }
         }
         openHint()
-        compose.onNodeWithText(text(R.string.editor_community_hint_uploading)).assertIsDisplayed()
+        compose.onNodeWithText(
+            text(R.string.editor_community_cancel_upload_title)
+        ).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.editor_community_hint_uploading)).assertDoesNotExist()
         compose.onNodeWithTag("studio-community-hint-continue").performClick()
         compose.onNodeWithTag("studio-community-hint").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, cancels) }
@@ -144,6 +147,18 @@ class StudioCommunityStatusIconTest {
         compose.onNodeWithText(text(R.string.library_community_hidden)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.editor_community_hint_published)).assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, actions) }
+    }
+
+    @Test
+    fun serverDraftHintDoesNotClaimPublication() {
+        compose.setContent {
+            MaterialTheme {
+                CommunityPublicationIcon(R.string.studio_community_on_server)
+            }
+        }
+        openHint()
+        compose.onNodeWithText(text(R.string.studio_community_on_server)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.editor_community_hint_published)).assertDoesNotExist()
     }
 
     @Test

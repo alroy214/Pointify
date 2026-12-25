@@ -9,12 +9,16 @@ import java.io.ByteArrayOutputStream
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
 import java.util.UUID
 import org.json.JSONObject
 
 /** A profile is portable design data only, never an application-state snapshot. */
 internal object ProfileFiles {
     const val MAX_BYTES = 12 * 1024 * 1024
+    private const val RECIPE_PROFILE_VERSION = 3
+    private const val MAX_TOKEN_TEXT_LENGTH = 72
+    private const val HASH_TEXT_LENGTH = 64
     private const val IMAGE_BASE64_LIMIT = ((MAX_POINTER_IMAGE_BYTES + 2) / 3) * 4
     private val versionOneFields = setOf(
         "format", "version", "name", "shape", "fill", "outline", "size",
@@ -22,17 +26,36 @@ internal object ProfileFiles {
     )
 
     private val versionTwoFields = versionOneFields + setOf("defaultScale", "externalScaleOverride")
+    private val versionThreeFields =
+        versionTwoFields + setOf(
+            "expertSeed",
+            "expertTokens",
+            "expertRasterSha256",
+            "expertOriginalSha256"
+        )
 
     fun filename(profile: SavedPointer): String =
         profile.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim(' ', '.')
             .take(PointerLimits.MAX_NAME_LENGTH).ifBlank { "Pointer" } + ".pointify"
 
-    fun encode(profile: SavedPointer, images: LocalImages): ByteArray {
+    fun encode(
+        profile: SavedPointer,
+        images: LocalImages,
+        includeExpertRecipe: Boolean = true
+    ): ByteArray {
         val d = profile.design.validated()
         val customScaling = d.defaultScale != PointerLimits.DEFAULT_DISPLAY_SCALE ||
             d.externalScaleOverride != null
+        val recipe = d.expertRecipe.takeIf { includeExpertRecipe }
+        val image = d.imageId?.let(images::exportBytes)
+        if (recipe != null) require(recipe.matchesRaster(requireNotNull(image)))
+        val version = when {
+            recipe != null -> RECIPE_PROFILE_VERSION
+            customScaling -> 2
+            else -> 1
+        }
         return JSONObject().put("format", "pointify-profile")
-            .put("version", if (customScaling) 2 else 1)
+            .put("version", version)
             .put("name", validateProfileName(profile.name))
             .put("shape", d.shape.name).put("fill", opaqueColor(d.fill))
             .put("outline", opaqueColor(d.outline))
@@ -41,17 +64,21 @@ internal object ProfileFiles {
             .put("y", d.hotspotY.toDouble())
             .put(
                 "image",
-                d.imageId?.let {
-                    Base64.encodeToString(images.exportBytes(it), Base64.NO_WRAP)
-                } ?: JSONObject.NULL
+                image?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: JSONObject.NULL
             )
             .apply {
-                if (customScaling) {
+                if (version >= 2) {
                     put("defaultScale", d.defaultScale.toDouble())
                     put(
                         "externalScaleOverride",
                         d.externalScaleOverride?.toDouble() ?: JSONObject.NULL
                     )
+                }
+                if (recipe != null) {
+                    put("expertSeed", recipe.seed)
+                    put("expertTokens", recipe.tokens.joinToString(","))
+                    put("expertRasterSha256", recipe.rasterSha256)
+                    put("expertOriginalSha256", recipe.originalRasterSha256)
                 }
             }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
     }
@@ -86,8 +113,31 @@ internal object ProfileFiles {
         val (name, design) = decodeScalarDesign(values)
         // All scalar validation precedes filesystem side effects.
         val id = UUID.randomUUID().toString()
-        val image = decodeEmbeddedImage(values["image"], images)
-        return SavedPointer(id, name, design.copy(imageId = image))
+        val bytesOfImage = decodeEmbeddedImage(values["image"])
+        val portableRecipe = if (values["version"] == "3") {
+            val tokens = requireNotNull(values["expertTokens"]).split(',').map { it.toLong() }
+            RetainedExpertRecipe(
+                id,
+                requireNotNull(values["expertRasterSha256"]),
+                requireNotNull(values["expertSeed"]).toLong(),
+                tokens,
+                values["expertOriginalSha256"] ?: requireNotNull(values["expertRasterSha256"])
+            ).also { require(it.matchesRaster(requireNotNull(bytesOfImage))) }
+        } else {
+            null
+        }
+        val image = bytesOfImage?.let(images::importUserBytes)
+        var accepted = false
+        return try {
+            val recipe = portableRecipe?.let { original ->
+                val restoredId = requireNotNull(image)
+                images.rebindExpertRecipe(original, requireNotNull(bytesOfImage), restoredId)
+            }
+            SavedPointer(id, name, design.copy(imageId = image, expertRecipe = recipe))
+                .also { accepted = true }
+        } finally {
+            if (!accepted) image?.let(images::remove)
+        }
     }
 
     private fun readProfileFields(json: String): Map<String, String?> {
@@ -100,7 +150,7 @@ internal object ProfileFiles {
             reader.beginObject()
             while (reader.hasNext()) {
                 val key = reader.nextName()
-                require(key in versionTwoFields) { "Unsupported profile field" }
+                require(key in versionThreeFields) { "Unsupported profile field" }
                 require(!values.containsKey(key)) { "Duplicate profile field" }
                 values[key] = readProfileField(reader, key)
             }
@@ -110,6 +160,11 @@ internal object ProfileFiles {
         val expected = when (values["version"]) {
             "1" -> versionOneFields
             "2" -> versionTwoFields
+            "3" -> if (values.containsKey("expertOriginalSha256")) {
+                versionThreeFields
+            } else {
+                versionThreeFields - "expertOriginalSha256"
+            }
             else -> error("Unsupported profile version")
         }
         require(values.keys == expected) { "Incomplete profile or unexpected fields" }
@@ -119,9 +174,15 @@ internal object ProfileFiles {
     private fun readProfileField(reader: JsonReader, key: String): String? {
         val token = reader.peek()
         return when (key) {
-            "format", "name", "shape" -> {
+            "format", "name", "shape", "expertTokens", "expertRasterSha256",
+            "expertOriginalSha256" -> {
                 require(token == JsonToken.STRING) { "Invalid $key type" }
-                reader.nextString()
+                reader.nextString().also {
+                    if (key == "expertTokens") require(it.length <= MAX_TOKEN_TEXT_LENGTH)
+                    if (key == "expertRasterSha256" || key == "expertOriginalSha256") {
+                        require(it.length == HASH_TEXT_LENGTH)
+                    }
+                }
             }
             "image" -> when (token) {
                 JsonToken.NULL -> {
@@ -156,7 +217,10 @@ internal object ProfileFiles {
             require(value != null && value.isFinite() && value in min..max) { "Invalid $key" }
             return value.toFloat()
         }
-        require(string("format") == "pointify-profile" && integer("version") in 1..2) {
+        require(
+            string("format") == "pointify-profile" &&
+                integer("version") in 1..RECIPE_PROFILE_VERSION
+        ) {
             "Unsupported profile format"
         }
         val name = validateProfileName(string("name"))
@@ -184,7 +248,7 @@ internal object ProfileFiles {
             // Float 0.99 exported as Double is slightly above decimal 0.99.
             hotspotX = number("x", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
             hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
-            defaultScale = if (integer("version") == 2) {
+            defaultScale = if (integer("version") >= 2) {
                 number(
                     "defaultScale",
                     PointerLimits.DISPLAY_SCALE.start.toDouble(),
@@ -204,7 +268,7 @@ internal object ProfileFiles {
         return name to design
     }
 
-    private fun decodeEmbeddedImage(encodedImage: String?, images: LocalImages): String? =
+    private fun decodeEmbeddedImage(encodedImage: String?): ByteArray? =
         encodedImage?.let { encoded ->
             require(encoded.isNotEmpty() && encoded.length <= IMAGE_BASE64_LIMIT) {
                 "Invalid embedded image size"
@@ -216,8 +280,12 @@ internal object ProfileFiles {
             ) {
                 "Invalid embedded image encoding"
             }
-            images.importUserBytes(decoded)
+            decoded
         }
+
+    private fun RetainedExpertRecipe.matchesRaster(bytes: ByteArray): Boolean =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) } == rasterSha256
 
     private fun opaqueColor(color: Int): Int {
         require(color ushr PointerLimits.ALPHA_SHIFT == PointerLimits.OPAQUE_ALPHA) {

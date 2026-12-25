@@ -1,7 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -12,9 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.OwnPublication
 import com.alroy.pointify.community.PublicationOutcome
@@ -61,25 +58,25 @@ private fun editableVectorCommunityState(
     val context = LocalContext.current
     val online = rememberValidatedNetwork(context)
     val own = state.controllers?.ownPublications
-    var reload by remember(owner, uid, profile.id) { mutableIntStateOf(0) }
     val phase = state.studioShares.phase(uid, profile)
     val revision = state.libraryLinkRevision
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, uid) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) reload++
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-    val loaded by key(owner, uid, own, profile, exactSavedDesign, online, reload, revision, phase) {
-        produceState<EditorVectorServerState?>(null) {
-            value = null
-            if (!online || own == null) {
-                value = EditorVectorServerState(R.string.studio_community_status_unavailable)
-                return@produceState
-            }
-            value = try {
+    val unavailable = EditorVectorServerState(R.string.studio_community_status_unavailable)
+    val (loaded, refresh) = rememberEditorStatusLookup(
+        owner,
+        uid,
+        profile.id,
+        online,
+        unavailable,
+        own,
+        profile,
+        exactSavedDesign,
+        revision,
+        phase
+    ) {
+        if (own == null) {
+            unavailable
+        } else {
+            try {
                 val stored = withContext(Dispatchers.IO) {
                     readStoredPublicationLink(context, uid, profile.id)
                 }
@@ -108,7 +105,34 @@ private fun editableVectorCommunityState(
             }
         }
     }
-    return editorVectorButton(state, profile, owner, uid, phase, loaded) { reload++ }
+    return editorVectorButton(state, profile, owner, uid, phase, loaded, refresh)
+}
+
+/** A status read belongs to the composed editor, not Activity resume or network return. */
+@Composable
+internal fun <T : Any> rememberEditorStatusLookup(
+    owner: Any,
+    uid: String,
+    profileId: String,
+    online: Boolean,
+    unavailable: T,
+    vararg identity: Any?,
+    read: suspend () -> T
+): Pair<T?, () -> Unit> {
+    var reload by remember(owner, uid, profileId) { mutableIntStateOf(0) }
+    var disconnected by remember(owner, uid, profileId) { mutableIntStateOf(0) }
+    LaunchedEffect(owner, uid, profileId, online) {
+        // Invalidate and cancel an old read on actual disconnect, without a request.
+        // Restoration of connectivity does not turn into an automatic refresh.
+        if (!online) disconnected++
+    }
+    val loaded by key(owner, uid, profileId, reload, disconnected, *identity) {
+        produceState<T?>(null) {
+            value = if (online) read() else unavailable
+        }
+    }
+    val refresh: () -> Unit = { reload++ }
+    return (if (online) loaded else unavailable) to refresh
 }
 
 private data class EditorReplacementTarget(

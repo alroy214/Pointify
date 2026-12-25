@@ -3,17 +3,27 @@ package com.alroy.pointify
 import android.Manifest
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,7 +63,7 @@ class AppUpdatePanelTest {
     }
 
     @Test
-    fun openPanelReflectsRecordedResultsAndPersistsCheckboxWithoutPermissionRequest() {
+    fun openPanelReflectsRecordedResultsAndPersistsSwitchWithoutPermissionRequest() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = AppUpdateStore(context)
         val previousOptIn = ForegroundUpdateChecks.enabled(context)
@@ -110,6 +120,38 @@ class AppUpdatePanelTest {
         } finally {
             store.clear()
             ForegroundUpdateChecks.setEnabled(context, previousOptIn)
+        }
+    }
+
+    @Test
+    fun automaticUpdateUsesOneMaterialSwitchAtLogicalEndInBothDirections() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val previous = ForegroundUpdateChecks.enabled(context)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val title = context.getString(R.string.updates_automatic)
+        ForegroundUpdateChecks.setEnabled(context, false)
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                    MaterialTheme { AppUpdateControls() }
+                }
+            }
+            val control = compose.onNodeWithTag("update-auto-check")
+            val text = compose.onNodeWithText(title, useUnmergedTree = true)
+            val role = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+            control.assert(role).assertIsOff()
+            val ltr = control.getUnclippedBoundsInRoot()
+            assertTrue(text.getUnclippedBoundsInRoot().left <= ltr.left + 1.dp)
+            control.performClick().assertIsOn()
+            compose.runOnIdle { direction.value = LayoutDirection.Rtl }
+            control.assert(role).assertIsOn()
+            val rtl = control.getUnclippedBoundsInRoot()
+            assertTrue(text.getUnclippedBoundsInRoot().right >= rtl.right - 1.dp)
+            control.performClick().assertIsOff()
+            assertTrue(!ForegroundUpdateChecks.enabled(context))
+            compose.onNode(isDialog()).assertDoesNotExist()
+        } finally {
+            ForegroundUpdateChecks.setEnabled(context, previous)
         }
     }
 }

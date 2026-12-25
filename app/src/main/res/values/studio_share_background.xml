@@ -1,23 +1,23 @@
 <resources>
-    <string name="library_community_share_failed">Could not publish</string>
+    <string name="library_community_share_failed">Upload failed. Try again.</string>
     <string name="library_community_share_verify">Publication unconfirmed. Check My Designs before sharing again.</string>
-    <string name="library_community_share_retry">Retry publishing</string>
+    <string name="library_community_share_retry">Try again</string>
     <string name="studio_community_status">Community status</string>
-    <string name="studio_community_checking">Checking…</string>
+    <string name="studio_community_checking">Checking status</string>
     <string name="studio_community_not_published">Not published</string>
-    <string name="studio_community_status_unavailable">Could not verify. Tap to try again.</string>
+    <string name="studio_community_status_unavailable">Status check failed. Try again.</string>
     <string name="studio_share_local_error">Could not save this design. It was not published.</string>
     <string name="studio_community_published_local_edits">Published · edits are only on this device</string>
     <string name="studio_community_hidden_local_edits">Hidden · edits are only on this device</string>
-    <string name="studio_community_update_action">Update in Community</string>
+    <string name="studio_community_update_action">Update cursor in Community</string>
     <string name="studio_community_update_pending">Updated · gallery sync pending</string>
     <string name="studio_community_update_conflict">The public cursor changed. Check it again.</string>
-    <string name="studio_community_check_status">Check Community status</string>
-    <string name="studio_community_not_on_server">Not on the server</string>
+    <string name="studio_community_check_status">Refresh status</string>
+    <string name="studio_community_not_on_server">Not published</string>
     <string name="studio_community_on_server">On the server</string>
-    <string name="studio_community_status_checking">Checking</string>
-    <string name="studio_community_status_uploading">Processing</string>
-    <string name="studio_community_publish_action">Publish</string>
-    <string name="studio_community_hide_action">Hide</string>
-    <string name="studio_community_restore_action">Restore</string>
+    <string name="studio_community_status_checking">Checking status</string>
+    <string name="studio_community_status_uploading">Uploading cursor to Community...</string>
+    <string name="studio_community_publish_action">Publish cursor</string>
+    <string name="studio_community_hide_action">Hide cursor</string>
+    <string name="studio_community_restore_action">Publish again</string>
 </resources>

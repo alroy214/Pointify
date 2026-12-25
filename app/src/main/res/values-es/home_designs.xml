@@ -2,4 +2,6 @@
 <resources>
     <string name="ui_home_designs_show_all">Mostrar todos los diseños (%1$d)</string>
     <string name="ui_home_designs_show_less">Mostrar menos</string>
+    <string name="ui_home_designs_newest_first">Más recientes primero ↓</string>
+    <string name="ui_home_designs_oldest_first">Más antiguos primero ↑</string>
 </resources>

@@ -1,23 +1,23 @@
 <resources>
-    <string name="library_community_share_failed">No se pudo publicar</string>
+    <string name="library_community_share_failed">La subida falló. Inténtalo de nuevo.</string>
     <string name="library_community_share_verify">Publicación sin confirmar. Consulta Mis diseños antes de volver a compartir.</string>
-    <string name="library_community_share_retry">Reintentar publicación</string>
+    <string name="library_community_share_retry">Inténtalo de nuevo</string>
     <string name="studio_community_status">Estado en la comunidad</string>
-    <string name="studio_community_checking">Comprobando…</string>
+    <string name="studio_community_checking">Comprobando estado</string>
     <string name="studio_community_not_published">Sin publicar</string>
-    <string name="studio_community_status_unavailable">No se pudo verificar. Pulsa para reintentar.</string>
+    <string name="studio_community_status_unavailable">La comprobación del estado falló. Inténtalo de nuevo.</string>
     <string name="studio_share_local_error">No se pudo guardar el diseño. No se publicó.</string>
     <string name="studio_community_published_local_edits">Publicado · cambios solo en este dispositivo</string>
     <string name="studio_community_hidden_local_edits">Oculto · cambios solo en este dispositivo</string>
-    <string name="studio_community_update_action">Actualizar en la comunidad</string>
+    <string name="studio_community_update_action">Actualizar cursor en la comunidad</string>
     <string name="studio_community_update_pending">Actualizado · sincronización pendiente</string>
     <string name="studio_community_update_conflict">El cursor público cambió. Vuelve a comprobarlo.</string>
-    <string name="studio_community_check_status">Comprobar el estado en la comunidad</string>
-    <string name="studio_community_not_on_server">No está en el servidor</string>
+    <string name="studio_community_check_status">Actualizar estado</string>
+    <string name="studio_community_not_on_server">No publicado</string>
     <string name="studio_community_on_server">En el servidor</string>
-    <string name="studio_community_status_checking">Comprobando</string>
-    <string name="studio_community_status_uploading">Procesando</string>
-    <string name="studio_community_publish_action">Publicar</string>
-    <string name="studio_community_hide_action">Ocultar</string>
-    <string name="studio_community_restore_action">Restaurar</string>
+    <string name="studio_community_status_checking">Comprobando estado</string>
+    <string name="studio_community_status_uploading">Subiendo cursor a la comunidad...</string>
+    <string name="studio_community_publish_action">Publicar cursor</string>
+    <string name="studio_community_hide_action">Ocultar cursor</string>
+    <string name="studio_community_restore_action">Volver a publicar</string>
 </resources>

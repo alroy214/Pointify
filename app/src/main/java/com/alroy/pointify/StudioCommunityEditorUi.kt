@@ -150,8 +150,8 @@ private fun communityHintLabel(state: CommunityIconState, label: Int): Int = whe
     CommunityIconState.Checking -> R.string.editor_community_hint_checking
     CommunityIconState.NotOnServer -> R.string.editor_community_hint_not_published
     CommunityIconState.OnServer -> when (label) {
-        R.string.library_community_published,
-        R.string.studio_community_on_server -> R.string.editor_community_hint_published
+        R.string.library_community_published -> R.string.editor_community_hint_published
+        R.string.studio_community_on_server -> label
         else -> label
     }
     CommunityIconState.Uploading -> R.string.editor_community_hint_uploading

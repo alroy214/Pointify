@@ -505,6 +505,7 @@ internal fun updateNamedCursor(
     val prior = newImage?.let(before.images::get)
     if (bytes != null && prior != null) require(bytes.contentEquals(prior))
     val metadata = before.metadata.copy(
+        version = StudioBackups.versionFor(pointers),
         saved = pointers,
         linkedImageIds = pointers.mapNotNull { it.design.imageId }.toSet()
     )

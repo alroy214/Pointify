@@ -7,6 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -15,8 +17,12 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.isGeneratedImageLabel
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
+import com.alroy.pointify.designer.rehydrateSavedExpertPublication
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class EditorCommunityIconContext(
     val label: Int? = null,
@@ -32,6 +38,36 @@ internal fun savedExpertShareReview(
     knownStatus: Int?
 ): (() -> Unit)? = expertShare.takeIf {
     exactSaved?.design?.imageId != null && !hasReceipt && knownStatus == null
+}
+
+@Composable
+internal fun rememberRetainedExpertPublication(
+    profile: SavedPointer?,
+    images: LocalImages
+): ExpertEditorPublication? {
+    val candidate by produceState<ExpertEditorPublication?>(null, profile, images) {
+        value = null
+        if (profile?.design?.expertRecipe != null) {
+            value = withContext(Dispatchers.IO) { rehydrateSavedExpertPublication(profile, images) }
+        }
+    }
+    return candidate?.takeIf { it.candidate.savedSource == profile }
+}
+
+@Composable
+internal fun editorExpertReview(
+    profile: SavedPointer?,
+    draft: PointerDesign,
+    images: LocalImages,
+    hasReceipt: Boolean,
+    status: Int?,
+    uncommitted: ExpertEditorPublication?
+): Pair<Boolean, ExpertShareActions> {
+    val retained = rememberRetainedExpertPublication(profile, images)
+    val generated = retained != null ||
+        isGeneratedImageLabel(images.source(draft.imageId), hasReceipt)
+    val candidate = if (profile != null) retained else uncommitted
+    return generated to expertActions(candidate, draft, profile, hasReceipt, status)
 }
 
 internal data class ExpertShareActions(val share: (() -> Unit)?, val review: (() -> Unit)?)
@@ -65,7 +101,8 @@ internal fun studioStatusHistory(
     idle: Boolean,
     images: LocalImages
 ): @Composable () -> Unit = {
-    val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported
+    val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported &&
+        community.reviewExpert == null && community.publish == null && !expertReceipt
     StudioEditorHistory(
         profile,
         expertReceipt,
@@ -104,7 +141,11 @@ internal fun CommunityStatusHintMenu(
     }
     DropdownMenu(expanded = true, onDismissRequest = dismiss) {
         Text(
-            stateLabel,
+            if (snapshot.uploading && action != null) {
+                stringResource(R.string.editor_community_cancel_upload_title)
+            } else {
+                stateLabel
+            },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 .testTag("studio-community-hint"),
             style = MaterialTheme.typography.labelMedium

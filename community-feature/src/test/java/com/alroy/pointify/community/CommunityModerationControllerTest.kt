@@ -116,4 +116,53 @@ class CommunityModerationControllerTest {
         controller.close(); gallery.close()
     }
 
+    @Test fun portfolioRowOpensExactDetailAndReturnsWithoutChangingCallerSelection() = runTest(dispatcher) {
+        val second = design.copy(id = "another", title = "Another pointer")
+        val scopedCatalog = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
+                CatalogPage(if (query.creatorId == design.creatorId) listOf(design, second) else listOf(design), null)
+        }
+        val acted = mutableListOf<String>()
+        val scopedSocial = object : CommunitySocialRepository by social {
+            override suspend fun loadSocial(designId: String) =
+                DesignSocialState(designId, design.creatorId, "viewer", 0, false, reactionsAvailable = true)
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                acted += designId
+                return loadSocial(designId).copy(starred = starred, rating = 1)
+            }
+            override suspend fun setReaction(designId: String, emoji: String?): DesignSocialState {
+                acted += designId
+                return loadSocial(designId).copy(reaction = emoji)
+            }
+        }
+        val gallery = CommunityViewModel(scopedCatalog, scopedSocial)
+        val controller = CommunityModerationController(gallery, scopedSocial, scopedCatalog, reports, "viewer")
+        gallery.refresh(); runCurrent(); gallery.select(design.id); runCurrent()
+        val before = gallery.state.value
+        controller.openCreator(design.creatorId); runCurrent()
+        controller.selectCreation("not-in-portfolio"); runCurrent()
+        assertNull(controller.state.value.selectedCreationId)
+        controller.selectCreation(second.id); runCurrent()
+        assertEquals(second.id, controller.state.value.selectedCreationId)
+        assertEquals(second.id, controller.state.value.creationSocial?.designId)
+        controller.starCreation(true); runCurrent()
+        controller.reactCreation(communityReactions.first()); runCurrent()
+        assertEquals(listOf(second.id, second.id), acted)
+        controller.chooseReport(ReportTarget(design.id))
+        assertNull(controller.state.value.report)
+        controller.chooseReport(ReportTarget(second.id))
+        controller.submitReport(ReportReason.SPAM, ""); runCurrent()
+        assertEquals(listOf("design:" + second.id), calls)
+        controller.dismiss()
+        assertEquals(second.id, controller.state.value.selectedCreationId)
+        controller.closeCreation()
+        assertNull(controller.state.value.selectedCreationId)
+        assertEquals(listOf(design.id, second.id), controller.state.value.creations.map { it.id })
+        assertEquals(before, gallery.state.value)
+        gallery.back()
+        controller.selectCreation(second.id); runCurrent()
+        assertNull(controller.state.value.selectedCreationId)
+        controller.close(); gallery.close()
+    }
 }

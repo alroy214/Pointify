@@ -15,6 +15,7 @@ on:
       - 'prototypes/expert-community-publisher/hosting/render/gallery_event_review_receiver.py'
       - 'prototypes/expert-community-publisher/hosting/render/test_gallery_event_review_receiver.py'
       - 'prototypes/expert-community-publisher/hosting/test_regular_gallery_delivery.py'
+      - 'prototypes/expert-community-publisher/hosting/test_regular_downstream_outcome.py'
 permissions:
   contents: read
 jobs:
@@ -48,7 +49,7 @@ jobs:
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
             "$python_bin" -m unittest -v \
             test_regular_gallery_delivery test_gallery_event_app_sender test_regular_gallery_github_library \
-            test_render_configured_gallery_runtime test_gallery_event_review_receiver
+            test_render_configured_gallery_runtime test_gallery_event_review_receiver test_regular_downstream_outcome
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
             "$python_bin" "$source_root/hosting/render/gallery_event_review_transport.py"

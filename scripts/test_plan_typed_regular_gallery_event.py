@@ -16,7 +16,7 @@ class TypedEventPlanTest(TestCase):
         png_digest, profile_digest = sha256(self.png).hexdigest(), sha256(self.profile).hexdigest()
         self.meta = {"kind": "vector", "stem": "cursor-" + "c" * 64, "title": "Mint Arrow",
                      "namePolicy": "regular-color-shape-v1", "creatorAlias": alias,
-                     "creatorName": "fixture_creator", "publicationId": public,
+                     "creatorName": "@lunar_otter_1234", "publicationId": public,
                      "publishedAt": "2026-12-01T00:00:00.000000000Z"}
         event = {"schema": 2, "kind": "regular", "revision": 1, "visibility": "current", "fence": "d" * 64,
                  "wake": plan._hash({"domain": "pointify-public-regular-event-v2", "creatorAlias": alias,
@@ -88,6 +88,12 @@ class TypedEventPlanTest(TestCase):
                 with self.subTest(changes=changes), self.assertRaises(plan.Unavailable):
                     plan.plan_from_workflow(valid | changes)
             mint.assert_not_called()
+
+    def test_actual_public_at_name_is_commitment_bound_and_finite(self):
+        self.assertEqual(self.receipt[0], plan._json(self.meta))
+        for name in ("lunar_otter_1234", "@any_user_words", "@@lunar_otter_1234", "@lunar_otter_123", "@swift_fox_0001"):
+            with self.subTest(name=name), self.assertRaises(plan.Unavailable):
+                plan.validate_receipt(self.raw, self.response | {"metadata":self.meta | {"creatorName":name}})
 
     def test_workflow_legacy_and_typed_are_mutually_exclusive(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/community-cursor-library-event.yml").read_text()

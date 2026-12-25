@@ -42,8 +42,9 @@ def dismiss_pixel_launcher_anr(root):
         str((bounds[1] + bounds[3]) // 2))
     return True
 
-def wait_for(*labels):
+def wait_for(*labels, restore_settings_after_launcher=False):
     recovered_launcher = False
+    restored_settings = False
     for _ in range(12):
         try:
             root = ui()
@@ -53,6 +54,15 @@ def wait_for(*labels):
                 continue
             if all(matches(root, label) for label in labels):
                 return root
+            if (restore_settings_after_launcher and recovered_launcher and not restored_settings
+                    and navigation_tab_selected(root, "Home")
+                    and bottom_match_bounds(root, "Settings")):
+                # The stock launcher recovery may relaunch Pointify on Home, losing the
+                # pending Settings tap. Restore that one navigation action, never an
+                # ordinary failed Settings tap, and require the original content.
+                restored_settings = True
+                print("Restoring Settings navigation after confirmed launcher ANR")
+                tap(root, "Settings")
         except (ET.ParseError, subprocess.SubprocessError):
             pass
         time.sleep(1)
@@ -62,6 +72,16 @@ def wait_for(*labels):
         pass
     print(adb("logcat", "-d", "-s", "AndroidRuntime:E"))
     raise AssertionError("Optimized Preview UI did not show " + repr(labels))
+
+def navigation_tab_selected(root, label):
+    parents = {child: parent for parent in root.iter("node") for child in parent}
+    for node in matches(root, label):
+        while node is not None and node.get("package") == PACKAGE:
+            if node.get("selected") == "true":
+                return True
+            node = parents.get(node)
+    return False
+
 
 def bottom_match_bounds(root, label):
     bounds = [
@@ -215,7 +235,10 @@ root = launch()
 tap(root, "Settings")
 # The optional notification row can push one control out of a compact viewport.
 # Verify both controls, but do not require them to be visible at the same time.
-root = reveal_earlier(wait_for("App appearance"), "Keep my pointer after restart")
+root = reveal_earlier(
+    wait_for("App appearance", restore_settings_after_launcher=True),
+    "Keep my pointer after restart",
+)
 root = scroll_editor_to(root, "App appearance")
 tap(root, "App appearance")
 # The overview link now opens Settings at the appearance section, not its top.

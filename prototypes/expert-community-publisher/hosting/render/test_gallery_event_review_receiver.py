@@ -1,0 +1,140 @@
+"""Network-free integrated current event → signed request → exact stage → ordinary PR."""
+from dataclasses import replace
+from hashlib import sha1, sha256
+from io import BytesIO
+import json
+from time import time
+from types import SimpleNamespace
+import unittest
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+import gallery_event_review_receiver as receiver
+from gallery_event_app_sender import ACTOR_ID, INSTALL, REPO_ID, REPOSITORY
+from gallery_event_review_transport import PULLS, create_normal_review
+from regular_event_runtime import _result
+from regular_event_v2_adapter import PublicLocator, EventEnvelope, RegularEvent
+from regular_gallery_github_read import ISSUER
+
+
+class CurrentReviewTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+
+    def setUp(self):
+        self.calls=[]
+        self.source,self.head,self.alias,self.pub="a"*40,"b"*40,"c"*32,"d"*32
+        self.locator=PublicLocator(self.alias,self.pub)
+        self.stem="cursor-"+"e"*64
+        self.title,self.display="Mint Arrow","lunar_otter_1234"
+        self.png,self.profile=b"synthetic png",b"synthetic profile"
+        meta={"kind":"vector","stem":self.stem,"title":self.title,"namePolicy":"regular-color-shape-v1",
+              "creatorAlias":self.alias,"creatorName":"@"+self.display,"publicationId":self.pub,"publishedAt":"2026-01-01T00:00:00.000000000Z"}
+        hash_json=lambda value:sha256(receiver.canonical(value).encode("ascii")).hexdigest()
+        commitment=hash_json({"domain":"pointify-gallery-content-v2","kind":"regular","png":sha256(self.png).hexdigest(),
+                             "recipeOrProfile":sha256(self.profile).hexdigest(),"publicMetadata":hash_json(meta)})
+        envelope=EventEnvelope("regular",self.locator.wake(),1,"f"*64,"current",commitment)
+        event=RegularEvent(self.locator,envelope,meta,self.png,self.profile)
+        raw=event.dispatch_inputs()["event"]
+        self.wire=json.loads(raw)
+        self.receipt=_result(event)
+        self.value={"wire":self.wire,"source":self.source,"commit":self.head,"runId":"123"}
+        self.branch="automation/community-typed-event-"+self.source+"-"+self.locator.wake()
+        self.handle="creator_"+self.alias
+        self.creator=receiver.LIBRARY+"/creators/"+self.handle+"/README.md"
+        self.detail=receiver.LIBRARY+"/cursors/"+self.stem+".md"
+        self.old={receiver.INDEX:"# Gallery\n\n## Regular\n\nNo cursors listed in this category yet.\n\n## Expert\n\nOld Expert unchanged.\n",
+                  receiver.LEDGER:receiver.canonical({"schema":1,"release":10,"assets":[]})+"\n"}
+        self.assets_rows=[{"name":self.stem+suffix,"id":i,"size":len(blob),"sha256":sha256(blob).hexdigest()}
+                          for suffix,i,blob in ((".png",11,self.png),(".pointify",12,self.profile))]
+        url=receiver.ASSET_URL
+        def card(prefix,owner):
+            path=prefix+"cursors/"+self.stem+".md"
+            return f'| **[Mint Arrow]({path})** |\n| :---: |\n| <a href="{path}"><img src="{url}{self.stem}.png" alt="Mint Arrow cursor" width="47" height="47"></a> |\n| {owner} |\n| [Download]({url}{self.stem}.pointify) |'
+        self.new={receiver.INDEX:"# Gallery\n\n## Regular\n\n"+card("",f"[{self.display}](creators/{self.handle}/)")+"\n\n## Expert\n\nOld Expert unchanged.\n",
+            self.creator:f"# {self.display}\n\n[Back to the full gallery](../../README.md)\n\n## Regular\n\n"+card("../../",chr(96)+self.handle+chr(96))+"\n\n## Expert\n\nNo cursors listed in this category yet.\n",
+            self.detail:f'# Mint Arrow\n\nType: Regular\n\n[{self.display}](../creators/{self.handle}/)\n\n<a href="{url}{self.stem}.png"><img src="{url}{self.stem}.png" alt="Mint Arrow cursor" width="260"></a>\n\n[**Download image**]({url}{self.stem}.png) · [**Download cursor profile**]({url}{self.stem}.pointify)\n\n[Back to the cursor library](../README.md)\n',
+            receiver.EVENTS:receiver.canonical({"schema":1,"events":{self.locator.wake():{"wire":self.wire,"stem":self.stem,"pngSha256":sha256(self.png).hexdigest(),"profileSha256":sha256(self.profile).hexdigest(),"creatorPath":self.creator}}})+"\n",
+            receiver.LEDGER:receiver.canonical({"schema":1,"release":10,"assets":self.assets_rows})+"\n"}
+        self.jwks=SimpleNamespace(get_signing_key=lambda supplied:SimpleNamespace(key=self.key.public_key()))
+        self.main=self.source
+        self.native_calls=0
+
+    def ref(self,branch):
+        return self.main if branch=="main" else self.head
+
+    def file(self,ref,path,missing=False):
+        value=(self.old if ref==self.source else self.new).get(path)
+        if value is None:
+            if missing:
+                return None
+            raise ValueError("missing")
+        return sha1(value.encode("utf-8")).hexdigest(),value
+
+    def commit(self,commit):
+        return {"sha":self.head,"parents":[{"sha":self.source}],"files":[{"filename":path,"sha":self.file(commit,path)[0],"status":"modified" if path in self.old else "added"} for path in self.new]}
+
+    def assets(self,release):
+        if release!=10:
+            raise ValueError("release")
+        return [r|{"digest":"sha256:"+r["sha256"]} for r in self.assets_rows]
+
+    def native(self,raw):
+        self.native_calls+=1
+        if json.loads(raw)!=self.wire:
+            raise ValueError("wire")
+        return self.receipt
+
+    def transport(self,request,timeout):
+        data=json.loads(request.data) if request.data else None
+        self.calls.append((request.get_method(),request.full_url,data))
+        if request.full_url==INSTALL:
+            code,value=201,{"token":"ghs_"+"g"*32,"permissions":{"pull_requests":"write","metadata":"read"},"repositories":[{"id":REPO_ID,"full_name":REPOSITORY}]}
+        elif request.get_method()=="GET":
+            code,value=200,[]
+        else:
+            code,value=201,{"number":42,"state":"open","draft":False,"user":{"id":int(ACTOR_ID)},"head":{"repo":{"id":REPO_ID},"ref":self.branch,"sha":self.head},"base":{"repo":{"id":REPO_ID},"ref":"main","sha":self.source}}
+        response=BytesIO(json.dumps(value).encode("ascii"))
+        response.status=code
+        response.geturl=lambda:request.full_url
+        return response
+
+    def request(self, *, override=None, enabled=True):
+        now=int(time())
+        claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
+        token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
+        raw=receiver.canonical(self.value).encode("ascii")
+        env={"PATH_INFO":receiver.ROUTE,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json","CONTENT_LENGTH":str(len(raw)),"wsgi.input":BytesIO(raw),"HTTP_AUTHORIZATION":"Bearer "+token}
+        def create(observe,*,enabled=False):
+            return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
+        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=self,native=self.native,create=create)
+        status=[]
+        body=b"".join(app(env,lambda s,h:status.append(s)))
+        return status[0],json.loads(body)
+
+    def test_exact_signed_event_to_normal_pr(self):
+        self.assertEqual(self.request(),("200 OK",{"status":"review_created","number":42}))
+        self.assertEqual(len(self.calls),3)
+        self.assertEqual(self.calls[2][0:2],("POST",PULLS))
+        self.assertEqual(self.calls[2][2]["head"],self.branch)
+        self.assertGreaterEqual(self.native_calls,6)
+
+    def test_wrong_run_and_default_off_never_read_or_write(self):
+        self.assertEqual(self.request(override={"run_id":"124"})[0],"403 Forbidden")
+        self.assertEqual(self.request(override={"sha":"f"*40})[0],"403 Forbidden")
+        self.assertEqual(self.request(enabled=False)[0],"404 Not Found")
+        self.assertEqual(self.calls,[])
+        self.assertEqual(self.native_calls,0)
+
+    def test_stale_source_or_tampered_content_never_mints(self):
+        self.main="a"*39+"b"
+        self.assertEqual(self.request()[0],"503 Service Unavailable")
+        self.main=self.source
+        self.new[receiver.INDEX]+="unexpected\n"
+        self.assertEqual(self.request()[0],"503 Service Unavailable")
+        self.assertEqual(self.calls,[])
+
+if __name__=="__main__":
+    unittest.main()

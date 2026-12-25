@@ -127,8 +127,13 @@ private fun StudioBackupArchive.withReplacement(copy: AccountCopyBackup): Studio
     val replacement = withMembers(saved, metadata.favorites, available)
     val recipe = updated.design.expertRecipe
     val needsRecipeVersion = recipe != null &&
-        (metadata.version == StudioBackups.LEGACY_VERSION ||
-            (metadata.version == StudioBackups.RECIPE_VERSION && recipe.originalRasterSha256 != recipe.rasterSha256))
+        (
+            metadata.version == StudioBackups.LEGACY_VERSION ||
+                (
+                    metadata.version == StudioBackups.RECIPE_VERSION &&
+                        recipe.originalRasterSha256 != recipe.rasterSha256
+                )
+        )
     return if (needsRecipeVersion) {
         replacement.copy(metadata = replacement.metadata.copy(version = StudioBackups.VERSION))
     } else {

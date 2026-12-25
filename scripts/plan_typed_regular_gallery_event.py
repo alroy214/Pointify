@@ -4,6 +4,7 @@ A future separately reviewed per-wake ledger CAS and promotion lane is required.
 Never fall back to the whole-library wake, infer retirement, or publish from this plan.
 """
 from base64 import b64decode
+from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -36,6 +37,25 @@ COLORS = frozenset("Black Charcoal Slate Silver White Ivory Red Coral Amber Gold
 CREATOR_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                           r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
 SHAPES = frozenset(("Arrow", "Classic Arrow", "Slim Arrow", "Link Hand", "Text Beam", "Dot", "Ring", "Diamond", "Triangle", "Cross", "Modern DeX"))
+
+
+# Fixed diagnostic labels only; never retain or expose exception or event values.
+TYPED_PHASES = frozenset({
+    "unexpected", "identity", "event", "oidc", "receipt-transport", "receipt-headers",
+    "receipt-body", "receipt-json", "receipt-schema", "receipt-assets", "receipt-commitment",
+    "baseline", "release-inventory", "plan", "fresh", "preflight",
+    "upload-first", "upload-second", "candidate-ref", "review",
+    "handshake-begin", "handshake-mutation", "handshake-failure",
+})
+_typed_phase = ContextVar("pointify_typed_gallery_phase", default="unexpected")
+
+
+def note_typed_phase(phase):
+    _typed_phase.set(phase if type(phase) is str and phase in TYPED_PHASES else "unexpected")
+
+
+def typed_failure_phase():
+    return _typed_phase.get()
 
 
 def _require(ok):
@@ -81,6 +101,7 @@ def _asset(value, label, limit):
 
 
 def validate_receipt(raw, value):
+    note_typed_phase("receipt-schema")
     wire = decode_typed_event(raw)
     expected = {"schema", "kind", "locator", "event", "metadata", "pngSha256", "pngBase64", "profileSha256", "profileBase64"}
     _require(type(value) is dict and set(value) == expected and type(value["schema"]) is int
@@ -95,7 +116,9 @@ def validate_receipt(raw, value):
              and type(meta["title"]) is str and meta["title"] in {c + " " + s for c in COLORS for s in SHAPES}
              and _matches(meta["creatorName"], CREATOR_NAME)
              and _matches(meta["publishedAt"], re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{9}Z")))
+    note_typed_phase("receipt-assets")
     png, profile = _asset(value, "png", MAX_PNG), _asset(value, "profile", MAX_PROFILE)
+    note_typed_phase("receipt-commitment")
     commitment = _hash({"domain": "pointify-gallery-content-v2", "kind": "regular",
                         "png": value["pngSha256"], "recipeOrProfile": value["profileSha256"],
                         "publicMetadata": _hash(meta)})
@@ -104,6 +127,7 @@ def validate_receipt(raw, value):
 
 
 def _read_receipt(raw, token):
+    note_typed_phase("receipt-transport")
     decode_typed_event(raw)
     _require(type(token) is str and 1 <= len(token) <= 8192 and _TOKEN.fullmatch(token))
     req = Request(ENDPOINT, method="POST", data=raw.encode("ascii"), headers={
@@ -112,12 +136,14 @@ def _read_receipt(raw, token):
     })
     deadline = monotonic() + 50
     with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=45) as reply:
+        note_typed_phase("receipt-headers")
         lengths = reply.headers.get_all("Content-Length", [])
         _require(reply.status == 200 and reply.geturl() == ENDPOINT
                  and reply.headers.get_content_type() == "application/json"
                  and not reply.headers.get_all("Content-Encoding") and not reply.headers.get_all("Transfer-Encoding")
                  and len(lengths) == 1 and lengths[0].isascii() and lengths[0].isdecimal()
                  and 0 < int(lengths[0]) <= MAX_BODY)
+        note_typed_phase("receipt-body")
         expected = int(lengths[0])
         body = bytearray()
         while len(body) < expected:
@@ -126,6 +152,7 @@ def _read_receipt(raw, token):
             _require(type(chunk) is bytes and 0 < len(chunk) <= expected - len(body) and monotonic() < deadline)
             body.extend(chunk)
         _require(not reply.read(1) and monotonic() < deadline)
+    note_typed_phase("receipt-json")
     return validate_receipt(raw, json.loads(body, object_pairs_hook=_pairs))
 
 

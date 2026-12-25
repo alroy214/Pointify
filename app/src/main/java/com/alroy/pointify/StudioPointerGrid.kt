@@ -2,8 +2,10 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -86,6 +90,41 @@ import com.alroy.pointify.core.SavedPointer
                     }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Two equal cards in the viewport on every window size, matching the theme strip's RTL-aware scroll. */
+@Composable
+internal fun PointerCarousel(
+    entries: List<SavedPointer>,
+    images: LocalImages,
+    favorites: Set<String>,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit,
+    actions: DesignActions
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tileWidth = ((maxWidth - StudioDimensions.ContentGap) / 2).coerceAtLeast(0.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("home-my-designs-carousel")
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap),
+            verticalAlignment = Alignment.Top
+        ) {
+            entries.forEach { p ->
+                key(p.id) {
+                    PointerTile(
+                        p,
+                        images,
+                        p.id in favorites,
+                        { choose(p) },
+                        { favorite(p) },
+                        Modifier.width(tileWidth).testTag("home-saved-card-${p.id}"),
+                        actions.takeIf { p.id in it.ids }
+                    )
+                }
             }
         }
     }

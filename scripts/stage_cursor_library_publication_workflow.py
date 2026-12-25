@@ -29,6 +29,7 @@ _PHASES = frozenset({
     "github-refresh-release-inventory",
     "github-refresh-stale-unledgered", "github-refresh-eligibility", "github-refresh-candidate-preflight",
     "github-refresh-public-assets", "github-refresh-candidate-stage",
+    "github-legacy-recovery-preflight", "github-legacy-recovery-create-only", "github-legacy-recovery-stage",
     "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "github-selective-recovery", "render-selected-proof", "unexpected",
 }) | FRESH_DIAGNOSTICS | BUNDLE_DIAGNOSTICS | SELECTED_DIAGNOSTICS
 
@@ -43,7 +44,7 @@ def _reviewed_selection(env, commit, operation, wake):
     raw = env.get("POINTIFY_LIBRARY_REVIEWED_SELECTION", "")
     reviewed = env.get("POINTIFY_LIBRARY_REVIEWED_SHA", "")
     alias = env.get("POINTIFY_LIBRARY_REVIEWED_CREATOR", "")
-    if operation != "recover-selected":
+    if operation not in ("recover-selected", "recover-legacy-reviewed-two"):
         if raw or reviewed or alias:
             raise WriterUnavailable("writer-identity")
         return None
@@ -87,10 +88,13 @@ def stage_from_workflow(env):
 
     operation = env.get("POINTIFY_LIBRARY_OPERATION") or "stage"
     wake = env.get("POINTIFY_LIBRARY_WAKE", "")
-    if operation not in ("stage", "refresh-public", "recover-selected") or (wake and (
+    if operation not in ("stage", "refresh-public", "recover-selected", "recover-legacy-reviewed-two") or (wake and (
             type(wake) is not str or re.fullmatch(r"[a-f0-9]{64}", wake) is None)):
         raise WriterUnavailable("writer-identity")
 
+    if operation != "recover-legacy-reviewed-two" and (env.get("POINTIFY_LIBRARY_REVIEWED_REVISION")
+            or env.get("POINTIFY_LIBRARY_REVIEWED_LEGACY_LIFT")):
+        raise WriterUnavailable("writer-identity")
     selected = _reviewed_selection(env, commit, operation, wake)
     phase = "oidc-request"
 
@@ -99,6 +103,11 @@ def stage_from_workflow(env):
         phase = value if value in _PHASES else "unexpected"
 
     try:
+        if operation == "recover-legacy-reviewed-two":
+            from recover_exact_legacy_two_workflow import run_from_workflow
+            note("github-legacy-recovery-preflight")
+            return run_from_workflow(env, commit=commit, selected=selected, writer_identity=WRITER_ID,
+                                     audience=AUDIENCE, token=token, note=note)
         if operation == "recover-selected":
             alias, mapping = selected
             proof, read = open_selected_session(env, alias=alias, selected=mapping,
@@ -175,15 +184,16 @@ def stage_from_workflow(env):
 def main(env):
     try:
         mode, staged, count = stage_from_workflow(env)
-        if (type(count) is not int or count < 0 or mode not in ("draft", "candidate", "refresh", "selective")
+        if (type(count) is not int or count < 0 or mode not in ("draft", "candidate", "refresh", "selective", "legacy-two")
                 or (mode not in ("refresh", "selective") and count == 0)
+                or (mode == "legacy-two" and (count != 2 or staged is None))
                 or (mode == "draft" and (type(staged) is not int or staged <= 0))
-                or (mode in ("candidate", "refresh", "selective") and staged is not None
+                or (mode in ("candidate", "refresh", "selective", "legacy-two") and staged is not None
                     and (type(staged) is not str or not COMMIT.fullmatch(staged)))):
             raise Unavailable()
     except Exception as error:
         phase = error.phase if isinstance(error, WriterUnavailable) and error.phase in _PHASES else "unexpected"
-        if (env.get("POINTIFY_LIBRARY_OPERATION") or "stage") in ("refresh-public", "recover-selected"):
+        if (env.get("POINTIFY_LIBRARY_OPERATION") or "stage") in ("refresh-public", "recover-selected", "recover-legacy-reviewed-two"):
             raise SystemExit(f"Library refresh stopped ({phase}). Main was not modified; "
                              "check the fixed public release for any completed scoped asset operations.") from None
         raise SystemExit(f"Library candidate unavailable ({phase}). No main update or review was submitted; "
@@ -195,6 +205,9 @@ def main(env):
     elif mode == "selective":
         print(f"Selective library candidate staged for exact main {env['GITHUB_SHA']}: {staged}. "
               f"Created {count} exact missing assets. Open an ordinary review to publish docs.")
+    elif mode == "legacy-two":
+        print(f"Exact two-legacy candidate staged for reviewed main {env['GITHUB_SHA']}: {staged}. "
+              "Created two missing assets; retained the existing exact pair. Open an ordinary review to publish docs.")
     elif mode == "refresh":
         print(f"Library refresh candidate staged for exact main {env['GITHUB_SHA']}: {staged}. Open an ordinary review to publish docs.")
     else:

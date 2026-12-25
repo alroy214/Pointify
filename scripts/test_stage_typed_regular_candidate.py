@@ -167,6 +167,70 @@ class WriterTest(TestCase):
             self.run_stage()
         self.assertFalse(self.trace)
 
+    def test_preupload_failures_report_only_bounded_phase_and_do_not_write(self):
+        private = "private fixture bearer and event values"
+        previous = dict(self.release.assets)
+        for label, target, method in (
+            ("baseline", self.candidate, "read_event_context"),
+            ("release-inventory", self.release, "list_assets"),
+            ("preflight", self.candidate, "preflight_create"),
+        ):
+            with self.subTest(label=label), patch.object(target, method, side_effect=RuntimeError(private)):
+                with self.assertRaises(RuntimeError):
+                    self.run_stage()
+                self.assertEqual(wire.typed_failure_phase(), label)
+                self.assertNotIn(private, wire.typed_failure_phase())
+                self.assertFalse(self.trace)
+                self.assertEqual(self.release.assets, previous)
+                self.assertIsNone(self.candidate.staged)
+        with self.assertRaises(writer.Unavailable):
+            self.run_stage(Mock(side_effect=[self.receipt, (b"changed", b"a", b"b")]))
+        self.assertEqual(wire.typed_failure_phase(), "fresh")
+        self.assertFalse(self.trace)
+        self.release.assets[self.stem + ".png"] = row(8, self.stem + ".png", self.receipt[1])
+        with self.assertRaises(writer.Unavailable):
+            self.run_stage()
+        self.assertEqual(wire.typed_failure_phase(), "plan")
+        self.assertFalse(self.trace)
+        self.assertIsNone(self.candidate.staged)
+        wire.note_typed_phase(private)
+        self.assertEqual(wire.typed_failure_phase(), "unexpected")
+
+    def test_receipt_failure_phases_never_reach_any_write(self):
+        token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.Zml4dHVyZQ"
+        valid = wire._json(self.response)
+        def response(body, *, size=None, content_type="application/json"):
+            reply = BytesIO(body)
+            reply.status = 200
+            reply.geturl = lambda: wire.ENDPOINT
+            reply.headers = Message()
+            reply.headers["Content-Type"] = content_type
+            reply.headers["Content-Length"] = str(len(body) if size is None else size)
+            return reply
+        cases = (
+            ("receipt-headers", response(valid, content_type="text/plain"), wire.Unavailable),
+            ("receipt-body", response(valid, size=len(valid) + 1), wire.Unavailable),
+            ("receipt-json", response(b"not-json"), json.JSONDecodeError),
+            ("receipt-schema", response(wire._json(self.response | {"schema": 3})), wire.Unavailable),
+            ("receipt-assets", response(wire._json(self.response | {"pngSha256": "0" * 64})), wire.Unavailable),
+            ("receipt-commitment", response(wire._json(self.response | {"metadata": self.response["metadata"] | {"title": "Blue Arrow"}})), wire.Unavailable),
+        )
+        previous = dict(self.release.assets)
+        for expected, reply, error in cases:
+            with self.subTest(phase=expected), patch.object(wire, "build_opener", return_value=Mock(open=Mock(return_value=reply))):
+                with self.assertRaises(error):
+                    self.run_stage(lambda: wire._read_receipt(self.raw, token))
+                self.assertEqual(wire.typed_failure_phase(), expected)
+                self.assertFalse(self.trace)
+                self.assertEqual(self.release.assets, previous)
+                self.assertIsNone(self.candidate.staged)
+        with patch.object(wire, "build_opener", side_effect=RuntimeError("private transport fixture")):
+            with self.assertRaises(RuntimeError):
+                self.run_stage(lambda: wire._read_receipt(self.raw, token))
+        self.assertEqual(wire.typed_failure_phase(), "receipt-transport")
+        self.assertFalse(self.trace)
+        self.assertIsNone(self.candidate.staged)
+
     def test_writer_is_default_off_and_exact_branch_only(self):
         with patch.object(writer, "_mint_job_token") as mint:
             with self.assertRaises(writer.Unavailable):

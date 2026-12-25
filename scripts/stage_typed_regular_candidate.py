@@ -15,6 +15,7 @@ from github_cursor_library_candidate import MAX_FILES
 from library_release_assets import LIBRARY_RELEASE, Unavailable
 from plan_typed_regular_gallery_event import (
     decode_typed_event, validate_receipt, _hash, _json, _matches, _read_receipt, ALIAS, HEX, STEM, COMMIT,
+    note_typed_phase, typed_failure_phase,
 )
 from library_release_assets import valid_github_job_bearer
 from prepare_regular_gallery_workflow import _mint_job_token
@@ -137,6 +138,7 @@ class TypedCreate:
 
 def plan_create(raw, receipt, context, inventory, release_id):
     """Authenticated exact receipt only, no I/O, no global source claim."""
+    note_typed_phase("plan")
     wire = decode_typed_event(raw)
     metadata_bytes, png, profile = receipt
     meta = json.loads(metadata_bytes, object_pairs_hook=_pairs)
@@ -148,6 +150,7 @@ def plan_create(raw, receipt, context, inventory, release_id):
     _need(validate_receipt(raw, {"schema": 2, "kind": "current-regular-event", "locator": wire["event"]["wake"],
           "event": wire["event"], "metadata": meta, "pngSha256": png_digest, "profileSha256": profile_digest,
           "pngBase64": b64encode(png).decode("ascii"), "profileBase64": b64encode(profile).decode("ascii")}) == receipt)
+    note_typed_phase("plan")
     # Only after exact receipt commitment validation, derive the safe existing Markdown handle.
     display = display[1:]
     _need(type(title) is str and re.fullmatch(r"[A-Za-z ]{1,40}", title)
@@ -231,13 +234,19 @@ def stage_one_current(raw, *, read_current_receipt, candidate, release):
     Not mounted in any workflow. Never report staged review as publication success.
     A partial orphan or stale source requires separate review, no retry adoption.
     """
+    note_typed_phase("event")
     wire = decode_typed_event(raw)
+    note_typed_phase("receipt-transport")
     first = read_current_receipt()
+    note_typed_phase("baseline")
     context = candidate.read_event_context()
+    note_typed_phase("release-inventory")
     release_id = release.release_id()
 
     def observe():
+        note_typed_phase("baseline")
         candidate.assert_current_main()
+        note_typed_phase("release-inventory")
         _need(release.release_id() == release_id)
         rows = release.list_assets(release_id)
         inventory = dict(_row_identity(row) for row in rows.values())
@@ -246,29 +255,47 @@ def stage_one_current(raw, *, read_current_receipt, candidate, release):
         return inventory
 
     inventory = observe()
+    note_typed_phase("plan")
     plan = plan_create(raw, first, context, inventory, release_id)
     candidate.event_creator_path = plan.record["creatorPath"]
 
     def fresh():
-        _need(read_current_receipt() == first and candidate.read_event_context() == context
-              and observe() == inventory)
+        note_typed_phase("receipt-transport")
+        current_receipt = read_current_receipt()
+        note_typed_phase("fresh")
+        _need(current_receipt == first)
+        note_typed_phase("baseline")
+        current_context = candidate.read_event_context()
+        note_typed_phase("fresh")
+        _need(current_context == context)
+        current_inventory = observe()
+        note_typed_phase("fresh")
+        _need(current_inventory == inventory)
 
     fresh()
     if plan.duplicate:
         return None, "duplicate"  # Already recorded and confirmed on exact current main.
+    note_typed_phase("preflight")
     _need(plan.record["wire"] == wire and len(plan.payloads) == 2)
     candidate.preflight_create(set(plan.files) | {LEDGER})
-    for name, payload in sorted(plan.payloads.items()):
+    for ordinal, (name, payload) in enumerate(sorted(plan.payloads.items())):
         fresh()
+        note_typed_phase("upload-first" if ordinal == 0 else "upload-second")
         _need(name not in inventory and candidate._staging_tip() is None)
         got, identity = _row_identity(release.upload_asset(release_id, name, payload))
         _need(got == name and identity[1:] == (len(payload), sha256(payload).hexdigest())
               and identity[0] not in {row[0] for row in inventory.values()})
         inventory[name] = identity
     fresh()
+    note_typed_phase("candidate-ref")
     files = dict(plan.files)
     files[LEDGER] = _ledger_text(release_id, plan.asset_ledger | {name: inventory[name] for name in plan.payloads})
-    result = candidate.stage(files, (), (), before_update=fresh)
+
+    def before_update():
+        fresh()
+        note_typed_phase("candidate-ref")
+
+    result = candidate.stage(files, (), (), before_update=before_update)
     _need(result is not None)
     return result, "staged-review"
 
@@ -279,12 +306,16 @@ def stage_from_workflow(env):
     Uses only existing App OIDC identity and existing fixed release writer scope.
     Caller must explicitly install a separate reviewed protected job; no CLI entry.
     """
+    note_typed_phase("identity")
     _need(env.get(WRITE_FLAG) == "1" and not env.get("POINTIFY_LIBRARY_WAKE")
           and all(env.get(k) == v for k, v in EVENT_IDENTITY.items()))
     raw, commit, github_token = env.get("POINTIFY_LIBRARY_EVENT"), env.get("GITHUB_SHA"), env.get("GH_TOKEN")
+    note_typed_phase("event")
     wire = decode_typed_event(raw)
+    note_typed_phase("identity")
     _need(_matches(commit, COMMIT) and env.get("GITHUB_WORKFLOW_SHA") == commit
           and valid_github_job_bearer(github_token))
+    note_typed_phase("oidc")
     token = _mint_job_token(env, AUDIENCE)
     candidate = TypedEventCandidate(GitHub(github_token, commit), commit, wire["event"]["wake"])
     return stage_one_current(raw, read_current_receipt=lambda: _read_receipt(raw, token),
@@ -325,18 +356,22 @@ def request_exact_review(env, raw, commit, *, mint=_mint_job_token, request=None
 
 def stage_and_request_review(env, *, stage=stage_from_workflow, review=request_exact_review):
     # Validate BOTH explicit gates and trusted run before any asset creation.
+    note_typed_phase("identity")
     _need(env.get(WRITE_FLAG)=="1" and env.get(REVIEW_FLAG)=="1" and not env.get("POINTIFY_LIBRARY_WAKE")
           and all(env.get(k)==v for k,v in EVENT_IDENTITY.items()) and _matches(env.get("GITHUB_SHA"), COMMIT)
           and env.get("GITHUB_WORKFLOW_SHA")==env.get("GITHUB_SHA") and type(env.get("GITHUB_RUN_ID")) is str
           and re.fullmatch(r"[1-9][0-9]{0,19}", env["GITHUB_RUN_ID"]))
     raw=env.get("POINTIFY_LIBRARY_EVENT")
+    note_typed_phase("event")
     decode_typed_event(raw)
     commit,state=stage(env)
     if state=="duplicate":
         _need(commit is None)
         return None
+    note_typed_phase("candidate-ref")
     _need(state=="staged-review" and _matches(commit,COMMIT) and commit!=env["GITHUB_SHA"])
     # A rejected review is a failed handoff, never a success or a reason to restage.
+    note_typed_phase("review")
     number=review(env,raw,commit)
     _need(type(number) is int and number>0)
     return number
@@ -346,5 +381,5 @@ if __name__ == "__main__":
     try:
         number=stage_and_request_review(os.environ)
     except Exception:
-        raise SystemExit("Pointify current event stage/review stopped; no main update was attempted.") from None
+        raise SystemExit("Pointify current event stage/review stopped (" + typed_failure_phase() + "); no main update was attempted.") from None
     print("Current event already exact on main." if number is None else f"Created ordinary gallery review #{number}; not yet published.")

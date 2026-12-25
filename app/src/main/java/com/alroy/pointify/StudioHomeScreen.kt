@@ -330,11 +330,12 @@ internal fun HomeSavedDesignStrip(
                     onClick = { newestFirst = !newestFirst },
                     modifier = Modifier.testTag("home-my-designs-sort")
                 ) {
-                    Text(stringResource(if (newestFirst) {
+                    val label = if (newestFirst) {
                         R.string.ui_home_designs_newest_first
                     } else {
                         R.string.ui_home_designs_oldest_first
-                    }))
+                    }
+                    Text(stringResource(label))
                 }
             }
         }
@@ -342,7 +343,11 @@ internal fun HomeSavedDesignStrip(
         key(newestFirst) {
             PointerCarousel(
                 if (newestFirst) state.saved.asReversed() else state.saved,
-                images, state.favorites, choose, favorite, actions
+                images,
+                state.favorites,
+                choose,
+                favorite,
+                actions
             )
         }
     }

@@ -96,6 +96,34 @@ class GuestCreatorReaderTest(unittest.TestCase):
             self.assertNotIn(UID, json.dumps(data))
             self.assertNotIn("cursorKey", json.dumps(data))
 
+    def test_regular_list_batches_binding_probes_and_retains_each_native_proof(self):
+        db, alias, app = self.fixture()
+        source = db.rows[("designs", UID + "_1")]
+        second = UID + "_2"
+        db.rows[("designs", second)] = Document(source.version, source.fields | {"slot": "2"})
+        stable = sha256(("pointify-regular-private-slot-v1\n" + second).encode("ascii")).hexdigest()
+        db.rows[("regularGalleryHeads", second)] = Document(AT, {"schema": 1})
+        db.rows[("regularGalleryStableSlots", stable)] = Document(AT, {"schema": 1})
+        png = fixture_render()
+        asset = {"descriptor": {"kind": "vector", "caption": "Vector"},
+                 "pngSha256": sha256(png).hexdigest(), "png": png}
+        with (
+            patch.object(db, "read", wraps=db.read) as reads,
+            patch("creator_portfolio_guest.read_current_regular_catalog_assets", return_value=asset) as native,
+            patch("creator_portfolio_guest.read_legacy_public_regular_witness") as legacy,
+        ):
+            code, result = self.json(app, alias, "regular/latest")
+            self.assertEqual(code, "200 OK")
+            self.assertEqual(len(result["items"]), 2)
+            probes = [call for call in reads.call_args_list if call.kwargs.get("mask") == ["schema"]
+                      and any(path[0] == "regularGalleryHeads" for path in call.args[1:])]
+            self.assertEqual(len(probes), 1)
+            self.assertEqual(len(probes[0].args[1:]), 4)
+            self.assertTrue(probes[0].kwargs["require_complete"])
+            self.assertEqual({call.args[2] for call in native.call_args_list}, {UID + "_1", second})
+            self.assertEqual(native.call_count, 2)
+            legacy.assert_not_called()
+
     def test_regular_timeout_stages_keep_identifiers_out_of_logs(self):
         for stage in ("slot-batch", "binding-probe", "native-assets", "legacy-assets"):
             with self.subTest(stage=stage):

@@ -4,7 +4,7 @@ from io import BytesIO
 from email.message import Message
 import json
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import stage_typed_regular_candidate as writer
 import plan_typed_regular_gallery_event as wire
@@ -29,9 +29,10 @@ class WriterTest(TestCase):
         self.candidate._staging_tip = lambda: None
         self.candidate.preflight_create = Mock()
 
-    def run_stage(self, source=None):
+    def run_stage(self, source=None, before_mutation=None):
         return writer.stage_one_current(self.raw, read_current_receipt=source or (lambda: self.receipt),
-                                        candidate=self.candidate, release=self.release)
+                                        candidate=self.candidate, release=self.release,
+                                        before_mutation=before_mutation or (lambda: True))
 
     def test_two_exact_creates_then_staged_review_preserving_others(self):
         previous = dict(self.release.assets)
@@ -71,7 +72,11 @@ class WriterTest(TestCase):
         mint=Mock(return_value=fake_jwt)
         def review(e,raw,commit):
             return writer.request_exact_review(e,raw,commit,mint=mint,request=transport)
-        self.assertEqual(writer.stage_and_request_review(env,stage=lambda _:self.run_stage(),review=review),42)
+        phase = Mock(return_value=True)
+        def stage(_, *, before_mutation):
+            return self.run_stage(before_mutation=before_mutation)
+        self.assertEqual(writer.stage_and_request_review(env,stage=stage,review=review,phase=phase),42)
+        self.assertEqual(phase.call_args_list, [call(env,self.raw,"begun"), call(env,self.raw,"mutation_started")])
         self.assertEqual([item[0] for item in self.trace],["upload","upload","stage","review"])
         mint.assert_called_once_with(env,writer.AUDIENCE)
         # Exact committed duplicate never stages or calls review again.
@@ -80,12 +85,15 @@ class WriterTest(TestCase):
         creators={p:b for p,b in files.items() if "/creators/" in p}
         self.context=(files[writer.INDEX],pages,creators,files[LEDGER],files[writer.EVENT_LEDGER])
         self.trace.clear()
-        self.assertIsNone(writer.stage_and_request_review(env,stage=lambda _:self.run_stage(),review=review))
+        self.assertIsNone(writer.stage_and_request_review(env,stage=stage,review=review,phase=phase))
+        self.assertEqual(phase.call_args_list[-1], call(env,self.raw,"begun"))
+        self.assertEqual(phase.call_count, 3)
         self.assertFalse(self.trace)
         mint.assert_called_once()
         denied=env|{writer.REVIEW_FLAG:"0"}
         with self.assertRaises(writer.Unavailable):
-            writer.stage_and_request_review(denied,stage=lambda _:self.fail("disabled stage"),review=review)
+            writer.stage_and_request_review(denied,stage=lambda _:self.fail("disabled stage"),review=review,phase=phase)
+        self.assertEqual(phase.call_count, 3)
         with self.assertRaises(writer.Unavailable):
             writer.request_exact_review(env|{"GITHUB_WORKFLOW_SHA":"d"*40},self.raw,"b"*40,mint=mint,request=transport)
         mint.assert_called_once()
@@ -230,6 +238,106 @@ class WriterTest(TestCase):
         self.assertEqual(wire.typed_failure_phase(), "receipt-transport")
         self.assertFalse(self.trace)
         self.assertIsNone(self.candidate.staged)
+
+    def _workflow_env(self):
+        return writer.EVENT_IDENTITY | {writer.WRITE_FLAG: "1", writer.REVIEW_FLAG: "1",
+              "GITHUB_SHA": "a" * 40, "GITHUB_WORKFLOW_SHA": "a" * 40, "GITHUB_RUN_ID": "123",
+              "POINTIFY_LIBRARY_EVENT": self.raw}
+
+    def test_phase_transport_exact_existing_identity_and_response(self):
+        env = self._workflow_env()
+        token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.Zml4dHVyZQ"
+        mint = Mock(return_value=token)
+        for phase in ("begun", "mutation_started", "prewrite_failed"):
+            def transport(req, timeout):
+                self.assertEqual(req.full_url, writer.REVIEW_ENDPOINT)
+                self.assertEqual(req.get_method(), "POST")
+                self.assertEqual(req.headers["Authorization"], "Bearer " + token)
+                self.assertEqual(json.loads(req.data), {"wire": json.loads(self.raw),
+                    "source": "a" * 40, "runId": "123", "phase": phase})
+                raw = b'{"status":"recorded"}'
+                reply = BytesIO(raw)
+                reply.status = 200
+                reply.geturl = lambda: writer.REVIEW_ENDPOINT
+                reply.headers = Message()
+                reply.headers["Content-Type"] = "application/json"
+                reply.headers["Content-Length"] = str(len(raw))
+                return reply
+            self.assertIs(writer.request_exact_phase(env,self.raw,phase,mint=mint,request=transport), True)
+        self.assertEqual(mint.call_count, 3)
+        for invalid in ("arbitrary-private", "retry", None):
+            with self.assertRaises(writer.Unavailable):
+                writer.request_exact_phase(env,self.raw,invalid,mint=mint,request=self.fail)
+        with self.assertRaises(writer.Unavailable):
+            writer.request_exact_phase(env | {"GITHUB_RUN_ID": "0"},self.raw,"begun",mint=mint,request=self.fail)
+        self.assertEqual(mint.call_count, 3)
+        bad = b'{"status":"recorded","unexpected":true}'
+        def malformed(req, timeout):
+            reply = BytesIO(bad)
+            reply.status = 200
+            reply.geturl = lambda: writer.REVIEW_ENDPOINT
+            reply.headers = Message()
+            reply.headers["Content-Type"] = "application/json"
+            reply.headers["Content-Length"] = str(len(bad))
+            return reply
+        with self.assertRaises(writer.Unavailable):
+            writer.request_exact_phase(env,self.raw,"begun",mint=mint,request=malformed)
+        self.assertEqual(mint.call_count, 4)
+
+    def test_begin_and_mutation_acknowledgement_precede_public_assets_and_review(self):
+        env = self._workflow_env()
+        def phase(_, raw, label):
+            self.assertEqual(raw,self.raw)
+            self.assertFalse(any(x[0] == "upload" for x in self.trace))
+            self.trace.append(("phase", label))
+            return True
+        def stage(_, *, before_mutation):
+            return self.run_stage(before_mutation=before_mutation)
+        def review(*_):
+            self.trace.append(("review",))
+            return 7
+        self.assertEqual(writer.stage_and_request_review(env,stage=stage,review=review,phase=phase),7)
+        self.assertEqual(self.trace[:2], [("phase","begun"),("phase","mutation_started")])
+        self.assertEqual([item[0] for item in self.trace], ["phase","phase","upload","upload","stage","review"])
+
+    def test_unknown_begin_no_stage_and_prewrite_failure_ack_only_once(self):
+        env = self._workflow_env()
+        phase = Mock(side_effect=RuntimeError("private fixture"))
+        stage = Mock()
+        review = Mock()
+        with self.assertRaises(RuntimeError):
+            writer.stage_and_request_review(env,stage=stage,review=review,phase=phase)
+        phase.assert_called_once_with(env,self.raw,"begun")
+        stage.assert_not_called()
+        review.assert_not_called()
+        for failure_ack in (True, RuntimeError("private ack fixture")):
+            phase = Mock(side_effect=[True,failure_ack])
+            def prewrite_failure(_, *, before_mutation):
+                wire.note_typed_phase("baseline")
+                raise RuntimeError("private stage fixture")
+            with patch("builtins.print") as output, self.assertRaises(RuntimeError):
+                writer.stage_and_request_review(env,stage=prewrite_failure,review=review,phase=phase)
+            self.assertEqual(phase.call_args_list,[call(env,self.raw,"begun"),call(env,self.raw,"prewrite_failed")])
+            self.assertEqual(wire.typed_failure_phase(),"baseline")
+            output.assert_called_once_with("Pointify exact prewrite failure disposition " +
+                ("recorded." if failure_ack is True else "unconfirmed."),flush=True)
+            self.assertFalse(self.trace)
+            review.assert_not_called()
+
+    def test_unknown_mutation_barrier_or_postgrant_failure_never_ack_prewrite(self):
+        env = self._workflow_env()
+        review = Mock()
+        def stage(_, *, before_mutation):
+            return self.run_stage(before_mutation=before_mutation)
+        for grant in (RuntimeError("unknown mutation response"), False, True):
+            phase = Mock(side_effect=[True,grant])
+            with self.subTest(grant=type(grant).__name__), patch.object(self.release,"upload_asset",side_effect=RuntimeError("upload fixture")) as upload:
+                with self.assertRaises((RuntimeError, writer.Unavailable)):
+                    writer.stage_and_request_review(env,stage=stage,review=review,phase=phase)
+                self.assertEqual(phase.call_args_list,[call(env,self.raw,"begun"),call(env,self.raw,"mutation_started")])
+                self.assertEqual(upload.call_count, 1 if grant is True else 0)
+                self.assertFalse(self.trace)
+                review.assert_not_called()
 
     def test_writer_is_default_off_and_exact_branch_only(self):
         with patch.object(writer, "_mint_job_token") as mint:

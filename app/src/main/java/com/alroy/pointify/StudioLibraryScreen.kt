@@ -43,14 +43,20 @@ internal fun StudioLibraryScreen(
     Text(
         stringResource(R.string.ui_pointers),
         style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.SemiBold
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.testTag("library-title")
     )
+    LibraryImportAndEditActions(actions.enabled, importImage, importDesign, canEditNew, editNew)
     val tabs = LibraryFilter.entries
-    ScrollableTabRow(selectedTabIndex = tabs.indexOf(filter).coerceAtLeast(0), edgePadding = 0.dp) {
+    ScrollableTabRow(
+        selectedTabIndex = tabs.indexOf(filter).coerceAtLeast(0),
+        edgePadding = 0.dp,
+        modifier = Modifier.testTag("library-filter-tabs")
+    ) {
         tabs.forEach { tab ->
             Tab(selected = filter == tab, onClick = {
                 onFilter(tab)
-            }, text = { Text(tab.displayLabel(), maxLines = 1) })
+            }, modifier = Modifier.testTag("library-filter-${tab.name}"), text = { Text(tab.displayLabel(), maxLines = 1) })
         }
     }
     if (filter == LibraryFilter.Suggested) {
@@ -63,11 +69,6 @@ internal fun StudioLibraryScreen(
                 })
             }
         }
-    }
-    if (filter == LibraryFilter.All ||
-        filter == LibraryFilter.MyDesigns
-    ) {
-        LibraryImportAndEditActions(actions.enabled, importImage, importDesign, canEditNew, editNew)
     }
     val columns = if (wide) 4 else 2
     val entries = libraryEntries(state, filter, suggestedFilter)

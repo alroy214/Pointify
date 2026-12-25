@@ -1,7 +1,7 @@
 name: Pointify selective public library fixtures
 on:
   pull_request:
-    branches: [main, review/gallery-typed-event-create-plan, review/gallery-typed-event-create-writer, review/gallery-typed-refresh-guard]
+    branches: [main, review/gallery-typed-event-create-plan, review/gallery-typed-event-create-writer, review/gallery-typed-refresh-guard, fix/typed-current-native-creator-name]
     types: [opened, synchronize, reopened]
     paths:
       - .github/workflows/selective-public-library-fixtures.yml

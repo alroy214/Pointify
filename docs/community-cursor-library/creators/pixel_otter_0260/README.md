@@ -14,6 +14,18 @@
 
 <!-- pointify-reviewed-original-trio:end -->
 
+| **[Violet Modern DeX](../../cursors/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.md)** |   |   |
+| :---: | :---: | :---: |
+| <a href="../../cursors/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.png" alt="Violet Modern DeX cursor" width="47" height="47"></a> |   |   |
+| `pixel_otter_0260` |   |   |
+| [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.pointify) |   |   |
+
+| **[Mint Classic Arrow](../../cursors/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.md)** |   |   |
+| :---: | :---: | :---: |
+| <a href="../../cursors/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.png" alt="Mint Classic Arrow cursor" width="47" height="47"></a> |   |   |
+| `pixel_otter_0260` |   |   |
+| [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.pointify) |   |   |
+
 ## Expert
 
 | **[Ember](../../cursors/cursor-6865927be3fddb4d66e299dafaaf57e81a351b715f7238fe9cb5ee47beb0018c.md)** | **[Golden Arrow](../../cursors/cursor-981043f2d1c20330554a805335e5371fb00f7debe67fcf26a4ca9b0ceaa07e15.md)** | **[Aqua Spark](../../cursors/cursor-db92854851448cc1bad0fd02b078aecd0973de1ad55365b890732088fa92dcae.md)** |

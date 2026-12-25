@@ -12,6 +12,18 @@ Browse public Regular and Expert cursors.
 | [`pixel_otter_0260`](creators/pixel_otter_0260/) | [`pixel_otter_0260`](creators/pixel_otter_0260/) | [`pixel_otter_0260`](creators/pixel_otter_0260/) |
 | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-0fc1a70906149b0088a94106d156bcd14090d5bc1436ad052c21d626d645ce7f.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-8169bac2b142a819c2a39475cfd02af8e8cddc4e58d02968d34cd567eb514fbc.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-a0eb740d3332d79915a466094d4a61af08247aa05c21e16b248c882ae39879ae.pointify) |
 
+| **[Violet Modern DeX](cursors/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.md)** |   |   |
+| :---: | :---: | :---: |
+| <a href="cursors/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.png" alt="Violet Modern DeX cursor" width="47" height="47"></a> |   |   |
+| [`pixel_otter_0260`](creators/pixel_otter_0260/) |   |   |
+| [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.pointify) |   |   |
+
+| **[Mint Classic Arrow](cursors/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.md)** |   |   |
+| :---: | :---: | :---: |
+| <a href="cursors/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.png" alt="Mint Classic Arrow cursor" width="47" height="47"></a> |   |   |
+| [`pixel_otter_0260`](creators/pixel_otter_0260/) |   |   |
+| [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-a14fd62abcaa7b7387e602c814203412074a05ddd1878ef9964c83bd48f75d42.pointify) |   |   |
+
 ## Expert
 
 | **[Fire](cursors/cursor-bdc0921191fe6a5feadb94d191f0f3072dbd9026b06df6767dea1377bc3f4760.md)** | **[Neon Alien](cursors/cursor-b4a7dbad0d66aeae641d28edf07fdfca6c3d1f7236a81053380816213b47b089.md)** | **[Unicorn](cursors/cursor-0caa3942eee0232a1203e34585125269fb70a16f49ee68d2cad5f9fe2400916b.md)** |

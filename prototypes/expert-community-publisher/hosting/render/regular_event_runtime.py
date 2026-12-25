@@ -8,12 +8,14 @@ from base64 import b64encode
 from hashlib import sha256
 from time import monotonic
 import os
+import re
 
 from expert_media_ingest import MAX_BYTES
 from firestore_server import gallery_deadline_scope
 from gallery_event_app_sender import ACTOR_ID, FLAG as SENDER_FLAG, SCOPE, make_gallery_event_sender
 from regular_event_v2_adapter import _decode, prepare_from_committed, receive_current
-from regular_downstream_outcome import claim_verified_owner_redrive
+from regular_downstream_outcome import (HISTORICAL_WIRE_SHA256, HISTORICAL_SOURCE,
+    claim_verified_owner_redrive, claim_verified_historical_owner_redrive)
 from regular_firestore_contract import (MAX_REGULAR_PROFILE_BYTES, CommittedRegularChoice,
     CommittedRegularDispatch, _hex, _observe_regular_delivery)
 from regular_gallery_github_library import verify_library_event_writer
@@ -22,6 +24,7 @@ from regular_gallery_github_read import _FixedGithubKeys, _reply
 ROUTE = "/api/expert/v2/gallery/library-current-regular-event"
 FLAG = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2"
 TYPED_SENDER_FLAG = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2_TYPED_SENDER"
+HISTORICAL_REVIEWED_SOURCE = "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_REDRIVE_SOURCE"
 _READ_SECONDS = 40
 _MAX_REQUEST = 768
 
@@ -56,7 +59,8 @@ def configured_exact_regular_sender(db, env=None, *, preview_enabled=False):
     return _post_commit(db, make_gallery_event_sender(exact_regular=True))
 
 
-def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=None):
+def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=None,
+                       historical_source=None, historical_preflight=None):
     """Route only the private chosen pending revision, no exception fallback."""
     def proof_db():
         return db if proof_db_factory is None else proof_db_factory()
@@ -94,7 +98,16 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
                 scoped = proof_db()
                 candidate = prepare_from_committed(scoped, stable, enabled=True)
                 raw = candidate.dispatch_inputs()["event"]
-                claimed = claim_verified_owner_redrive(scoped, stable, raw)
+                historic = (historical_source is not None and type(raw) is str and raw.isascii()
+                            and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256)
+                if historic:
+                    if not callable(historical_preflight):
+                        return None
+                    # External terminal-run and absence proof occurs BEFORE the one-use CAS.
+                    historical_preflight(raw, historical_source, proof_db)
+                    claimed = claim_verified_historical_owner_redrive(scoped, stable, raw, historical_source)
+                else:
+                    claimed = claim_verified_owner_redrive(scoped, stable, raw)
         except Exception:
             return None  # no confirmed grant; existing accepted/pending logic remains
         try:
@@ -102,6 +115,10 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
                 fresh = prepare_from_committed(proof_db(), stable, enabled=True)
                 if fresh.dispatch_inputs() != claimed.dispatch_inputs() or fresh.dispatch_inputs()["event"] != raw:
                     return "pending"
+            # For the historical exception, re-prove exact old/current source and
+            # absence after the claim too. A lost/ambiguous proof remains consumed.
+            if historic:
+                historical_preflight(raw, historical_source, proof_db)
             # One outbound attempt only. Unknown/rejected outcomes remain consumed.
             accepted = exact_sender(fresh) is True
             print("pointify-regular-downstream-redrive phase=" + ("accepted" if accepted else "pending"), flush=True)
@@ -121,8 +138,20 @@ def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_
             or not callable(retirement_sender) or (proof_db_factory is not None and not callable(proof_db_factory))
             or (db is None and proof_db_factory is None)):
         return None
+    approved = env.get(HISTORICAL_REVIEWED_SOURCE)
+    historical_source = (approved if type(approved) is str and re.fullmatch(r"[a-f0-9]{40}", approved)
+                         and approved != HISTORICAL_SOURCE
+                         and env.get("POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1") == "1" else None)
+    def historical_preflight(raw, source, open_db):
+        # Lazy import avoids the existing receiver -> runtime dependency cycle.
+        from gallery_event_review_receiver import PublicGithub, prove_historical_prewrite_absence
+        def native(wire):
+            with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                return _result(receive_current(open_db(), wire, enabled=True))
+        prove_historical_prewrite_absence(raw, source, native, PublicGithub())
     return _typed_post_commit(db, make_gallery_event_sender(exact_regular=True), retirement_sender,
-                              proof_db_factory=proof_db_factory)
+                              proof_db_factory=proof_db_factory, historical_source=historical_source,
+                              historical_preflight=historical_preflight if historical_source else None)
 
 
 def _request(env):

@@ -8,14 +8,17 @@ from base64 import b64decode
 from copy import deepcopy
 from hashlib import sha1, sha256
 import json
+import os
 import re
-from time import monotonic
+from time import monotonic, time
+import jwt
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import ProxyHandler, Request, build_opener
 
 from firestore_server import gallery_deadline_scope
-from gallery_event_app_sender import ACTOR_ID, API, REPO_ID, REPOSITORY
+from gallery_event_app_sender import (ACTOR_ID, API, REPO_ID, REPOSITORY, APP_ID, INSTALL,
+                                      INSTALLATION_BEARER, KEY, SCOPE)
 from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, create_normal_review
 from regular_event_runtime import _result
 from regular_downstream_outcome import (PHASES, HISTORICAL_RUN_ID, HISTORICAL_SOURCE,
@@ -90,46 +93,129 @@ def _claims(value):
 
 
 class PublicGithub:
-    """Fixed public read transport; cache only immutable commit-addressed data.
+    """Fixed reads; the two historic Actions GETs use a scoped installation token.
 
-    Instances are created per incoming request, never shared across requests.
-    Mutable refs, release inventory, workflow runs/jobs and native are always fresh.
+    All other content stays anonymous. Cache only immutable commit-addressed
+    data, per request. Credentials never reach refs, releases, or content URLs.
     """
-    def __init__(self, request=None):
+    def __init__(self, request=None, *, historical_env=None, load_key=None, clock=time):
         self.open = request or build_opener(ProxyHandler({}), _NoRedirect()).open
         self._files = {}
         self._commits = {}
         self.remaining = None
+        self.actions_remaining = None
+        self._historical_env = os.environ if historical_env is None else historical_env
+        self._load_key = load_key or self._read_key
+        self._clock = clock
+        self._historical_allowed = False
+        self._actions_token = None
 
-    def _observe_rate(self, headers):
-        self.remaining = None
+    @staticmethod
+    def _read_key():
+        with KEY.open("rb") as file:
+            return file.read(8193)
+
+    def begin_historical_actions(self, raw, source):
+        # Only the already-approved historical wire, source and exact Preview
+        # service may obtain an Actions read token. No arbitrary run selector.
+        env = self._historical_env
+        need(not self._historical_allowed and type(raw) is str and raw.isascii()
+             and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256
+             and matches(source, r"[a-f0-9]{40}") and source != HISTORICAL_SOURCE
+             and any(env.get(flag) == source for flag in (
+                 "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_REDRIVE_SOURCE",
+                 "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_DIAGNOSTIC_SOURCE"))
+             and all(env.get(key) == value for key, value in SCOPE.items()))
+        self._historical_allowed = True
+
+    def _rate(self, headers):
         if headers is None or headers.get("X-RateLimit-Resource") != "core":
-            return
+            return None
         remaining, limit = headers.get("X-RateLimit-Remaining"), headers.get("X-RateLimit-Limit")
         if (matches(remaining, r"[0-9]{1,10}") and matches(limit, r"[1-9][0-9]{0,9}")
                 and 0 <= int(remaining) <= int(limit)):
-            self.remaining = int(remaining)
+            return int(remaining)
+        return None
+
+    def _log_rate_failure(self, lane, error):
+        if error.code not in (403, 429):
+            return
+        headers = error.headers
+        remaining = self._rate(headers)
+        reset = headers.get("X-RateLimit-Reset") if headers else None
+        retry = headers.get("Retry-After") if headers else None
+        reset_bucket = "unknown"
+        if matches(reset, r"[0-9]{1,10}"):
+            ahead = int(reset) - int(self._clock())
+            reset_bucket = "elapsed" if ahead <= 0 else "minute" if ahead <= 60 else "hour" if ahead <= 3600 else "later"
+        retry_seconds = str(int(retry)) if matches(retry, r"[0-9]{1,6}") and int(retry) <= 86400 else "unknown"
+        print(f"pointify-regular-historical-http lane={lane} http={error.code} remaining={remaining if remaining is not None else 'unknown'} reset={reset_bucket} retryAfter={retry_seconds}", flush=True)
+
+    def _historical_token(self):
+        need(self._historical_allowed)
+        if self._actions_token is None:
+            key = self._load_key()
+            need(type(key) is bytes and 1 <= len(key) <= 8192)
+            now = int(self._clock())
+            assertion = jwt.encode({"iss": APP_ID, "iat": now - 30, "exp": now + 300}, key, algorithm="RS256")
+            req = Request(INSTALL, method="POST", data=canonical({"repository_ids": [REPO_ID], "permissions": {"actions": "read"}}).encode("ascii"), headers={
+                "Authorization": "Bearer " + assertion, "Accept": "application/vnd.github+json", "Content-Type": "application/json",
+                "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "Pointify-Preview-Gallery-Historical-Read"})
+            try:
+                with self.open(req, timeout=4) as response:
+                    need(response.status == 201 and response.geturl() == INSTALL)
+                    payload = response.read(16385)
+            except HTTPError as exc:
+                self._log_rate_failure("installation", exc)
+                raise
+            need(0 < len(payload) <= 16384)
+            decoded = json.loads(payload, object_pairs_hook=pairs)
+            repos = decoded["repositories"]
+            token = decoded["token"]
+            need(decoded["permissions"] in ({"actions":"read"}, {"actions":"read", "metadata":"read"})
+                 and type(repos) is list and len(repos) == 1 and type(repos[0]) is dict
+                 and repos[0].get("id") == REPO_ID and repos[0].get("full_name") == REPOSITORY
+                 and type(token) is str and INSTALLATION_BEARER.fullmatch(token) is not None)
+            self._actions_token = token
+        return self._actions_token
 
     def require_remaining(self, minimum):
         need(type(minimum) is int and minimum > 0)
         if type(self.remaining) is not int or self.remaining < minimum:
             print("pointify-regular-historical-redrive phase=rate-budget-unavailable", flush=True)
             raise ValueError("unavailable")
+        if self._historical_allowed and (type(self.actions_remaining) is not int or self.actions_remaining < 2):
+            print("pointify-regular-historical-redrive phase=actions-rate-budget-unavailable", flush=True)
+            raise ValueError("unavailable")
 
     def get(self, path, *, missing=False, limit=524288):
+        actions = path.startswith("/actions/")
+        old = "/actions/runs/" + HISTORICAL_RUN_ID
+        if actions:
+            need(path in (old, old + "/attempts/1/jobs?per_page=100") and not missing)
         url = REPO + path
-        req = Request(url, method="GET", headers={"Accept":"application/vnd.github+json",
-            "X-GitHub-Api-Version":"2026-03-10", "User-Agent":"Pointify-Preview-Gallery-Review", "Cache-Control":"no-store"})
-        self.remaining = None  # unknown on any new actual request until GitHub attests
+        headers = {"Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2026-03-10",
+                   "User-Agent":"Pointify-Preview-Gallery-Review", "Cache-Control":"no-store"}
+        if actions:
+            self.actions_remaining = None
+            headers["Authorization"] = "Bearer " + self._historical_token()
+        else:
+            self.remaining = None
+        req = Request(url, method="GET", headers=headers)
         try:
             with self.open(req, timeout=4) as reply:
                 need(reply.status == 200 and reply.geturl() == url and not reply.headers.get("Link"))
-                self._observe_rate(reply.headers)
+                if actions:
+                    self.actions_remaining = self._rate(reply.headers)
+                else:
+                    self.remaining = self._rate(reply.headers)
                 raw = reply.read(limit+1)
         except HTTPError as exc:
             if missing and exc.code == 404 and exc.geturl() == url:
-                self._observe_rate(exc.headers)
+                self.remaining = self._rate(exc.headers)
                 return None
+            if self._historical_allowed:
+                self._log_rate_failure("actions" if actions else "public", exc)
             raise
         need(0 < len(raw) <= limit)
         return json.loads(raw, object_pairs_hook=pairs)
@@ -338,19 +424,24 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github,
     wire = _json_text(raw)
     old_branch = "automation/community-typed-event-" + HISTORICAL_SOURCE + "-" + wire["event"]["wake"]
     path = "/actions/runs/" + HISTORICAL_RUN_ID
+    note("actions-read-scope")
+    github.begin_historical_actions(raw, approved_source)
     def old_terminal():
         note("old-run")
         run = github.get(path)
-        need(type(run) is dict and str(run["id"]) == HISTORICAL_RUN_ID
-             and run["run_number"] == 6 and run["run_attempt"] == 1
-             and run["event"] == "workflow_dispatch" and run["status"] == "completed"
-             and run["conclusion"] == "failure" and run["head_branch"] == "main"
-             and run["head_sha"] == HISTORICAL_SOURCE
-             and run["path"] == ".github/workflows/community-cursor-library-event.yml"
-             and run["actor"]["id"] == int(ACTOR_ID)
-             and run["actor"]["login"] == "pointify-gallery-events[bot]"
-             and run["triggering_actor"]["id"] == int(ACTOR_ID)
-             and run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
+        note("old-run-identity")
+        need(type(run) is dict and str(run["id"]) == HISTORICAL_RUN_ID and run["run_number"] == 6 and run["run_attempt"] == 1)
+        note("old-run-state")
+        need(run["event"] == "workflow_dispatch" and run["status"] == "completed" and run["conclusion"] == "failure")
+        note("old-run-source")
+        need(run["head_branch"] == "main" and run["head_sha"] == HISTORICAL_SOURCE)
+        note("old-run-path")
+        need(run["path"] == ".github/workflows/community-cursor-library-event.yml")
+        note("old-run-actor")
+        need(run["actor"]["id"] == int(ACTOR_ID) and run["actor"]["login"] == "pointify-gallery-events[bot]"
+             and run["triggering_actor"]["id"] == int(ACTOR_ID))
+        note("old-run-repository")
+        need(run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
         note("old-jobs")
         job_report = github.get(path + "/attempts/1/jobs?per_page=100")
         jobs = job_report["jobs"]

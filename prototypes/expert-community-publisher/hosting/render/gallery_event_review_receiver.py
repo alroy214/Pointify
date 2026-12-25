@@ -18,7 +18,7 @@ from gallery_event_app_sender import ACTOR_ID, API, REPO_ID, REPOSITORY
 from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, create_normal_review
 from regular_event_runtime import _result
 from regular_downstream_outcome import (PHASES, HISTORICAL_RUN_ID, HISTORICAL_SOURCE,
-    HISTORICAL_WIRE_SHA256, record_verified_workflow_phase)
+    HISTORICAL_WIRE_SHA256, record_verified_workflow_phase, verify_review_mutation_grant)
 from regular_event_v2_adapter import _decode, receive_current
 from regular_gallery_dispatch import _NoRedirect
 from regular_gallery_github_library import (CLAIMS, EVENT_WRITER_AUDIENCE, EVENT_WRITER_ENVIRONMENT,
@@ -300,7 +300,9 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github)
     prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, read_native, github)
     need(old_terminal() == first)
 
-def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None, create=create_normal_review, record=record_verified_workflow_phase):
+def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None,
+                                 create=create_normal_review, record=record_verified_workflow_phase,
+                                 authorize_review=verify_review_mutation_grant):
     def app(env,start):
         if enabled is not True or env.get("PATH_INFO")!=ROUTE:
             return _reply(start,"404 Not Found",{"status":"not_found"})
@@ -323,6 +325,8 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
                 with gallery_deadline_scope(monotonic()+40):
                     need(record(db_factory(), raw, value["source"], value["runId"], phase) is True)
                 return _reply(start,"200 OK",{"status":"recorded"})
+            with gallery_deadline_scope(monotonic()+40):
+                need(authorize_review(db_factory(), raw, value["source"], value["runId"]) is True)
             number=create(lambda:observe(value,raw,native or read_native,reader),enabled=True)
             need(type(number) is int and number>0)
         except Exception:

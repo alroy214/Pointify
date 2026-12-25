@@ -20,7 +20,8 @@ class AccountRemovalChooserTest {
     val compose = createComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val row = AccountCopyRow(
-        SavedPointer(UUID.randomUUID().toString(), "Account cursor", StudioState().draft), "row"
+        SavedPointer(UUID.randomUUID().toString(), "Account cursor", StudioState().draft),
+        "row"
     )
 
     @Test

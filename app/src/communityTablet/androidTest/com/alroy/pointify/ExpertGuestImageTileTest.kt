@@ -120,15 +120,24 @@ class ExpertGuestImageTileTest {
             assertEquals(1, saved)
         }
     }
+
     @Test
     fun verifiedCardShowsRealCreatorOrHonestFallbackWithoutUnprovenAi() {
         val thumbnail = mutableStateOf<Result<Bitmap>?>(null)
         val credit = mutableStateOf<String?>("Verified creator")
         val unknown = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-            .targetContext.getString(com.alroy.pointify.community.R.string.community_creator_unknown)
+            .targetContext.getString(
+                com.alroy.pointify.community.R.string.community_creator_unknown
+            )
         compose.setContent {
             MaterialTheme {
-                ExpertGuestImageTile("Fixture art", thumbnail.value, {}, share = null, creator = credit.value)
+                ExpertGuestImageTile(
+                    "Fixture art",
+                    thumbnail.value,
+                    {},
+                    share = null,
+                    creator = credit.value
+                )
             }
         }
         compose.onNodeWithText("Verified creator", useUnmergedTree = true).assertDoesNotExist()

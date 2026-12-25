@@ -1,5 +1,6 @@
 """Network-free integrated current event → signed request → exact stage → ordinary PR."""
 from dataclasses import replace
+from base64 import b64encode
 from hashlib import sha1, sha256
 from io import BytesIO
 import json
@@ -127,6 +128,84 @@ class CurrentReviewTest(unittest.TestCase):
             return {"present":True} if getattr(self,"branch_exists",False) else None
         raise AssertionError("unexpected exact read")
 
+    def require_remaining(self, minimum):
+        self.assertEqual(minimum, receiver.HISTORICAL_REMAINING_CORE_READS)
+        self.rate_checks = getattr(self, "rate_checks", []) + [minimum]
+        receiver.need(type(getattr(self, "rate_remaining", 60)) is int
+                      and getattr(self, "rate_remaining", 60) >= minimum)
+
+    def test_public_reader_caches_only_exact_immutable_commit_and_path(self):
+        seen = []
+        budget = 60
+        rate_status = "valid"
+        immutable = "1"*40
+        blob = b"synthetic immutable content"
+        blob_sha = sha1(b"blob " + str(len(blob)).encode("ascii") + b"\0" + blob).hexdigest()
+        def fake(request, timeout):
+            nonlocal budget
+            path = request.full_url[len(receiver.REPO):]
+            seen.append(path)
+            budget -= 1
+            headers = ({"X-RateLimit-Resource":"core", "X-RateLimit-Limit":"60",
+                        "X-RateLimit-Remaining":str(budget)} if rate_status == "valid" else
+                       {"X-RateLimit-Resource":"core", "X-RateLimit-Limit":"60",
+                        "X-RateLimit-Remaining":"invalid"} if rate_status == "malformed" else {})
+            if path.startswith("/contents/docs/missing.md?ref="):
+                raise receiver.HTTPError(request.full_url, 404, "missing", headers, BytesIO())
+            if path.startswith("/contents/docs/example.md?ref="):
+                value = {"type":"file", "path":"docs/example.md", "encoding":"base64",
+                         "size":len(blob), "sha":blob_sha, "content":b64encode(blob).decode("ascii")}
+            elif path == "/commits/" + immutable + "?per_page=100":
+                value = {"sha":immutable,"files":[{"filename":"docs/example.md"}]}
+            elif path == "/git/ref/heads/main":
+                value = {"ref":"refs/heads/main", "object":{"type":"commit","sha":str(seen.count(path))*40}}
+            elif path == "/releases/tags/community-cursor-library":
+                value = {"id":10,"tag_name":"community-cursor-library","draft":False}
+            elif path == "/releases/10/assets?per_page=100":
+                value = [{"id":seen.count(path)}]
+            elif path.startswith("/actions/runs/"):
+                value = {"observed":seen.count(path)}
+            else:
+                raise AssertionError("unexpected public read " + path)
+            reply = BytesIO(json.dumps(value).encode("ascii"))
+            reply.status, reply.headers = 200, headers
+            reply.geturl = lambda: request.full_url
+            return reply
+        reader = receiver.PublicGithub(request=fake)
+        self.assertEqual(reader.file(immutable,"docs/example.md"),(blob_sha,blob.decode()))
+        self.assertEqual(reader.file(immutable,"docs/example.md"),(blob_sha,blob.decode()))
+        self.assertEqual(seen.count("/contents/docs/example.md?ref="+immutable),1)
+        for _ in range(2):
+            reader.file("main","docs/example.md")  # mutable ref, no cache
+            self.assertIsNone(reader.file(immutable,"docs/missing.md",missing=True))
+        self.assertEqual(seen.count("/contents/docs/example.md?ref=main"),2)
+        self.assertEqual(seen.count("/contents/docs/missing.md?ref="+immutable),1)
+        with self.assertRaises(ValueError):
+            reader.file(immutable,"docs/missing.md")  # absence not a required file
+        first = reader.commit(immutable)
+        first["files"].clear()  # caller can't mutate the trusted cache
+        self.assertEqual(len(reader.commit(immutable)["files"]),1)
+        self.assertEqual(seen.count("/commits/"+immutable+"?per_page=100"),1)
+        another = receiver.PublicGithub(request=fake)
+        another.file(immutable,"docs/example.md")
+        self.assertEqual(seen.count("/contents/docs/example.md?ref="+immutable),2)
+        self.assertNotEqual(reader.ref("main"),reader.ref("main"))
+        self.assertNotEqual(reader.assets(10),reader.assets(10))
+        runpath = "/actions/runs/123"
+        jobpath = runpath + "/attempts/1/jobs?per_page=100"
+        self.assertNotEqual(reader.get(runpath),reader.get(runpath))
+        self.assertNotEqual(reader.get(jobpath),reader.get(jobpath))
+        self.assertEqual(reader.remaining,budget)
+        reader.require_remaining(budget)
+        with self.assertRaises(ValueError):
+            reader.require_remaining(budget+1)
+        for invalid in ("missing","malformed"):
+            rate_status = invalid
+            reader.get(runpath)  # actual mutable GET must replace stale budget
+            self.assertIsNone(reader.remaining)
+            with self.assertRaises(ValueError):
+                reader.require_remaining(1)
+
     def test_signed_disposition_only_and_independent_absence(self):
         self.value={"wire":self.wire,"source":self.source,"runId":"123","phase":"begun"}
         seen=[]
@@ -181,7 +260,15 @@ class CurrentReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
             self.assets_rows = []
+            # Missing or insufficient actual public budget must fail before
+            # returning a post-claim fence (hence before any durable claim).
+            for unavailable in (None, receiver.HISTORICAL_REMAINING_CORE_READS - 1):
+                self.rate_remaining = unavailable
+                with self.assertRaises(ValueError):
+                    receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            self.rate_remaining = receiver.HISTORICAL_REMAINING_CORE_READS
             postcheck = receiver.prove_historical_prewrite_absence(raw, self.source, self.native, self)
+            self.assertEqual(len(self.rate_checks), 3)
             # Post-claim check re-reads exact old terminal and current/old refs,
             # not the already double-attested release inventory or content.
             native_reads = self.native_calls

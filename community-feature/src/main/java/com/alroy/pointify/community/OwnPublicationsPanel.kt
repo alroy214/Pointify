@@ -138,6 +138,10 @@ internal fun OwnPublicationsSection(
                 onClose = { detailId = null },
                 onPublish = { revision -> controller.publish(id, revision) },
                 onVisibility = { pending = item },
+                galleryDelivery = state.galleryDelivery?.takeIf { it.id == item.id && it.incarnation == item.incarnation }?.status,
+                onRecoverGallery = if (controller.canRecoverGallery(item)) {
+                    { controller.recoverGallery(item.id, checkNotNull(item.incarnation)) }
+                } else null,
             )
         }
     }
@@ -174,6 +178,8 @@ private fun OwnDesignDetail(
     onClose: () -> Unit,
     onPublish: (String) -> Unit,
     onVisibility: () -> Unit,
+    galleryDelivery: OwnGalleryDelivery? = null,
+    onRecoverGallery: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onClose,
@@ -188,6 +194,21 @@ private fun OwnDesignDetail(
                     item.status == PublicationStatus.PUBLISHED -> R.string.community_status_published
                     else -> R.string.community_status_hidden
                 }))
+                if (onRecoverGallery != null) {
+                    galleryDelivery?.let { result ->
+                        Text(stringResource(when (result) {
+                            OwnGalleryDelivery.Accepted -> R.string.community_gallery_wake_accepted
+                            OwnGalleryDelivery.Pending -> R.string.community_gallery_wake_pending
+                            OwnGalleryDelivery.Unknown -> R.string.community_gallery_wake_unknown
+                        }), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (galleryDelivery != OwnGalleryDelivery.Accepted) {
+                        TextButton(onClick = onRecoverGallery, enabled = !busy,
+                            modifier = Modifier.testTag("community-recover-gallery")) {
+                            Text(stringResource(R.string.community_retry_gallery_sync))
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -123,7 +124,10 @@ class ExpertGifPanelTest {
         edit: (PointerDesign) -> Unit,
         actions: ExpertGifActions
     ) {
-        val provider = ExpertRasterSession { png(blockSide) }
+        // The fake supplies an immutable raster; do not compress a new Android bitmap
+        // on the asynchronously scheduled provider path while the UI is waiting.
+        val preparedPng = png(blockSide)
+        val provider = ExpertRasterSession { preparedPng.copyOf() }
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalExpertGifActions provides actions) {
@@ -142,10 +146,9 @@ class ExpertGifPanelTest {
 
     private fun waitForTag(tag: String) {
         compose.waitUntil(10_000) {
-            runCatching {
-                compose.onNodeWithTag(tag).fetchSemanticsNode()
-                true
-            }.getOrDefault(false)
+            // Missing semantics is normal before the draft arrives. A collection
+            // distinguishes absence from a real Compose/runner exception.
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1
         }
     }
 

@@ -13,6 +13,7 @@ from expert_media_ingest import MAX_BYTES
 from firestore_server import gallery_deadline_scope
 from gallery_event_app_sender import ACTOR_ID, FLAG as SENDER_FLAG, SCOPE, make_gallery_event_sender
 from regular_event_v2_adapter import _decode, prepare_from_committed, receive_current
+from regular_downstream_outcome import claim_verified_owner_redrive
 from regular_firestore_contract import (MAX_REGULAR_PROFILE_BYTES, CommittedRegularChoice,
     CommittedRegularDispatch, _hex, _observe_regular_delivery)
 from regular_gallery_github_library import verify_library_event_writer
@@ -83,7 +84,32 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
         except Exception:
             return False
         return False
-    return CommittedRegularDispatch(dispatch)
+    def owner_redrive(stable):
+        # Only the authenticated existing-incarnation owner finalize calls this.
+        # No mutation or dispatch occurs before a single durable claim is consumed.
+        if not _hex(stable) or not callable(exact_sender):
+            return None
+        try:
+            with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                scoped = proof_db()
+                candidate = prepare_from_committed(scoped, stable, enabled=True)
+                raw = candidate.dispatch_inputs()["event"]
+                claimed = claim_verified_owner_redrive(scoped, stable, raw)
+        except Exception:
+            return None  # no confirmed grant; existing accepted/pending logic remains
+        try:
+            with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                fresh = prepare_from_committed(proof_db(), stable, enabled=True)
+                if fresh.dispatch_inputs() != claimed.dispatch_inputs() or fresh.dispatch_inputs()["event"] != raw:
+                    return "pending"
+            # One outbound attempt only. Unknown/rejected outcomes remain consumed.
+            accepted = exact_sender(fresh) is True
+            print("pointify-regular-downstream-redrive phase=" + ("accepted" if accepted else "pending"), flush=True)
+            return "accepted" if accepted else "pending"
+        except Exception:
+            return "pending"
+
+    return CommittedRegularDispatch(dispatch, owner_redrive)
 
 
 def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_enabled=False, proof_db_factory=None):

@@ -170,6 +170,13 @@ jobs:
                   raise SystemExit("Required native automatic gallery configuration is absent")
           print("Exact signed Preview contains required native Regular automatic receipt flags and origin")
           PY
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Install pinned image import dependency before account material
+        run: |
+          python3 -m pip install --disable-pip-version-check --no-input --only-binary=:all: 'Pillow==13.0.0'
+          python3 -I -c 'import PIL; from PIL import Image, ImageDraw; assert PIL.__version__ == "13.0.0"'
       - name: Prepare recovery-only native automation and verify fixtures
         run: |
           cat > "$RUNNER_TEMP/recover-one-native-ring.py" <<'PY'

@@ -3,6 +3,18 @@
   "packageName": "com.alroy.pointify.preview",
   "releases": [
     {
+      "version": "0.2.56",
+      "versionName": "0.2.56-preview-2253",
+      "versionCode": 102253,
+      "title": "Pointify Preview 2253",
+      "notes": "Signed combined Preview from PR #613: durable Expert and AI design recipes, clearer Community publication states, animation controls, automatic update settings, creator detail and hidden-creator restoration, improved My Designs navigation, Expert card visual parity, and safer account and device design management. Native Preview Community UI and API 29/31/35/37 validation passed. Device installation remains to be checked. Preview only.",
+      "published": "2026-12-25T17:39:29Z",
+      "bytes": 6421233,
+      "sha256": "c8ba13ae1f07e59db0b7d88f5d77eba4cc1a7321ce6b4954d31d9262f80d572a",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51820840110-1/Pointify.0.2.56.Preview.2253.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-51820840110-1"
+    },
+    {
       "version": "0.2.55",
       "versionName": "0.2.55-preview-2141",
       "versionCode": 102141,

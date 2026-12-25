@@ -53,7 +53,9 @@ fun CommunityModerationDialogs(
                 Text(stringResource(R.string.community_close))
             } },
         )
-        state.hiddenCreators != null -> HiddenCreatorsDialog(state.hiddenCreators, controller)
+        state.hiddenCreators != null -> HiddenCreatorsDialog(
+            requireNotNull(state.hiddenCreators), controller,
+        )
         state.report != null -> ReportDialog(requireNotNull(state.report), controller)
         state.creator != null -> CommunityCreatorCreations(state, controller, preview)
     }

@@ -282,6 +282,13 @@ private fun CommunityProfilePage(
                     }
                 }
             }
+            if (session != null) {
+                OutlinedButton(
+                    onClick = session.moderation::openHiddenCreators,
+                    modifier = Modifier.fillMaxWidth().testTag("community-hidden-creators"),
+                ) { Text(stringResource(R.string.community_hidden_creators)) }
+                CommunityModerationDialogs(session.moderation, preview)
+            }
             if (!embedded) accountBackup?.invoke()
             if (settingsLabel != null) {
                 OutlinedButton(

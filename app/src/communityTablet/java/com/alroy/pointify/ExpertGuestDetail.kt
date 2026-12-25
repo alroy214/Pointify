@@ -1,15 +1,20 @@
 package com.alroy.pointify
 
+import android.content.Intent
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.CommunityCursorActions
@@ -45,7 +50,9 @@ internal fun ExpertSelectedDetail(
         share = if (canUsePngActions) share?.let { action -> { action(record) } } else null,
         stars = stars.takeIf { canUsePngActions }
     )
-    ExpertGuestDetail(client, record, thumbnails, capabilities, invalidAnimation, close)
+    key(record) {
+        ExpertGuestDetail(client, record, thumbnails, capabilities, invalidAnimation, close)
+    }
 }
 
 @Composable
@@ -66,6 +73,7 @@ private fun ExpertGuestDetail(
             value = guestRead { thumbnails.credit(record) }.getOrNull()
         }
     }
+    val creatorOpen = rememberExpertCreatorOpen(record, mediaVerified, credit)
     val title = verifiedExpertPngTitle(
         record.mime,
         record.digest,
@@ -84,13 +92,49 @@ private fun ExpertGuestDetail(
         onBack = close,
         artwork = { ExpertDetailArtwork(record, label, result) },
         creator = credit?.creator?.let { name ->
-            @Composable { CommunityDetailCreatorLine(name) }
+            @Composable { CommunityDetailCreatorLine(name, onOpen = creatorOpen) }
         },
         metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
         actions = {
             if (mediaVerified) ExpertDetailActionRow(record, label, capabilities)
         }
     )
+}
+
+@Composable
+private fun rememberExpertCreatorOpen(
+    record: ExpertGuestRecipe,
+    mediaVerified: Boolean,
+    credit: ExpertGuestCredit?
+): (() -> Unit)? {
+    val context = LocalContext.current
+    val enabled = remember(context) {
+        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
+    }
+    val verifiedPng = mediaVerified && record.mime == "image/png"
+    if (!enabled || !verifiedPng || credit == null) return null
+    val alias = key(record, credit) {
+        val verified by produceState<String?>(null) {
+            value = guestRead {
+                withContext(Dispatchers.IO) {
+                    PublicCreatorClient().expertSourceAlias(
+                        record.id,
+                        record.digest,
+                        credit.creator
+                    )
+                }
+            }.getOrNull()
+        }
+        verified
+    }
+    return alias?.let { verifiedAlias ->
+        {
+            val intent = Intent(context, PublicCreatorLinkActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse(PublicCreatorLink.url(verifiedAlias)))
+            context.startActivity(intent)
+        }
+    }
 }
 
 @Composable

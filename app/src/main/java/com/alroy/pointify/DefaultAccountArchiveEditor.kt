@@ -21,16 +21,18 @@ internal class DefaultAccountArchiveEditor(
             current.withMembers(saved, current.metadata.favorites - ids, current.images)
         }
 
-    suspend fun backup(expected: StudioBackupArchive, copy: AccountCopyBackup): StudioBackupArchive? =
-        change(expected, setOf(copy.source.id)) { current ->
-            if (expected.metadata.saved.singleOrNull { it.id == copy.source.id } != copy.source ||
-                copy.current.id != copy.source.id
-            ) {
-                null
-            } else {
-                current.withReplacement(copy)
-            }
+    suspend fun backup(
+        expected: StudioBackupArchive,
+        copy: AccountCopyBackup
+    ): StudioBackupArchive? = change(expected, setOf(copy.source.id)) { current ->
+        if (expected.metadata.saved.singleOrNull { it.id == copy.source.id } != copy.source ||
+            copy.current.id != copy.source.id
+        ) {
+            null
+        } else {
+            current.withReplacement(copy)
         }
+    }
 
     private suspend fun change(
         expected: StudioBackupArchive,
@@ -74,11 +76,16 @@ private fun StudioBackupArchive.exactBytes(): ByteArray? {
 }
 
 private fun StudioBackupArchive.matchesMember(expected: StudioBackupArchive, id: String): Boolean {
-    val source = expected.metadata.saved.singleOrNull { it.id == id } ?: return false
-    val current = metadata.saved.singleOrNull { it.id == id } ?: return false
-    if (source != current) return false
-    val image = source.design.imageId ?: return true
-    return images[image]?.contentEquals(expected.images[image] ?: return false) == true
+    val source = expected.metadata.saved.singleOrNull { it.id == id }
+    val current = metadata.saved.singleOrNull { it.id == id }
+    val image = source?.design?.imageId
+    val sameImage = if (image == null) {
+        true
+    } else {
+        val expectedBytes = expected.images[image]
+        expectedBytes != null && images[image]?.contentEquals(expectedBytes) == true
+    }
+    return source != null && source == current && sameImage
 }
 
 private fun StudioBackupArchive.sameArchive(other: StudioBackupArchive): Boolean =

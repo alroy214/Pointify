@@ -44,17 +44,23 @@ internal class PrivateCursorAutoRestore(
 
     suspend fun backupBeforeRemoval(copy: AccountCopyBackup): Boolean {
         val current = editor ?: return backUpForRemoval?.invoke(copy) ?: false
-        val updated = current.backup(archive, copy) ?: return false
-        if (!authorized()) return false
-        archive = updated
-        return true
+        val updated = current.backup(archive, copy)
+        return if (updated != null && authorized()) {
+            archive = updated
+            true
+        } else {
+            false
+        }
     }
 
     suspend fun removeAccount(expected: StudioBackupArchive, ids: Set<String>): Boolean {
-        val updated = editor?.remove(expected, ids) ?: return false
-        if (!authorized()) return false
-        archive = updated
-        return true
+        val updated = editor?.remove(expected, ids)
+        return if (updated != null && authorized()) {
+            archive = updated
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -86,7 +92,11 @@ internal suspend fun readDefaultPrivateCursorDesigns(
         withContext(Dispatchers.IO) {
             val archive = it.bytes.inputStream().use(StudioBackupFiles::read)
             val scope = accountDesignScope(identity.account, "default")
-            val restored = PrivateCursorAutoRestore(archive, scope, authorized = ::authorized).apply {
+            val restored = PrivateCursorAutoRestore(
+                archive,
+                scope,
+                authorized = ::authorized
+            ).apply {
                 editor = DefaultAccountArchiveEditor(gateway, identity.session, ::authorized)
             }
             restored.takeIf { authorized() }
@@ -196,7 +206,8 @@ private fun AccountCopyChooser(
             if (restored.canRemoveAccount) {
                 removal = targets
             } else {
-                work.remove(targets.filter { it.key in presence.local }) { selected = selected - it }
+                val localTargets = targets.filter { it.key in presence.local }
+                work.remove(localTargets) { selected = selected - it }
             }
         },
         unresolved = presence.unresolved,
@@ -279,7 +290,8 @@ private class AccountCopyWork(
                 val selectedCurrent = rows.all { row ->
                     expected.metadata.saved.singleOrNull { it.id == row.pointer.id } == row.pointer
                 }
-                selectedCurrent && restored.removeAccount(expected, rows.map { it.pointer.id }.toSet())
+                val ids = rows.map { it.pointer.id }.toSet()
+                selectedCurrent && restored.removeAccount(expected, ids)
             }
             feedback.message = if (removed) null else R.string.account_design_remove_failed
             if (removed) done(rows.map { it.key }.toSet())

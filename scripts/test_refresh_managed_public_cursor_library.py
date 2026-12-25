@@ -49,6 +49,9 @@ class Candidate:
     def assert_current_main(self):
         pass
 
+    def assert_no_typed_event_index(self):
+        pass
+
     def read_context(self):
         return self.context
 
@@ -114,6 +117,42 @@ class FullPublicRefreshTest(TestCase):
                                             candidate=candidate, release=release, note=phases.append)
         self.assertEqual("github-refresh-candidate-preflight", phases[-1])
         self.assertFalse(self.trace)
+
+    def test_typed_event_index_blocks_refresh_before_any_write(self):
+        release = Release(self.old_files, self.trace)
+        candidate = Candidate(({self.old: "# Old page\n"}, {}, self.ledger), self.trace)
+        candidate.assert_no_typed_event_index = Mock(side_effect=Unavailable())
+        candidate.read_context = Mock(side_effect=AssertionError("must not read legacy context"))
+        phases = []
+        with self.assertRaises(Unavailable):
+            refresh_existing_public_library(self.bundle, assert_fresh=self.fresh,
+                                            candidate=candidate, release=release, note=phases.append)
+        candidate.assert_no_typed_event_index.assert_called_once_with()
+        candidate.read_context.assert_not_called()
+        self.assertEqual("github-refresh-typed-event-index", phases[-1])
+        self.assertEqual(self.old_files, release.assets)
+        self.assertFalse(self.trace)
+        self.assertIsNone(candidate.staged)
+
+    def test_typed_event_index_presence_fails_closed_without_reading_payload(self):
+        sink = ManagedPublicCandidate(Mock(), "a" * 40)
+        sink.assert_current_main = Mock()
+        sink._tree_for = Mock(return_value="b" * 40)
+        sink._subtree = Mock(return_value="c" * 40)
+        sink._entries = Mock(return_value={"unrelated": {}})
+        sink._text = Mock(side_effect=AssertionError("no typed ledger read"))
+        sink.assert_no_typed_event_index()
+        sink._subtree.assert_called_with("b" * 40, "docs")
+        sink._entries.assert_called_with("c" * 40)
+        for unknown in ({"mode": "100644", "type": "blob"},
+                        {"mode": "040000", "type": "tree"}, {}):
+            sink._entries.return_value = {"community-cursor-event-index.json": unknown}
+            with self.subTest(entry=unknown), self.assertRaises(Unavailable):
+                sink.assert_no_typed_event_index()
+        sink._subtree.return_value = None
+        with self.assertRaises(Unavailable):
+            sink.assert_no_typed_event_index()
+        sink._text.assert_not_called()
 
     def test_refresh_targets_only_exact_main_scoped_ref(self):
         gh = Mock()

@@ -121,18 +121,24 @@ class RegularPublicationHandoff internal constructor(
     /** No identity or nonce leaves this owner-bound read. Unknown is intentionally fail-closed. */
     suspend fun deliveryStatus(owner: String, slot: Int, incarnation: String): RegularGalleryDelivery {
         if (!owns(owner) || slot !in 1..10) return RegularGalleryDelivery.Unknown
-        val pending = try {
-            withContext(Dispatchers.IO) { synchronized(diskLock) { store.read(owner, slot) } }
+        val observed = try {
+            withContext(Dispatchers.IO) {
+                synchronized(diskLock) {
+                    val pending = store.read(owner, slot)
+                    when {
+                        pending?.incarnation == incarnation -> RegularGalleryDelivery.Pending
+                        pending != null -> RegularGalleryDelivery.Unknown
+                        accepted[owner to slot] == incarnation -> RegularGalleryDelivery.Accepted
+                        else -> RegularGalleryDelivery.Unknown
+                    }
+                }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return RegularGalleryDelivery.Unknown
         }
-        if (!owns(owner)) return RegularGalleryDelivery.Unknown
-        if (pending != null) return if (pending.incarnation == incarnation) RegularGalleryDelivery.Pending else RegularGalleryDelivery.Unknown
-        return synchronized(diskLock) {
-            if (accepted[owner to slot] == incarnation) RegularGalleryDelivery.Accepted else RegularGalleryDelivery.Unknown
-        }
+        return if (owns(owner)) observed else RegularGalleryDelivery.Unknown
     }
 
     /** Explicit recovery of an already-current owned item, never creates or changes a receipt. */

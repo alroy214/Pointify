@@ -81,7 +81,8 @@ internal class StudioBackupOperations(context: Context) {
         val state = store.states.first()
         val linked = state.linkedAccountCopy(key)
         if (linked != null) return@withContext true
-        if (state.hasUnlinkedAccountCandidate(archive.metadata.saved.single())) return@withContext false
+        val source = archive.metadata.saved.single()
+        if (state.hasUnlinkedAccountCandidate(source)) return@withContext false
         restoreLinkedCopy(archive, key, authorized)
         true
     }
@@ -126,12 +127,10 @@ internal class StudioBackupOperations(context: Context) {
             val id = local.design.imageId
             if (id == null) emptyMap() else mapOf(id to images.exportBytes(id))
         }
-        if (!authorized()) return false
-        val accepted = backup(
+        val accepted = authorized() && backup(
             AccountCopyBackup(pointer, archive.images, local.copy(id = pointer.id), currentImages)
         )
-        if (!accepted || !authorized()) return false
-        val unchanged = withContext(Dispatchers.IO) {
+        val unchanged = accepted && authorized() && withContext(Dispatchers.IO) {
             currentImages.all { (id, bytes) -> images.exportBytes(id).contentEquals(bytes) }
         }
         return unchanged && removeAfterAccountAck(key, local, authorized)
@@ -183,7 +182,7 @@ internal fun StudioState.verifiedAccountCopy(key: String, source: SavedPointer):
     }
 }
 
-/** A matching unlinked candidate is unresolved, not proof of provenance or permission to duplicate. */
+/** A possible unlinked match is unresolved, not proof of provenance or permission to duplicate. */
 internal fun StudioState.hasUnlinkedAccountCandidate(source: SavedPointer): Boolean {
     val linkedIds = accountDesignCopies.values.map { it.substringBefore('|') }.toSet()
     return saved.any { local ->

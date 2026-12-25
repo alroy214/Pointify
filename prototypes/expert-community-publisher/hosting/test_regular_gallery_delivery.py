@@ -843,6 +843,44 @@ class SharedCreatorPublicationTest(unittest.TestCase):
             self.assertFalse(callback({"kind": "regular", "stableId": stable}))
         self.assertEqual(requests, [INSTALL, DISPATCH])
 
+    def test_authenticated_current_owner_redrive_only_once_after_verified_prewrite_failure(self):
+        from regular_event_runtime import _typed_post_commit
+        from regular_downstream_outcome import COLLECTION, record_verified_workflow_phase
+        for accepted in (True, False):
+            with self.subTest(accepted=accepted):
+                db = self.new_fixture()
+                exact, retirement = Mock(return_value=True), Mock(return_value=True)
+                callback = _typed_post_commit(db, exact, retirement)
+                renderer = Mock(side_effect=fixture_render)
+                self.assertEqual(invoke(db, callback, "finalize", creator_enrollment=True,
+                                        finalize_receipt=True, render=renderer)[1]["delivery"], "accepted")
+                raw = exact.call_args.args[0].dispatch_inputs()["event"]
+                original = dict(db.rows)
+                source = "a" * 40
+                self.assertTrue(record_verified_workflow_phase(db, raw, source, "10", "begun"))
+                self.assertTrue(record_verified_workflow_phase(db, raw, source, "10", "prewrite_failed"))
+                # Native automatic nonce wakes and ordinary reconciliation are not an explicit owner Retry.
+                self.assertEqual(invoke(db, callback, "finalize", finalize_receipt=True, render=renderer)[1]["delivery"], "accepted")
+                exact.assert_called_once()
+                self.assertEqual(invoke(db, callback, "finalize", body_override={"incarnation":"1797724801:0","deliveryReceipt":1})[0], "409 Conflict")
+                exact.assert_called_once()
+                exact.return_value = accepted
+                body = {"incarnation":INCARNATION,"deliveryReceipt":1}
+                expected = "accepted" if accepted else "pending"
+                self.assertEqual(invoke(db, callback, "finalize", body_override=body, render=renderer)[1]["delivery"], expected)
+                self.assertEqual(exact.call_count, 2)
+                self.assertEqual(exact.call_args.args[0].dispatch_inputs()["event"], raw)
+                self.assertEqual(renderer.call_count, 1)
+                retirement.assert_not_called()
+                self.assertEqual({k:v for k,v in db.rows.items() if k[0] != COLLECTION}, original)
+                self.assertEqual(invoke(db, callback, "finalize", body_override=body, render=renderer)[1]["delivery"], "accepted")
+                self.assertEqual(exact.call_count, 2)
+                if accepted:
+                    self.assertTrue(record_verified_workflow_phase(db, raw, "b"*40, "11", "begun"))
+                    self.assertTrue(record_verified_workflow_phase(db, raw, "b"*40, "11", "prewrite_failed"))
+                    invoke(db, callback, "finalize", body_override=body, render=renderer)
+                    self.assertEqual(exact.call_count, 2)
+
     def test_typed_native_current_and_positively_retired_are_disjoint(self):
         from regular_event_runtime import _typed_post_commit
         from regular_firestore_contract import attempt_regular_delivery

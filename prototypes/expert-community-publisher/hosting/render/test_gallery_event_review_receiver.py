@@ -11,6 +11,7 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 import gallery_event_review_receiver as receiver
+from render_wsgi import create_render_wsgi, CURRENT_REGULAR_REVIEW
 from gallery_event_app_sender import ACTOR_ID, INSTALL, REPO_ID, REPOSITORY
 from gallery_event_review_transport import PULLS, create_normal_review
 from regular_event_runtime import _result
@@ -101,7 +102,7 @@ class CurrentReviewTest(unittest.TestCase):
         response.geturl=lambda:request.full_url
         return response
 
-    def request(self, *, override=None, enabled=True):
+    def request(self, *, override=None, enabled=True, mounted=True):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -110,8 +111,12 @@ class CurrentReviewTest(unittest.TestCase):
         def create(observe,*,enabled=False):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
         app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=self,native=self.native,create=create)
+        self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
+        router=create_render_wsgi(lambda *_: self.fail("wrong route"),
+            gallery=lambda *_: self.fail("generic gallery fallback"),
+            current_regular_review=app if mounted else None)
         status=[]
-        body=b"".join(app(env,lambda s,h:status.append(s)))
+        body=b"".join(router(env,lambda s,h:status.append(s)))
         return status[0],json.loads(body)
 
     def test_exact_signed_event_to_normal_pr(self):
@@ -125,6 +130,7 @@ class CurrentReviewTest(unittest.TestCase):
         self.assertEqual(self.request(override={"run_id":"124"})[0],"403 Forbidden")
         self.assertEqual(self.request(override={"sha":"f"*40})[0],"403 Forbidden")
         self.assertEqual(self.request(enabled=False)[0],"404 Not Found")
+        self.assertEqual(self.request(mounted=False)[0],"404 Not Found")
         self.assertEqual(self.calls,[])
         self.assertEqual(self.native_calls,0)
 

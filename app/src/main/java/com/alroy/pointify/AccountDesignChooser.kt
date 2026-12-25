@@ -21,7 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -44,7 +47,8 @@ internal fun AccountDesignList(
     archive: StudioBackupArchive,
     rows: List<AccountCopyRow>,
     actions: AccountCopyActions,
-    dismiss: () -> Unit
+    dismiss: () -> Unit,
+    feedback: Int? = null
 ) {
     val selected = rows.filter { it.key in actions.selected }
     AlertDialog(
@@ -60,6 +64,10 @@ internal fun AccountDesignList(
                     items(rows, key = { it.key }) { AccountDesignRow(archive, it, actions) }
                 }
                 if (selected.isNotEmpty()) AccountBulkActions(selected, actions)
+                feedback?.let { BackupResultStatus(it) }
+                if (actions.enabled && !actions.canRemoveAccount && !actions.canRemoveDevice) {
+                    Text(stringResource(R.string.account_design_remove_unavailable))
+                }
             }
         },
         confirmButton = {
@@ -70,16 +78,17 @@ internal fun AccountDesignList(
 
 @Composable
 private fun AccountBulkActions(selected: List<AccountCopyRow>, actions: AccountCopyActions) {
-    val downloads = selected.filterNot { it.key in actions.local }
+    val downloads = selected.filterNot { it.key in actions.local || it.key in actions.unresolved }
     Row {
-        TextButton(
-            enabled = actions.enabled && downloads.isNotEmpty(),
-            onClick = { actions.download(downloads) }
-        ) {
-            Text(stringResource(R.string.account_design_download_selected))
+        if (downloads.isNotEmpty()) {
+            TextButton(enabled = actions.enabled, onClick = { actions.download(downloads) }) {
+                Text(stringResource(R.string.account_design_download_selected))
+            }
         }
-        TextButton(enabled = actions.enabled, onClick = { actions.remove(selected) }) {
-            Text(stringResource(R.string.account_design_remove_selected))
+        if (selected.any(actions::canRemove)) {
+            TextButton(enabled = actions.enabled, onClick = { actions.remove(selected) }) {
+                Text(stringResource(R.string.account_design_remove_selected))
+            }
         }
     }
 }
@@ -95,26 +104,30 @@ private fun AccountDesignRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 4.dp)
         ) {
+            val select = stringResource(R.string.account_design_select, row.pointer.name)
             Checkbox(
                 checked = row.key in actions.selected,
                 onCheckedChange = { actions.select(row.key) },
                 enabled = actions.enabled,
-                modifier = Modifier.semantics { contentDescription = row.pointer.name }
+                modifier = Modifier.semantics { contentDescription = select }
             )
             AccountPointerThumbnail(archive, row.pointer)
-            Text(
-                row.pointer.name,
-                Modifier.weight(1f).padding(horizontal = 8.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(row.pointer.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    accountPresenceLabel(row, actions),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             AccountDownloadOrStatus(row, actions)
-            val remove = stringResource(R.string.account_design_remove_selected)
-            IconButton(
-                onClick = { actions.remove(listOf(row)) },
-                enabled = actions.enabled,
-                modifier = Modifier.semantics { contentDescription = remove }
-            ) { ActionGlyph(StudioGlyph.Remove) }
+            if (actions.canRemove(row)) {
+                val remove = stringResource(R.string.account_design_remove_selected)
+                IconButton(
+                    onClick = { actions.remove(listOf(row)) },
+                    enabled = actions.enabled,
+                    modifier = Modifier.semantics { contentDescription = remove }
+                ) { ActionGlyph(StudioGlyph.Remove) }
+            }
         }
     }
 }
@@ -133,6 +146,12 @@ private fun AccountDownloadOrStatus(row: AccountCopyRow, actions: AccountCopyAct
                 ActionGlyph(StudioGlyph.Info)
             }
         }
+    } else if (row.key in actions.unresolved) {
+        val label = stringResource(R.string.account_design_device_unknown)
+        Box(
+            Modifier.size(48.dp).semantics { contentDescription = label },
+            contentAlignment = Alignment.Center
+        ) { ActionGlyph(StudioGlyph.Info) }
     } else {
         val label = stringResource(R.string.backup_copy_account_design, row.pointer.name)
         IconButton(
@@ -141,6 +160,17 @@ private fun AccountDownloadOrStatus(row: AccountCopyRow, actions: AccountCopyAct
             modifier = Modifier.semantics { contentDescription = label }
         ) { ActionGlyph(StudioGlyph.Import) }
     }
+}
+
+@Composable
+private fun accountPresenceLabel(row: AccountCopyRow, actions: AccountCopyActions): String {
+    val device = when {
+        row.key in actions.exact -> R.string.account_design_on_device
+        row.key in actions.local -> R.string.account_design_device_changed
+        row.key in actions.unresolved -> R.string.account_design_device_unknown
+        else -> R.string.account_design_not_on_device
+    }
+    return stringResource(R.string.account_design_presence, stringResource(device))
 }
 
 @Composable
@@ -171,27 +201,46 @@ internal fun AccountRemovalDialog(
     selection: List<AccountCopyRow>,
     local: Set<String>,
     enabled: Boolean,
+    canRemoveDevice: Boolean,
+    canRemoveAccount: Boolean,
     dismiss: () -> Unit,
-    remove: (List<AccountCopyRow>) -> Unit
+    removeDevice: (List<AccountCopyRow>) -> Unit,
+    removeAccount: (List<AccountCopyRow>) -> Unit
 ) {
     val targets = selection.filter { it.key in local }
+    val localAction = canRemoveDevice && targets.isNotEmpty()
+    var confirming by remember(selection) { mutableStateOf(!localAction && canRemoveAccount) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.account_design_remove_selected)) },
         text = {
-            Column {
-                Text(stringResource(R.string.account_design_remove_device_confirm, targets.size))
-                TextButton(onClick = {}, enabled = false) {
-                    Text(stringResource(R.string.account_design_server_unavailable))
+            if (confirming) {
+                Text(stringResource(R.string.account_design_remove_account_confirm))
+            } else if (localAction || canRemoveAccount) {
+                Column {
+                    if (localAction) {
+                        TextButton(enabled = enabled, onClick = { removeDevice(targets) }) {
+                            Text(stringResource(R.string.account_design_remove_device))
+                        }
+                    }
+                    if (canRemoveAccount) {
+                        TextButton(enabled = enabled, onClick = { confirming = true }) {
+                            Text(stringResource(R.string.account_design_remove_account))
+                        }
+                    }
                 }
+            } else {
+                Text(stringResource(R.string.account_design_remove_unavailable))
             }
         },
         dismissButton = {
             TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
         },
         confirmButton = {
-            TextButton(enabled = enabled && targets.isNotEmpty(), onClick = { remove(targets) }) {
-                Text(stringResource(R.string.account_design_remove_device))
+            if (confirming && canRemoveAccount) {
+                TextButton(enabled = enabled, onClick = { removeAccount(selection) }) {
+                    Text(stringResource(R.string.account_design_remove_account))
+                }
             }
         }
     )

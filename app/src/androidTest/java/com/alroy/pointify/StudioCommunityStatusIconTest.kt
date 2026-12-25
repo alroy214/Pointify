@@ -98,7 +98,9 @@ class StudioCommunityStatusIconTest {
             }
         }
         openHint()
-        compose.onNodeWithText(text(R.string.editor_community_cancel_upload_title)).assertIsDisplayed()
+        compose.onNodeWithText(
+            text(R.string.editor_community_cancel_upload_title)
+        ).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.editor_community_hint_uploading)).assertDoesNotExist()
         compose.onNodeWithTag("studio-community-hint-continue").performClick()
         compose.onNodeWithTag("studio-community-hint").assertDoesNotExist()

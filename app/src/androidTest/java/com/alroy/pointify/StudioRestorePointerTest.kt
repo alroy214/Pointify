@@ -30,6 +30,7 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -72,6 +73,10 @@ class StudioRestorePointerConfirmationTest {
     fun supportedActionRequiresConfirmationAndCannotRestoreIfSupportDisappears() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = StudioStore(context)
+        // Match installed StudioViewModel ownership: one image store for the test session.
+        // Recreating it in setContent replaces the pointer coordinator and disposes its
+        // lifecycle observer every time the persisted state recomposes.
+        val images = LocalImages(context)
         val original = runBlocking { store.states.first() }
         val active = PointerRequest(PointerDesign(), 1f)
         val saved = SavedPointer("restore-fixture", "Restore fixture", active.design)
@@ -88,9 +93,14 @@ class StudioRestorePointerConfirmationTest {
                 MaterialTheme {
                     // Use the same persisted-state flow as the installed activity. A blocking
                     // Flow.first timeout cannot drive Compose idleness on busy emulator lanes.
-                    val state by store.states.collectAsState(initial = fixture)
+                    // Keep the DataStore emission on the Android UI dispatcher instead of
+                    // resuming the test recomposer on the IO writer thread.
+                    val state by store.states.collectAsState(
+                        initial = fixture,
+                        context = Dispatchers.Main.immediate
+                    )
                     SideEffect { stablyDisplayed.set(state) }
-                    Studio(state, store, LocalImages(context), engine)
+                    Studio(state, store, images, engine)
                 }
             }
             compose.openActualSettings()

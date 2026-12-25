@@ -203,7 +203,7 @@ private fun AccountCopyChooser(
         canRemoveDevice = restored.canRemoveDevice,
         canRemoveAccount = restored.canRemoveAccount
     )
-    AccountDesignList(archive, rows, actions, dismiss)
+    AccountDesignList(archive, rows, actions, dismiss, feedback.message)
     if (removal.isNotEmpty()) {
         AccountRemovalDialog(
             selection = removal,
@@ -276,7 +276,10 @@ private class AccountCopyWork(
         if (!restored.canRemoveAccount) return
         executor.run(R.string.backup_restore_failed) {
             val removed = recoverOperation(onFailure = { false }) {
-                restored.removeAccount(expected, rows.map { it.pointer.id }.toSet())
+                val selectedCurrent = rows.all { row ->
+                    expected.metadata.saved.singleOrNull { it.id == row.pointer.id } == row.pointer
+                }
+                selectedCurrent && restored.removeAccount(expected, rows.map { it.pointer.id }.toSet())
             }
             feedback.message = if (removed) null else R.string.account_design_remove_failed
             if (removed) done(rows.map { it.key }.toSet())

@@ -204,8 +204,10 @@ internal fun StudioState.hasUnlinkedAccountCandidate(source: SavedPointer): Bool
     val linkedIds = accountDesignCopies.values.map { it.substringBefore('|') }.toSet()
     return saved.any { local ->
         val similar = local.id == source.id || local.name == source.name ||
-            ((local.design.imageId == null) == (source.design.imageId == null) &&
-                local.design.sameRestoredRecipeDesign(source.design, local.design.imageId))
+            (
+                (local.design.imageId == null) == (source.design.imageId == null) &&
+                    local.design.sameRestoredRecipeDesign(source.design, local.design.imageId)
+            )
         local.id !in linkedIds && similar
     }
 }

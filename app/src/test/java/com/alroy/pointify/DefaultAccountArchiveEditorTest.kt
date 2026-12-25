@@ -37,7 +37,8 @@ class DefaultAccountArchiveEditorTest {
     @Test
     fun selectedMemberDriftAndAccountChangeNeverWrite() = runBlocking {
         val fixture = Fixture()
-        fixture.gateway.replace(fixture.archive.copy(images = mapOf(fixture.imageId to byteArrayOf(9))))
+        val changedImage = mapOf(fixture.imageId to byteArrayOf(9))
+        fixture.gateway.replace(fixture.archive.copy(images = changedImage))
         assertNull(fixture.editor.remove(fixture.archive, setOf(fixture.first.id)))
         assertEquals(0, fixture.gateway.writes)
         fixture.gateway.replace(fixture.archive)
@@ -52,7 +53,10 @@ class DefaultAccountArchiveEditorTest {
         val localId = UUID.randomUUID().toString()
         val current = fixture.first.copy(design = fixture.first.design.copy(imageId = localId))
         val existing = AccountCopyBackup(
-            fixture.first, fixture.archive.images, current, mapOf(localId to fixture.imageBytes)
+            fixture.first,
+            fixture.archive.images,
+            current,
+            mapOf(localId to fixture.imageBytes)
         )
         assertNotNull(fixture.editor.backup(fixture.archive, existing))
         assertEquals(0, fixture.gateway.writes)
@@ -79,7 +83,10 @@ class DefaultAccountArchiveEditorTest {
             design = fixture.first.design.copy(microPointer = true).validated()
         )
         assertTrue(changed.design.microPointer)
-        val unencodable = missingImage.copy(current = changed, currentImages = fixture.archive.images)
+        val unencodable = missingImage.copy(
+            current = changed,
+            currentImages = fixture.archive.images
+        )
         assertNull(fixture.editor.backup(fixture.archive, unencodable))
         assertEquals(0, fixture.gateway.writes)
     }
@@ -168,8 +175,10 @@ class DefaultAccountArchiveEditorTest {
             afterSave()
         }
 
-        override suspend fun delete(session: CloudBackupSession, expectedRevision: CloudBackupRevision) =
-            error("Whole archive deletion is forbidden")
+        override suspend fun delete(
+            session: CloudBackupSession,
+            expectedRevision: CloudBackupRevision
+        ) = error("Whole archive deletion is forbidden")
 
         private fun snapshot(archive: StudioBackupArchive): CloudBackupSnapshot {
             val bytes = ByteArrayOutputStream().also { output ->

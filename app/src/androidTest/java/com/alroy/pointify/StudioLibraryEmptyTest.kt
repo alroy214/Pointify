@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PresetStyle
+import com.alroy.pointify.core.Presets
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,6 +71,45 @@ class StudioLibraryEmptyTest {
             assertNull(style.value)
         }
         browse.assertDoesNotExist()
+    }
+
+    @Test
+    fun savedDesignsStripShowsTwoItemsAndReversesChronologicalOrderInRtl() {
+        val designs = Presets.all.take(4)
+        val width = mutableStateOf(320.dp)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    Column(Modifier.width(width.value).verticalScroll(rememberScrollState())) {
+                        HomeSavedDesignStrip(
+                            state = StudioState(saved = designs),
+                            images = LocalImages(LocalContext.current),
+                            actions = DesignActions(emptySet(), true, {}, {}, {}),
+                            choose = {}, favorite = {}
+                        )
+                    }
+                }
+            }
+        }
+        fun card(index: Int) = compose.onNodeWithTag("home-saved-card-${designs[index].id}")
+        fun verifyPair(first: Int, second: Int, hidden: Int) {
+            val strip = compose.onNodeWithTag("home-my-designs-carousel").fetchSemanticsNode().boundsInRoot
+            val a = card(first).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val b = card(second).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals(a.width, b.width, 1.5f)
+            assertEquals(strip.right, a.right, 1.5f)
+            assertEquals(strip.left, b.left, 1.5f)
+            card(hidden).assertIsNotDisplayed()
+        }
+        val sort = compose.onNodeWithTag("home-my-designs-sort")
+        for (windowWidth in listOf(320.dp, 600.dp)) {
+            compose.runOnIdle { width.value = windowWidth }
+            verifyPair(3, 2, 1)
+            card(0).performScrollTo().assertIsDisplayed()
+            sort.performClick()
+            verifyPair(0, 1, 2)
+            sort.performClick()
+        }
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.alroy.pointify.community.firebase
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -100,6 +101,52 @@ class RegularFinalizeWakeReceiptTest {
         assertEquals(listOf(receipt.nonce, receipt.nonce), calls)
         assertEquals(receipt, store.read("owner-a", 3))
         assertEquals(RegularGalleryDelivery.Unknown, handoff.deliveryStatus("owner-a", 3, "100:1"))
+    }
+
+    @Test fun explicitRecoveryUsesOnlyExistingSlotIncarnationAndNeverCreatesNonce() = runBlocking {
+        val body = exactRegularRecoveryBody(2, "100:1")
+        assertEquals(setOf("incarnation", "deliveryReceipt"), body.keys().asSequence().toSet())
+        assertEquals("100:1", body.getString("incarnation"))
+        assertEquals(1, body.getInt("deliveryReceipt"))
+        assertFalse(body.has("candidateNonce"))
+        val store = MemoryStore()
+        val owner = "owner-a"
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val calls = mutableListOf<Triple<String, Int, String>>()
+        val handoff = RegularPublicationHandoff(this, { it == owner }, store) { _, _, _ -> error("not a new publication") }
+        suspend fun request(uid: String, slot: Int, incarnation: String): Boolean {
+            calls += Triple(uid, slot, incarnation)
+            started.complete(Unit)
+            release.await()
+            return true
+        }
+        assertEquals(RegularGalleryDelivery.Unknown, handoff.recoverExact("owner-b", 2, "100:1", ::request))
+        assertEquals(RegularGalleryDelivery.Unknown, handoff.recoverExact(owner, 11, "100:1", ::request))
+        val first = async { handoff.recoverExact(owner, 2, "100:1", ::request) }
+        started.await()
+        assertEquals(RegularGalleryDelivery.Pending, handoff.recoverExact(owner, 2, "100:1", ::request))
+        release.complete(Unit)
+        assertEquals(RegularGalleryDelivery.Accepted, first.await())
+        assertEquals(RegularGalleryDelivery.Accepted, handoff.recoverExact(owner, 2, "100:1", ::request))
+        assertEquals(listOf(Triple(owner, 2, "100:1")), calls)
+        assertEquals(null, store.read(owner, 2))
+    }
+
+    @Test fun explicitRecoveryDoesNotReplacePendingReceiptOrAcceptRejectedSource() = runBlocking {
+        val store = MemoryStore()
+        val owner = "owner-a"
+        val handoff = RegularPublicationHandoff(this, { it == owner }, store) { _, _, _ -> error("not a new publication") }
+        val receipt = handoff.remember(owner, 2, "100:1")
+        var attempts = 0
+        val request: suspend (String, Int, String) -> Boolean = { _, _, _ -> attempts++; false }
+        assertEquals(RegularGalleryDelivery.Pending, handoff.recoverExact(owner, 2, "100:1", request))
+        assertEquals(RegularGalleryDelivery.Unknown, handoff.recoverExact(owner, 2, "101:1", request))
+        assertEquals(0, attempts)
+        assertEquals(receipt, store.read(owner, 2))
+        assertEquals(RegularGalleryDelivery.Unknown, handoff.recoverExact(owner, 3, "101:1", request))
+        assertEquals(1, attempts)
+        assertEquals(null, store.read(owner, 3))
     }
 
     private class MemoryStore : RegularReceiptStore {

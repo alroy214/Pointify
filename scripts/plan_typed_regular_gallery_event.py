@@ -32,6 +32,9 @@ MAX_BODY = 400_000
 MAX_PNG = 262_144
 MAX_PROFILE = 2_048
 COLORS = frozenset("Black Charcoal Slate Silver White Ivory Red Coral Amber Gold Olive Emerald Mint Teal Aqua Blue Navy Violet Lavender Rose Brown".split())
+# Exact native creator_portfolio_enrollment.HANDLE with public @ prefix.
+CREATOR_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
+                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
 SHAPES = frozenset(("Arrow", "Classic Arrow", "Slim Arrow", "Link Hand", "Text Beam", "Dot", "Ring", "Diamond", "Triangle", "Cross", "Modern DeX"))
 
 
@@ -90,7 +93,7 @@ def validate_receipt(raw, value):
              and meta["creatorAlias"] == wire["creatorAlias"] and meta["publicationId"] == wire["publicationId"]
              and meta["namePolicy"] == "regular-color-shape-v1"
              and type(meta["title"]) is str and meta["title"] in {c + " " + s for c in COLORS for s in SHAPES}
-             and _matches(meta["creatorName"], re.compile(r"[a-z][a-z0-9_]{2,63}"))
+             and _matches(meta["creatorName"], CREATOR_NAME)
              and _matches(meta["publishedAt"], re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{9}Z")))
     png, profile = _asset(value, "png", MAX_PNG), _asset(value, "profile", MAX_PROFILE)
     commitment = _hash({"domain": "pointify-gallery-content-v2", "kind": "regular",

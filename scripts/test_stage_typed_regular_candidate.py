@@ -1,5 +1,8 @@
 """Offline typed writer regressions. No real network or credentials."""
 from copy import deepcopy
+from io import BytesIO
+from email.message import Message
+import json
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -42,10 +45,50 @@ class WriterTest(TestCase):
         self.assertEqual(previous[self.old + ".png"], self.release.assets[self.old + ".png"])
         self.assertNotIn(self.old, files[LEDGER])
         creator = writer._creator_path("a" * 32)
-        self.assertIn("fixture_creator", files[creator])
+        self.assertIn("lunar_otter_1234", files[creator])
         self.assertIn(self.stem, files[creator])
         self.assertIn("Mint Arrow", files[writer.INDEX])
         self.assertEqual(len(writer._read_events(files[writer.EVENT_LEDGER])), 1)
+
+    def test_protected_current_stage_to_exact_review_and_duplicate(self):
+        env=writer.EVENT_IDENTITY|{writer.WRITE_FLAG:"1",writer.REVIEW_FLAG:"1",
+             "GITHUB_SHA":"a"*40,"GITHUB_WORKFLOW_SHA":"a"*40,"GITHUB_RUN_ID":"123",
+             "POINTIFY_LIBRARY_EVENT":self.raw}
+        fake_jwt="eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.Zml4dHVyZQ"
+        def transport(req,timeout):
+            self.trace.append(("review",req.get_method()))
+            self.assertEqual(req.full_url,writer.REVIEW_ENDPOINT)
+            self.assertEqual(req.headers["Authorization"],"Bearer "+fake_jwt)
+            self.assertEqual(json.loads(req.data),{"wire":json.loads(self.raw),"source":"a"*40,"commit":"b"*40,"runId":"123"})
+            raw=b'{"status":"review_created","number":42}'
+            response=BytesIO(raw)
+            response.status=200
+            response.geturl=lambda:writer.REVIEW_ENDPOINT
+            response.headers=Message()
+            response.headers["Content-Type"]="application/json"
+            response.headers["Content-Length"]=str(len(raw))
+            return response
+        mint=Mock(return_value=fake_jwt)
+        def review(e,raw,commit):
+            return writer.request_exact_review(e,raw,commit,mint=mint,request=transport)
+        self.assertEqual(writer.stage_and_request_review(env,stage=lambda _:self.run_stage(),review=review),42)
+        self.assertEqual([item[0] for item in self.trace],["upload","upload","stage","review"])
+        mint.assert_called_once_with(env,writer.AUDIENCE)
+        # Exact committed duplicate never stages or calls review again.
+        files=self.candidate.staged[0]
+        pages={p.rsplit("/",1)[1][:-3]:b for p,b in files.items() if "/cursors/" in p}
+        creators={p:b for p,b in files.items() if "/creators/" in p}
+        self.context=(files[writer.INDEX],pages,creators,files[LEDGER],files[writer.EVENT_LEDGER])
+        self.trace.clear()
+        self.assertIsNone(writer.stage_and_request_review(env,stage=lambda _:self.run_stage(),review=review))
+        self.assertFalse(self.trace)
+        mint.assert_called_once()
+        denied=env|{writer.REVIEW_FLAG:"0"}
+        with self.assertRaises(writer.Unavailable):
+            writer.stage_and_request_review(denied,stage=lambda _:self.fail("disabled stage"),review=review)
+        with self.assertRaises(writer.Unavailable):
+            writer.request_exact_review(env|{"GITHUB_WORKFLOW_SHA":"d"*40},self.raw,"b"*40,mint=mint,request=transport)
+        mint.assert_called_once()
 
     def test_duplicate_on_exact_main_never_writes(self):
         self.run_stage()
@@ -102,7 +145,7 @@ class WriterTest(TestCase):
         self.receipt = wire.validate_receipt(self.raw, response)
 
     def test_exact_historical_bridge_preserves_reserved_block_and_expert(self):
-        self._bridge_receipt(writer.BRIDGE_NAME)
+        self._bridge_receipt("@" + writer.BRIDGE_NAME)
         path = writer._creator_path(writer.BRIDGE_ALIAS)
         present = ("# pixel_otter_0260\n\n## Regular\n\n<!-- pointify-reviewed-original-trio:start -->\n\n"
                    "No cursors listed in this category yet.\n\n<!-- pointify-reviewed-original-trio:end -->\n\n## Expert\n\nOriginal bytes\n")
@@ -115,11 +158,11 @@ class WriterTest(TestCase):
         self.assertNotIn("creator_" + writer.BRIDGE_ALIAS, self.candidate.staged[0][writer.INDEX])
 
     def test_wrong_bridge_name_or_legacy_collision_never_uploads(self):
-        legacy = f"{writer.LIBRARY_DIR}/creators/fixture_creator/README.md"
-        self.context = (*self.context[:2], {legacy: "# fixture_creator\n"}, *self.context[3:])
+        legacy = f"{writer.LIBRARY_DIR}/creators/lunar_otter_1234/README.md"
+        self.context = (*self.context[:2], {legacy: "# lunar_otter_1234\n"}, *self.context[3:])
         with self.assertRaises(writer.Unavailable):
             self.run_stage()
-        self._bridge_receipt("another_creator")
+        self._bridge_receipt("@swift_fox_0001")
         with self.assertRaises(writer.Unavailable):
             self.run_stage()
         self.assertFalse(self.trace)

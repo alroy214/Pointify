@@ -16,7 +16,7 @@ class TypedEventPlanTest(TestCase):
         png_digest, profile_digest = sha256(self.png).hexdigest(), sha256(self.profile).hexdigest()
         self.meta = {"kind": "vector", "stem": "cursor-" + "c" * 64, "title": "Mint Arrow",
                      "namePolicy": "regular-color-shape-v1", "creatorAlias": alias,
-                     "creatorName": "fixture_creator", "publicationId": public,
+                     "creatorName": "@lunar_otter_1234", "publicationId": public,
                      "publishedAt": "2026-12-01T00:00:00.000000000Z"}
         event = {"schema": 2, "kind": "regular", "revision": 1, "visibility": "current", "fence": "d" * 64,
                  "wake": plan._hash({"domain": "pointify-public-regular-event-v2", "creatorAlias": alias,
@@ -89,15 +89,35 @@ class TypedEventPlanTest(TestCase):
                     plan.plan_from_workflow(valid | changes)
             mint.assert_not_called()
 
+    def test_actual_public_at_name_is_commitment_bound_and_finite(self):
+        self.assertEqual(self.receipt[0], plan._json(self.meta))
+        for name in ("lunar_otter_1234", "@any_user_words", "@@lunar_otter_1234", "@lunar_otter_123", "@swift_fox_0001"):
+            with self.subTest(name=name), self.assertRaises(plan.Unavailable):
+                plan.validate_receipt(self.raw, self.response | {"metadata":self.meta | {"creatorName":name}})
+
     def test_workflow_legacy_and_typed_are_mutually_exclusive(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/community-cursor-library-event.yml").read_text()
-        old, typed = workflow.split("  plan-typed-regular-candidate:")
+        old, typed_and_writer = workflow.split("  plan-typed-regular-candidate:")
+        typed, writer = typed_and_writer.split("  stage-and-review-current-regular:")
         self.assertIn("inputs.event == '' && vars.POINTIFY_LIBRARY_EVENT_STAGE_ENABLED == '1'", old)
         self.assertIn("inputs.wake == '' && inputs.event != ''", typed)
         self.assertIn("POINTIFY_LIBRARY_TYPED_EVENT_PLAN_ENABLED == '1'", typed)
         self.assertIn("contents: read", typed)
         self.assertNotIn("contents: write", typed)
         self.assertNotIn("stage_event_cursor_library_workflow.py", typed)
+        # Preserve the read-only planner checks, and separately pin the new
+        # create-only job to the exact existing protected App dispatch.
+        self.assertIn("!(vars.POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED == '1' && vars.POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED == '1')", typed)
+        self.assertIn("github.actor == 'pointify-gallery-events[bot]'", old)
+        self.assertIn("github.run_attempt == '1'", old)
+        self.assertIn("needs.prove-dispatch.result == 'success' && inputs.wake == '' && inputs.event != ''", writer)
+        self.assertIn("vars.POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED == '1' &&", writer)
+        self.assertIn("vars.POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED == '1'", writer)
+        self.assertIn("environment: pointify-preview-cursor-library-event-writer", writer)
+        self.assertIn("contents: write\n      id-token: write\n      pull-requests: read", writer)
+        self.assertNotIn("pull-requests: write", writer)
+        self.assertIn("run: python scripts/stage_typed_regular_candidate.py", writer)
+        self.assertNotIn("stage_event_cursor_library_workflow.py", writer)
 
 
 if __name__ == "__main__":

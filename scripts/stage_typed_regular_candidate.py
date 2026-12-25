@@ -34,6 +34,7 @@ MAX_EVENT_LEDGER = 100_000
 WRITE_FLAG = "POINTIFY_LIBRARY_TYPED_EVENT_WRITER_ENABLED"
 REVIEW_FLAG = "POINTIFY_LIBRARY_TYPED_EVENT_REVIEW_ENABLED"
 REVIEW_ENDPOINT = "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/gallery/current-regular-review"
+WORKFLOW_PHASES = frozenset({"begun", "mutation_started", "prewrite_failed"})
 # Independently reviewed exact existing public alias and creator route (#744).
 BRIDGE_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
 BRIDGE_NAME = "pixel_otter_0260"
@@ -229,13 +230,14 @@ class TypedEventCandidate(ManagedPublicCandidate):
         super()._publish_candidate(tip, commit)
 
 
-def stage_one_current(raw, *, read_current_receipt, candidate, release):
+def stage_one_current(raw, *, read_current_receipt, candidate, release, before_mutation):
     """Independent authenticated receipt and fixed release; exactly two creates.
     Not mounted in any workflow. Never report staged review as publication success.
     A partial orphan or stale source requires separate review, no retry adoption.
     """
     note_typed_phase("event")
     wire = decode_typed_event(raw)
+    _need(callable(before_mutation))
     note_typed_phase("receipt-transport")
     first = read_current_receipt()
     note_typed_phase("baseline")
@@ -282,6 +284,9 @@ def stage_one_current(raw, *, read_current_receipt, candidate, release):
         fresh()
         note_typed_phase("upload-first" if ordinal == 0 else "upload-second")
         _need(name not in inventory and candidate._staging_tip() is None)
+        if ordinal == 0:
+            _need(before_mutation() is True)
+            note_typed_phase("upload-first")
         got, identity = _row_identity(release.upload_asset(release_id, name, payload))
         _need(got == name and identity[1:] == (len(payload), sha256(payload).hexdigest())
               and identity[0] not in {row[0] for row in inventory.values()})
@@ -301,13 +306,13 @@ def stage_one_current(raw, *, read_current_receipt, candidate, release):
 
 
 
-def stage_from_workflow(env):
+def stage_from_workflow(env, *, before_mutation=None):
     """Default-off, unmounted entry point for future exact writer review.
     Uses only existing App OIDC identity and existing fixed release writer scope.
     Caller must explicitly install a separate reviewed protected job; no CLI entry.
     """
     note_typed_phase("identity")
-    _need(env.get(WRITE_FLAG) == "1" and not env.get("POINTIFY_LIBRARY_WAKE")
+    _need(callable(before_mutation) and env.get(WRITE_FLAG) == "1" and not env.get("POINTIFY_LIBRARY_WAKE")
           and all(env.get(k) == v for k, v in EVENT_IDENTITY.items()))
     raw, commit, github_token = env.get("POINTIFY_LIBRARY_EVENT"), env.get("GITHUB_SHA"), env.get("GH_TOKEN")
     note_typed_phase("event")
@@ -319,7 +324,43 @@ def stage_from_workflow(env):
     token = _mint_job_token(env, AUDIENCE)
     candidate = TypedEventCandidate(GitHub(github_token, commit), commit, wire["event"]["wake"])
     return stage_one_current(raw, read_current_receipt=lambda: _read_receipt(raw, token),
-                             candidate=candidate, release=ManagedPublicRelease(github_token))
+                             candidate=candidate, release=ManagedPublicRelease(github_token),
+                             before_mutation=before_mutation)
+
+
+def _post_current_review(token, body, request):
+    open_request = request or build_opener(ProxyHandler({}), _NoRedirect()).open
+    req = Request(REVIEW_ENDPOINT, method="POST", data=body, headers={
+        "Authorization":"Bearer "+token, "Content-Type":"application/json",
+        "Accept":"application/json", "Cache-Control":"no-store",
+    })
+    with open_request(req, timeout=240) as reply:
+        lengths = reply.headers.get_all("Content-Length", [])
+        _need(reply.status == 200 and reply.geturl() == REVIEW_ENDPOINT
+              and reply.headers.get_content_type() == "application/json"
+              and not reply.headers.get_all("Content-Encoding") and not reply.headers.get_all("Transfer-Encoding")
+              and len(lengths)==1 and re.fullmatch(r"[1-9][0-9]{0,2}", lengths[0]) and int(lengths[0]) <= 256)
+        result_bytes=reply.read(int(lengths[0])+1)
+        _need(type(result_bytes) is bytes and len(result_bytes)==int(lengths[0]) and not reply.read(1))
+    return json.loads(result_bytes, object_pairs_hook=_pairs)
+
+
+def request_exact_phase(env, raw, phase, *, mint=_mint_job_token, request=None):
+    """One protected exact-run disposition; no new permission or endpoint."""
+    _need(env.get(WRITE_FLAG) == "1" and env.get(REVIEW_FLAG) == "1" and not env.get("POINTIFY_LIBRARY_WAKE")
+          and all(env.get(k) == v for k, v in EVENT_IDENTITY.items()))
+    source, run_id = env.get("GITHUB_SHA"), env.get("GITHUB_RUN_ID")
+    _need(_matches(source, COMMIT) and source == env.get("GITHUB_WORKFLOW_SHA")
+          and type(run_id) is str and re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+          and type(phase) is str and phase in WORKFLOW_PHASES and raw == env.get("POINTIFY_LIBRARY_EVENT"))
+    wire = decode_typed_event(raw)
+    token = mint(env, AUDIENCE)
+    _need(type(token) is str and 1 <= len(token) <= 8192 and _TOKEN.fullmatch(token))
+    body = _json({"wire": wire, "source": source, "runId": run_id, "phase": phase})
+    _need(1 <= len(body) <= 1100)
+    result = _post_current_review(token, body, request)
+    _need(type(result) is dict and result == {"status": "recorded"})
+    return True
 
 
 def request_exact_review(env, raw, commit, *, mint=_mint_job_token, request=None):
@@ -335,26 +376,13 @@ def request_exact_review(env, raw, commit, *, mint=_mint_job_token, request=None
     _need(type(token) is str and 1 <= len(token) <= 8192 and _TOKEN.fullmatch(token))
     body = _json({"wire":wire,"source":source,"commit":commit,"runId":run_id})
     _need(1 <= len(body) <= 1100)
-    open_request = request or build_opener(ProxyHandler({}), _NoRedirect()).open
-    req = Request(REVIEW_ENDPOINT, method="POST", data=body, headers={
-        "Authorization":"Bearer "+token, "Content-Type":"application/json",
-        "Accept":"application/json", "Cache-Control":"no-store",
-    })
-    with open_request(req, timeout=240) as reply:
-        lengths = reply.headers.get_all("Content-Length", [])
-        _need(reply.status == 200 and reply.geturl() == REVIEW_ENDPOINT
-              and reply.headers.get_content_type() == "application/json"
-              and not reply.headers.get_all("Content-Encoding") and not reply.headers.get_all("Transfer-Encoding")
-              and len(lengths)==1 and re.fullmatch(r"[1-9][0-9]{0,2}", lengths[0]) and int(lengths[0]) <= 256)
-        result_bytes=reply.read(int(lengths[0])+1)
-        _need(type(result_bytes) is bytes and len(result_bytes)==int(lengths[0]) and not reply.read(1))
-    result=json.loads(result_bytes, object_pairs_hook=_pairs)
+    result = _post_current_review(token, body, request)
     _need(type(result) is dict and set(result)=={"status","number"} and result["status"]=="review_created"
           and type(result["number"]) is int and result["number"]>0)
     return result["number"]
 
 
-def stage_and_request_review(env, *, stage=stage_from_workflow, review=request_exact_review):
+def stage_and_request_review(env, *, stage=stage_from_workflow, review=request_exact_review, phase=request_exact_phase):
     # Validate BOTH explicit gates and trusted run before any asset creation.
     note_typed_phase("identity")
     _need(env.get(WRITE_FLAG)=="1" and env.get(REVIEW_FLAG)=="1" and not env.get("POINTIFY_LIBRARY_WAKE")
@@ -364,12 +392,41 @@ def stage_and_request_review(env, *, stage=stage_from_workflow, review=request_e
     raw=env.get("POINTIFY_LIBRARY_EVENT")
     note_typed_phase("event")
     decode_typed_event(raw)
-    commit,state=stage(env)
-    if state=="duplicate":
-        _need(commit is None)
-        return None
-    note_typed_phase("candidate-ref")
-    _need(state=="staged-review" and _matches(commit,COMMIT) and commit!=env["GITHUB_SHA"])
+    note_typed_phase("handshake-begin")
+    _need(phase(env, raw, "begun") is True)
+    mutation_attempted = mutation_granted = False
+
+    def authorize_mutation():
+        nonlocal mutation_attempted, mutation_granted
+        _need(not mutation_attempted)
+        # Permanently close the prewrite-failure path before attempting the barrier.
+        # An uncertain response is not authority to write or to retry the barrier.
+        mutation_attempted = True
+        note_typed_phase("handshake-mutation")
+        _need(phase(env, raw, "mutation_started") is True)
+        mutation_granted = True
+        return True
+
+    try:
+        commit, state = stage(env, before_mutation=authorize_mutation)
+        if state == "duplicate":
+            _need(commit is None and not mutation_attempted)
+            return None
+        note_typed_phase("candidate-ref")
+        _need(mutation_granted and state == "staged-review" and _matches(commit, COMMIT)
+              and commit != env["GITHUB_SHA"])
+    except Exception:
+        if not mutation_attempted:
+            failure = typed_failure_phase()
+            try:
+                note_typed_phase("handshake-failure")
+                _need(phase(env, raw, "prewrite_failed") is True)
+                print("Pointify exact prewrite failure disposition recorded.", flush=True)
+            except Exception:
+                print("Pointify exact prewrite failure disposition unconfirmed.", flush=True)
+            finally:
+                note_typed_phase(failure)
+        raise
     # A rejected review is a failed handoff, never a success or a reason to restage.
     note_typed_phase("review")
     number=review(env,raw,commit)

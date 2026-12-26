@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,14 +71,15 @@ private fun ExpertGuestDetail(
             value = guestRead { thumbnails.credit(record) }.getOrNull()
         }
     }
-    val creatorProof by produceState<ExpertSourceCreator?>(null, thumbnails, record, mediaVerified) {
+    val context = LocalContext.current
+    val proofEnabled = remember(context) { loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true }
+    val creatorProof by produceState<ExpertSourceCreator?>(null, thumbnails, record, mediaVerified, proofEnabled) {
         value = null
-        if (mediaVerified && record.mime == "image/png") {
+        if (proofEnabled && mediaVerified && record.mime == "image/png") {
             value = guestRead { thumbnails.creatorProof(record) }.getOrNull()
         }
     }
     val creator = creatorProof?.takeIf { it.matches(record.id, record.digest) }
-    val context = LocalContext.current
     val title = verifiedExpertPngTitle(
         record.mime,
         record.digest,

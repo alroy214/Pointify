@@ -85,6 +85,7 @@ jobs:
           POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'true' || vars.POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE }}
           POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') && 'true' || vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
           POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') }}
+          POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery' && vars.POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS || 'false' }}
           POINTIFY_PREVIEW_REGULAR_PUBLICATION: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'required' || '' }}
           POINTIFY_PREVIEW_FIRESTORE_EXPERT_IMAGE_PAGING: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'true' || 'false' }}
           POINTIFY_PREVIEW_NAMED_CURSOR_PROFILES: ${{ (env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview' && github.event.pull_request.head.repo.full_name == github.repository)) && 'true' || 'false' }}
@@ -103,7 +104,7 @@ jobs:
           config_dir="$RUNNER_TEMP/pointify-preview-firebase"
           python3 prototypes/expert-repro/preview-firebase-config.py "$config_dir"
           if [[ "$POINTIFY_COMBINED_PREVIEW_REVIEW" == true ]]; then
-            python3 - "$config_dir/pointify-community-preview.json" "$POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE" <<'PY'
+            python3 - "$config_dir/pointify-community-preview.json" "$POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE" "$POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS" <<'PY'
           import json
           import sys
 
@@ -117,6 +118,12 @@ jobs:
           )
           if any(config.get(name) is not True for name in required):
               raise SystemExit("Required packaged combined Preview capability missing")
+          if config.get("enableExpertCreatorSourceAlias", False) is not (sys.argv[3] == "true"):
+              raise SystemExit("Unexpected packaged Expert creator source alias flag")
+          if sys.argv[3] == "true" and config.get("expertPublicationOrigin") != (
+              "https://pointify-expert-preview-backup.onrender.com"
+          ):
+              raise SystemExit("Unexpected Expert creator proof origin")
           if sys.argv[2] == "true" and (
               config.get("enableRegularDurableWakeReceipt") is not True or
               config.get("regularFinalizationOrigin") != "https://pointify-expert-preview-backup.onrender.com"

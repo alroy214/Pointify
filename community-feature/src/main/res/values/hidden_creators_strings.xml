@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="community_hidden_creators">Hidden creators</string>
+    <string name="community_hidden_creators">Hidden community creators</string>
     <string name="community_hidden_creators_empty">No hidden creators</string>
     <string name="community_hidden_creator_unknown">Creator unavailable</string>
     <string name="community_hidden_creator_restore">Restore</string>

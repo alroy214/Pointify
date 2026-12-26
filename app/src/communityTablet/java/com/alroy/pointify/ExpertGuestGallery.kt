@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,6 +54,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONException
 
@@ -98,6 +101,7 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         }
         check(experts.isEmpty() || records.isNotEmpty())
         check(records.map { it.first.id }.toSet().size == records.size)
+        currentCoroutineContext().ensureActive()
         active = records.toMap()
         records.map { it.first }
     }
@@ -107,9 +111,10 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             val page = readExpertGuestImagePage(cursor)
             require(page.next?.let(acceptNext) != false)
             val records = resolveExpertGuestPageAssets(page.ids)
-            if (cursor == null) active = emptyMap()
-            require(records.none { (recipe, _) -> active.keys.any { it.id == recipe.id } })
-            active = active + records
+            val prior = if (cursor == null) emptyMap() else active
+            require(records.none { (recipe, _) -> prior.keys.any { it.id == recipe.id } })
+            currentCoroutineContext().ensureActive()
+            active = prior + records
             ExpertImagePage(records.map { it.first }, page.next)
         }
 
@@ -127,6 +132,7 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             cursor = page.next
             pages++
         } while (cursor != null && pages < count)
+        currentCoroutineContext().ensureActive()
         active = staged.active
         return ExpertImageWindow(records, cursor, pages, usedCursors)
     }
@@ -168,7 +174,7 @@ internal class ExpertGuestFeed(
         pending = scope.launch {
             try {
                 val loaded = guestRead { active.recent() }
-                if (loaded != recent) {
+                if (revision == wantedRevision && loaded != recent) {
                     invalidAnimations = emptySet()
                     recent = loaded
                 }
@@ -234,7 +240,7 @@ internal fun ExpertGuestGallery(
         }
     }
     val scroll = rememberLazyGridState()
-    val open = selected
+    val open = selected?.takeIf { recent?.getOrNull()?.contains(it) == true }
     if (open != null && client != null && thumbnails != null) {
         val invalidate = feed::markInvalidAnimation
         ExpertSelectedDetail(client, open, thumbnails, favorites, share, stars, invalidate) {
@@ -339,15 +345,18 @@ private fun LazyGridScope.guestRecipeCards(
     }
     itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
         if (item.mime == "image/png") {
-            GuestPngCard(
-                thumbnails,
-                index,
-                item,
-                favorites,
-                stars,
-                { onSelect(item) },
-                share = share?.let { action -> { action(item) } }
-            )
+            // A changed exact record discards only its own image/credit/star state.
+            key(item, thumbnails) {
+                GuestPngCard(
+                    thumbnails,
+                    index,
+                    item,
+                    favorites,
+                    stars,
+                    { onSelect(item) },
+                    share = share?.let { action -> { action(item) } }
+                )
+            }
         } else {
             OutlinedButton(
                 onClick = { onSelect(item) },

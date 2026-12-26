@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.56",
+      "versionName": "0.2.56-preview-2261",
+      "versionCode": 102261,
+      "title": "Pointify Preview 2261",
+      "notes": "Signed combined Preview from PR #613: retained Home, Community and My Designs content on background/foreground, quiet visible-data reconciliation, localized status updates, and regression fixes. Native Preview Community UI and API 29/31/35/37 validation passed. Fresh gallery publication and physical installation remain separate. Preview only.",
+      "published": "2026-12-26T02:35:00Z",
+      "bytes": 6433521,
+      "sha256": "c7fd38e8fe8328785b97d6c1c805d6a04728def67be0106080b010a3645c1087",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51882443206-1/Pointify.0.2.56.Preview.2261.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-51882443206-1"
+    },
+    {
+      "version": "0.2.56",
       "versionName": "0.2.56-preview-2253",
       "versionCode": 102253,
       "title": "Pointify Preview 2253",

@@ -12,7 +12,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.alroy.pointify.community.CommunityMotion
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,6 +66,46 @@ class ExpertGuestImageTileTest {
         assertEquals(records, ExpertLoadedSearch("", null).match(records))
         assertEquals(null, ExpertLoadedSearch("fire", null).match(records))
         assertTrue(byTitle.incomplete)
+    }
+
+    @Test
+    fun quietExpertReadCannotOverwriteCompletedSameRevisionForceRefresh() = runBlocking {
+        val first = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
+        val stale = syntheticGuestRecipe("c".repeat(64), "d".repeat(64))
+        val current = syntheticGuestRecipe("e".repeat(64), "f".repeat(64))
+        val quietEntered = CompletableDeferred<Unit>()
+        val quietResult = CompletableDeferred<List<ExpertGuestRecipe>>()
+        var reads = 0
+        val source = object : ExpertGuestSource {
+            override val canShare = true
+            override suspend fun recent(): List<ExpertGuestRecipe> = when (++reads) {
+                1 -> listOf(first)
+                2 -> {
+                    quietEntered.complete(Unit)
+                    quietResult.await()
+                }
+                3 -> listOf(current)
+                else -> error("Unexpected read")
+            }
+            override suspend fun guest(record: ExpertGuestRecipe) = error("No asset reads expected")
+            override fun publicMediaLink(record: ExpertGuestRecipe) = error("No link reads expected")
+        }
+        val feed = ExpertGuestFeed(source, this)
+        feed.setVisibleMotion(CommunityMotion.IMAGES)
+        feed.load(7)
+        yield()
+        assertEquals(listOf(first), feed.recent?.getOrNull())
+        val quiet = launch { feed.reconcileVisible() }
+        withTimeout(5_000L) { quietEntered.await() }
+        feed.load(7, force = true)
+        yield()
+        assertEquals(listOf(current), feed.recent?.getOrNull())
+        assertTrue(!feed.refreshing)
+        quietResult.complete(listOf(stale))
+        quiet.join()
+        assertEquals(listOf(current), feed.recent?.getOrNull())
+        assertEquals(3, reads)
+        assertTrue(!feed.refreshing)
     }
 
     // These synthetic IDs exercise loaded-search behavior without a network or production factory.

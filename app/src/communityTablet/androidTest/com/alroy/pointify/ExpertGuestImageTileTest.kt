@@ -88,7 +88,8 @@ class ExpertGuestImageTileTest {
                 else -> error("Unexpected read")
             }
             override suspend fun guest(record: ExpertGuestRecipe) = error("No asset reads expected")
-            override fun publicMediaLink(record: ExpertGuestRecipe) = error("No link reads expected")
+            override fun publicMediaLink(record: ExpertGuestRecipe) =
+                error("No link reads expected")
         }
         val feed = ExpertGuestFeed(source, this)
         feed.setVisibleMotion(CommunityMotion.IMAGES)

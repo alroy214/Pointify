@@ -147,13 +147,53 @@ jobs:
                   time.sleep(.8)
               raise p.StageStop(reason)
 
+          def same_field_label(tree, field, label):
+              # Compose may merge a floating label into its editable semantics, or
+              # expose a descendant/sibling label in the same field container.
+              matches=p.find(tree,label)
+              if len(matches)!=1: return False
+              name=matches[0]
+              if name is field or any(n is name for n in field.iter()): return True
+              if p.inside(name,field): return True
+              parents={child:parent for parent in tree.iter() for child in parent}
+              parent=parents.get(field)
+              for _ in range(2):
+                  if parent is None or parent.get('package')!=p.PACKAGE: break
+                  contained=[n for n in parent.iter('node') if n.get('package')==p.PACKAGE and
+                             n.get('class')=='android.widget.EditText']
+                  if len(contained)==1 and contained[0] is field and any(n is name for n in parent.iter()):
+                      return p.inside(name,parent) and p.inside(field,parent)
+                  parent=parents.get(parent)
+              return False
+
           def login_fields(tree):
               fields=[node for node in tree.iter('node') if node.get('package')==p.PACKAGE and
-                      node.get('class')=='android.widget.EditText' and node.get('enabled')=='true']
-              if len(fields)!=2 or not p.find(tree,'Email') or not p.find(tree,'Password'): return None
-              result=sorted(fields,key=lambda n:p.center(n)[1])
-              if p.center(result[0])[1]>=p.center(result[1])[1]: return None
-              return result
+                      node.get('class')=='android.widget.EditText']
+              if len(fields)!=2 or any(n.get('enabled')!='true' for n in fields): return None
+              notice=[n for n in tree.iter('node') if n.get('package')==p.PACKAGE and
+                      'Sign in to share designs, star and react, or edit your profile.' in
+                      (n.get('text'),n.get('content-desc'))]
+              parents={child:parent for parent in tree.iter() for child in parent}
+              def static_heading(n):
+                  if n.get('class')!='android.widget.TextView' or n.get('clickable')=='true': return False
+                  parent=parents.get(n)
+                  for _ in range(3):
+                      if parent is None: break
+                      if parent.get('clickable')=='true' and p.inside(n,parent): return False
+                      parent=parents.get(parent)
+                  return True
+              headers=[n for n in p.find(tree,'Sign in') if static_heading(n)]
+              if len(headers)!=1 or len(notice)!=1: return None
+              email=[n for n in fields if same_field_label(tree,n,'Email')]
+              password=[n for n in fields if same_field_label(tree,n,'Password')]
+              if len(email)!=1 or len(password)!=1 or email[0] is password[0]: return None
+              email,password=email[0],password[0]
+              if email.get('password')=='true' or password.get('password')=='false': return None
+              try:
+                  if not p.center(headers[0])[1]<p.center(notice[0])[1]<p.center(email)[1]<p.center(password)[1]:
+                      return None
+              except (p.Incomplete,ValueError): return None
+              return [email,password]
 
           def native_action(tree,label):
               try: return p.nearest_action(tree,label,'exact native account UI')
@@ -161,36 +201,70 @@ jobs:
 
           def login_route(tree):
               if login_fields(tree) is not None: return ('form',None)
+              if any(n.get('package')==p.PACKAGE and n.get('class')=='android.widget.EditText'
+                     for n in tree.iter('node')): return None
               for label in ('Sign in','My profile','You'):
                   node=native_action(tree,label)
                   if node is not None: return (label,node)
               return None
 
+          def exact_owner_profile(tree):
+              expected='@pixel_otter_0260'
+              if not p.exact_handle_visible(tree,expected): return False
+              titles=p.find(tree,'My profile')
+              handles=p.find(tree,expected)
+              edit=native_action(tree,'Edit profile')
+              if len(titles)!=1 or len(handles)!=1 or edit is None: return False
+              # Public creator cards cannot expose the current Account's edit-profile
+              # control; require the exact current profile header and adjacent identity.
+              header,handle=titles[0],handles[0]
+              try:
+                  _,top=p.center(header); x,y=p.center(handle); ex,ey=p.center(edit)
+                  return top<y<ey and ey-y<=300 and abs(x-ex)<=220
+              except (p.Incomplete,ValueError): return False
+
           def login_locator_self_test():
               import xml.etree.ElementTree as ET
               root=ET.Element('hierarchy')
-              def node(text, cls, bounds, enabled='true', clickable='false'):
+              def node(text,cls,bounds,enabled='true',clickable='false',password='false'):
                   return ET.SubElement(root,'node',{'package':p.PACKAGE,'class':cls,'text':text,
-                                                    'bounds':bounds,'enabled':enabled,'clickable':clickable})
+                                                    'bounds':bounds,'enabled':enabled,'clickable':clickable,
+                                                    'password':password})
+              title=node('Sign in','android.widget.TextView','[20,100][500,150]')
+              notice=node('Sign in to share designs, star and react, or edit your profile.',
+                          'android.widget.TextView','[20,160][500,195]')
               email=node('Email','android.widget.EditText','[20,200][500,300]')
-              password=node('Password','android.widget.EditText','[20,340][500,440]')
+              password=node('Password','android.widget.EditText','[20,340][500,440]',password='true')
               assert login_fields(root)==[email,password] and login_route(root)[0]=='form'
               password.set('enabled','false'); assert login_fields(root) is None
-              password.set('enabled','true')
+              password.set('enabled','true'); password.set('password','false'); assert login_fields(root) is None
+              password.set('password','true')
+              email.set('text','Password'); password.set('text','Email'); assert login_fields(root) is None
+              email.set('text','Email'); password.set('text','Password')
               extra=node('other','android.widget.EditText','[20,460][500,560]')
-              assert login_fields(root) is None
-              root.remove(extra); root.remove(email); root.remove(password)
+              assert login_fields(root) is None; root.remove(extra)
+              email.set('text','unrelated'); unrelated=node('Email','android.widget.TextView','[20,700][500,750]')
+              assert login_fields(root) is None; root.remove(unrelated); email.set('text','Email')
+              title.set('text','Different screen'); assert login_fields(root) is None
+              title.set('text','Sign in'); root.remove(notice); assert login_fields(root) is None
+              root.remove(title); root.remove(email); root.remove(password)
               you=node('You','android.widget.Button','[20,1600][120,1730]',clickable='true')
               assert native_action(root,'You') is you
               dup=node('You','android.widget.Button','[160,1600][260,1730]',clickable='true')
               assert native_action(root,'You') is None
               root.remove(dup); root.remove(you)
-              assert not p.exact_handle_visible(root,'@pixel_otter_0260')
-              owner=node('@pixel_otter_0260','android.widget.TextView','[20,200][500,300]')
-              assert p.exact_handle_visible(root,'@pixel_otter_0260')
-              node('@foreign_user_1234','android.widget.TextView','[20,340][500,440]')
-              assert not p.exact_handle_visible(root,'@pixel_otter_0260')
-              print('native-login-locator synthetic exact/duplicate/disabled/foreign checks passed',flush=True)
+              assert not exact_owner_profile(root)
+              own=node('@pixel_otter_0260','android.widget.TextView','[220,300][520,340]')
+              assert not exact_owner_profile(root) # unrelated public card
+              header=node('My profile','android.widget.TextView','[20,100][500,150]')
+              assert not exact_owner_profile(root) # heading without editable owner identity
+              edit=node('Edit profile','android.widget.Button','[220,360][520,410]',clickable='true')
+              assert exact_owner_profile(root)
+              header.set('text','Creator profile'); assert not exact_owner_profile(root)
+              header.set('text','My profile')
+              foreign=node('@foreign_user_1234','android.widget.TextView','[20,500][500,540]')
+              assert not exact_owner_profile(root)
+              print('native-login-locator synthetic exact/duplicate/disabled/foreign/wrong-screen checks passed',flush=True)
 
           def native_login(email, password):
               login_stage('launch','native_launcher_start')
@@ -229,7 +303,7 @@ jobs:
               login_stage('submit_once')
               p.tap_action(node,'submit native sign in exactly once')
               login_stage('await_exact_owner_handle')
-              observe(lambda t: True if p.exact_handle_visible(t,'@pixel_otter_0260') else None,
+              observe(lambda t: True if exact_owner_profile(t) else None,
                       'account_identity_unconfirmed',seconds=90)
               login_stage('exact_owner_verified','native_account_confirmed')
 

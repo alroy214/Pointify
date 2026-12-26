@@ -105,7 +105,7 @@ class PreviewCommunityAccountEntryTest {
         val labels = mapOf(
             "en" to "Sample cursors",
             "he" to "סמני דוגמא",
-            "es" to "Cursores de ejemplo",
+            "es" to "Cursores de ejemplo"
         )
         labels.forEach { (tag, expected) ->
             val localized = Configuration(context.resources.configuration).apply {
@@ -114,7 +114,7 @@ class PreviewCommunityAccountEntryTest {
             assertEquals(
                 expected,
                 context.createConfigurationContext(localized)
-                    .getString(R.string.ui_community_fixture_credit),
+                    .getString(R.string.ui_community_fixture_credit)
             )
         }
         val credit = context.getString(R.string.ui_community_fixture_credit)
@@ -126,7 +126,7 @@ class PreviewCommunityAccountEntryTest {
                         publication = null,
                         onPublicationHandled = {},
                         openMyShapes = false,
-                        onMyShapesHandled = {},
+                        onMyShapesHandled = {}
                     )
                 }
             }

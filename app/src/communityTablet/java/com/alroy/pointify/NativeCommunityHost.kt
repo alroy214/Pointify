@@ -28,9 +28,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.alroy.pointify.community.CommunityGallerySkeleton
 import com.alroy.pointify.community.CommunityHostRoute
 import com.alroy.pointify.community.CommunityOwnDesignBadge
@@ -47,8 +47,8 @@ import com.alroy.pointify.designer.LocalExpertDraftPublication
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
 private val LocalNativeExpertGuestFeed = compositionLocalOf<ExpertGuestFeed?> { null }
@@ -74,6 +74,22 @@ internal fun CommunityStudioScope(
         )
     }
     MountNativeCommunitySession(activity, config, state)
+    MountCommunityAccountSession(state)
+    val expertFeed = rememberCommunitySessionFeed(state)
+    MountCommunityForegroundReconciliation(state, expertFeed)
+    val canShareRecipe = config?.expertRecipeQueueEnabled == true &&
+        state.recipePublicationOrigin != null && state.owner != null
+    ProvideCommunityStudioLocals(
+        state,
+        expertFeed,
+        available = config != null && activity != null,
+        canShareRecipe = canShareRecipe,
+        content = content
+    )
+}
+
+@Composable
+private fun MountCommunityAccountSession(state: NativeHostState) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val owner = state.owner
     val account = owner?.account?.state?.collectAsStateWithLifecycle()?.value
@@ -93,24 +109,39 @@ internal fun CommunityStudioScope(
             state.openGallery()
         }
     }
+}
+
+@Composable
+private fun rememberCommunitySessionFeed(state: NativeHostState): ExpertGuestFeed {
     // Keep the public feed and its exact-record cache with the Studio, not the tab.
     // Identity changes replace controllers and discard the previous feed.
-    val expertFeed = key(state.controllers) {
+    return key(state.controllers) {
         rememberExpertGuestFeed(
             state.recipePublicationOrigin,
             state.firestoreExpertVisibilityEnabled,
             state.firestoreExpertImagePagingEnabled
         )
     }
+}
+
+private const val COMMUNITY_RECONCILE_INTERVAL_MS = 120_000L
+private const val COMMUNITY_RECONCILE_TIMEOUT_MS = 25_000L
+
+@Composable
+private fun MountCommunityForegroundReconciliation(
+    state: NativeHostState,
+    expertFeed: ExpertGuestFeed
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Only one delayed, bounded foreground pass. Resume never triggers an immediate reload.
-    val networkValidated = rememberValidatedNetwork(context)
+    val networkValidated = rememberValidatedNetwork(LocalContext.current)
     LaunchedEffect(lifecycle, state, expertFeed, networkValidated) {
         if (!networkValidated) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                delay(120_000L)
+                delay(COMMUNITY_RECONCILE_INTERVAL_MS)
                 if (state.owner?.deletionInProcess?.value != false) continue
-                withTimeoutOrNull(25_000L) {
+                withTimeoutOrNull(COMMUNITY_RECONCILE_TIMEOUT_MS) {
                     val active = state.controllers
                     active?.gallery?.reconcileVisible()
                     if (state.controllers === active) active?.ownPublications?.reconcileVisible()
@@ -119,15 +150,23 @@ internal fun CommunityStudioScope(
             }
         }
     }
-    val savedState by store.states.collectAsStateWithLifecycle(initialValue = null)
+}
+
+@Composable
+private fun ProvideCommunityStudioLocals(
+    state: NativeHostState,
+    expertFeed: ExpertGuestFeed,
+    available: Boolean,
+    canShareRecipe: Boolean,
+    content: @Composable () -> Unit
+) {
+    val savedState by state.store.states.collectAsStateWithLifecycle(initialValue = null)
     val savedProfiles = savedState?.saved.orEmpty()
     val libraryLabels = linkedLibraryLabels(state, savedProfiles)
     val currentProfiles = savedProfiles.associateBy { it.id }
-    val canShareRecipe = config?.expertRecipeQueueEnabled == true &&
-        state.recipePublicationOrigin != null && owner != null
     val recipeShare = if (canShareRecipe) state::openExpertShare else null
     CompositionLocalProvider(
-        LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
+        LocalNativeCommunityHost provides state.takeIf { available },
         LocalNativeExpertGuestFeed provides expertFeed,
         LocalBeginStudioVectorShare provides state::beginVectorShare,
         LocalRetryStudioPublication provides state::retryPublication,
@@ -155,7 +194,7 @@ internal fun CommunityStudioScope(
         LocalExpertDraftPublication provides state::draftPublication,
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
-            PreviewStudioBackupTree(images, content)
+            PreviewStudioBackupTree(state.images, content)
             MountOwnerStudioShares(state)
         }
     )

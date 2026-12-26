@@ -469,8 +469,11 @@ private fun GuestPngCard(
     open: () -> Unit,
     share: (() -> Unit)?
 ) {
-    val thumbnail by produceState<Result<Bitmap>?>(null, thumbnails, item) {
-        value = guestRead { thumbnails.load(item) }
+    val cached = remember(thumbnails, item) {
+        thumbnails.cachedThumbnail(item)?.let { Result.success(it) }
+    }
+    val thumbnail by produceState<Result<Bitmap>?>(cached, thumbnails, item) {
+        if (cached == null) value = guestRead { thumbnails.load(item) }
     }
     val credit by produceState<ExpertGuestCredit?>(null, thumbnails, item, thumbnail?.isSuccess) {
         value = null

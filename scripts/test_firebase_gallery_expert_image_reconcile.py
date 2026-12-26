@@ -8,10 +8,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'prototypes' / 'expert-community-publisher'))
 
 from firebase_gallery_expert_image_reconcile import (
-    PREFIX, SOURCE, CONFIG, _pages, _source_asset, reconcile_reviewed_expert_images,
+    PREFIX, SOURCE, CONFIG, _current_owner, _pages, _source_asset, reconcile_reviewed_expert_images,
 )
 from firebase_gallery_catalog import Unavailable
-from firestore_server import Document, Timestamp
+from firestore_server import Document, Timestamp, fields, native_erasure_operation_path
 
 CREATED = '2026-12-01T09:01:02.123456Z'
 VERSION = '2026-12-02T00:00:00Z'
@@ -127,6 +127,52 @@ class ReconcileTests(unittest.TestCase):
                                                     apply=True, allow_timestamp_repair=True)
             self.assertEqual(db.writes, [])
 
+
+    def test_owner_job_digest_and_erasure_fences_are_exact(self):
+        uid = 'synthetic-owner'
+        owner_key = sha256(uid.encode()).hexdigest()
+        job = owner_key + '-fixture'
+        publication = sha256(job.encode()).hexdigest()
+        trusted = {'status': 'published', 'owner': owner_key, 'publicationId': publication, 'reviewSha256': DIGEST}
+        source = {**SOURCE_FIELDS, 'ownerKey': owner_key}
+        for defect in (None, 'job-digest', 'review-digest', 'erasure', 'fence', 'hidden', 'generation'):
+            db = Fake()
+            job_data = {**trusted}
+            if defect == 'job-digest':
+                job_data['reviewSha256'] = 'f' * 64
+            db.request = lambda *args: [{'readTime': VERSION, 'document': {
+                'name': db.path(('expertV2TrustedJobs', job)), 'fields': fields(job_data)}}]
+            db.docs[('expertV2PrivateReviews', job)] = Document(VERSION, {
+                'ownerUid': uid, 'mime': 'image/png', 'sha256': 'f' * 64 if defect == 'review-digest' else DIGEST})
+            if defect != 'generation':
+                db.docs[('communityAccountErasureAccountGenerations', uid)] = Document(VERSION, {'createdAtMs': 1})
+            collection, key = native_erasure_operation_path(uid)
+            if defect == 'erasure':
+                db.docs[(collection, key.upper())] = Document(VERSION, {})
+            if defect == 'fence':
+                db.docs[('communityAccountErasureOwnerFences', key)] = Document(VERSION, {})
+            if defect == 'hidden':
+                db.docs[('communityAccountVisibility', owner_key)] = Document(VERSION, {'state': 'hidden'})
+            if defect is None:
+                self.assertEqual(_current_owner(db, 'fixture', publication, source), OWNER)
+            else:
+                with self.assertRaises(Unavailable):
+                    _current_owner(db, 'fixture', publication, source)
+
+    def test_prior_account_generation_and_orphan_pair_fail_closed(self):
+        db = Fake()
+        metadata = {'updateTime': VERSION, 'createTime': CREATED}
+        with patch('firebase_gallery_expert_image_reconcile._current_owner', return_value=(OWNER[0], 2_000_000_000_000, OWNER[2])):
+            with self.assertRaises(Unavailable):
+                _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, True)
+        with patch('firebase_gallery_expert_image_reconcile._current_owner', return_value=OWNER), \
+                patch('firebase_gallery_expert_image_reconcile._expert_png', return_value=PNG):
+            opaque, _, asset, _, _ = _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, True)
+            db.docs[('communityGalleryExpertAssets', opaque)] = Document(VERSION, asset)
+            with self.assertRaises(Unavailable):
+                reconcile_reviewed_expert_images(db, reviewed_digests=[DIGEST], cutoff=CUTOFF,
+                                                apply=True, allow_timestamp_repair=True)
+        self.assertEqual(db.writes, [])
 
 if __name__ == '__main__':
     unittest.main()

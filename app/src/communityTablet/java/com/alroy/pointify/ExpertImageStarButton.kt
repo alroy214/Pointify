@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.util.LruCache
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
-private class VisibleExpertStarState {
+internal class VisibleExpertStarState {
     var status by mutableStateOf<ExpertImageStarState?>(null)
     var busy by mutableStateOf(true)
     var latestHint by mutableStateOf<ExpertImageStarState?>(null)
@@ -41,6 +42,23 @@ private class VisibleExpertStarState {
         } finally {
             busy = false
         }
+    }
+}
+
+private const val EXPERT_STAR_CACHE_SIZE = 16
+
+/** Scoped to one gallery source and one exact authenticated gateway instance. */
+internal class ExpertStarSnapshots {
+    private var owner: FirebaseExpertImageStars? = null
+    private val cache = LruCache<ExpertGuestRecipe, VisibleExpertStarState>(EXPERT_STAR_CACHE_SIZE)
+
+    fun stateFor(item: ExpertGuestRecipe, stars: FirebaseExpertImageStars?): VisibleExpertStarState {
+        if (owner !== stars) {
+            cache.evictAll()
+            owner = stars
+        }
+        if (stars == null) return VisibleExpertStarState()
+        return cache.get(item) ?: VisibleExpertStarState().also { cache.put(item, it) }
     }
 }
 
@@ -107,10 +125,13 @@ private suspend fun commitExpertStar(
 internal fun ExpertImageStarButton(
     item: ExpertGuestRecipe,
     stars: FirebaseExpertImageStars?,
-    visible: Boolean = true
+    visible: Boolean = true,
+    snapshots: ExpertStarSnapshots? = null
 ) {
     val scope = rememberCoroutineScope()
-    val state = remember(item, stars) { VisibleExpertStarState() }
+    val state = remember(item, stars, snapshots) {
+        snapshots?.stateFor(item, stars) ?: VisibleExpertStarState()
+    }
     ObserveExpertStarHints(item, stars, visible, state)
     val shown = state.status
     val busy = state.busy

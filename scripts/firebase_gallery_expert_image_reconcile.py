@@ -84,16 +84,19 @@ def _epoch_ms(value):
     return int(whole.timestamp()) * 1000 + int(fraction[:3])
 
 
-def _source_asset(db, tx, publication, exact_doc, cutoff, allow_timestamp_repair):
+def _source_asset(db, tx, publication, exact_doc, cutoff, allow_timestamp_repair, expected):
     path = (SOURCE, publication)
     row, = db.read(tx, path, require_complete=True)
     if row is None or row.version != exact_doc.get('updateTime'):
         raise Unavailable()
     data = row.fields
     if (data.get('status') != 'published' or data.get('publicationVisibility', 'visible') != 'visible'
-            or data.get('mime') != 'image/png'):
+            or data.get('mime') != 'image/png' or publication != expected['publicationId']
+            or data.get('sha256') != expected['sha256'] or data.get('ownerKey') != expected['ownerKey']):
         raise Unavailable()
     uid, generation, visibility = _current_owner(db, tx, publication, data)
+    if generation != expected['generation']:
+        raise Unavailable()
     created = exact_doc.get('createTime')
     if (type(created) is not str or type(row.version) is not str
             or timestamp(created) > timestamp(row.version) or _epoch_ms(created) < generation):
@@ -134,18 +137,27 @@ def _pages(ids):
     return revision, pages
 
 
-def reconcile_reviewed_expert_images(db, *, reviewed_digests, cutoff, apply=False, allow_timestamp_repair=False):
+def reconcile_reviewed_expert_images(db, *, reviewed_publications, cutoff, apply=False, allow_timestamp_repair=False):
     """Only exact reviewed existing PNGs; no source creation or unrelated writes.
 
-    The caller supplies the separately reviewed immutable GitHub PNG digest set.
+    The protected caller supplies exact reviewed publication, GitHub PNG digest,
+    trusted owner key and account generation; none are returned or logged.
     Entire source, job/review, owner fences, current page receipts and CAS writes
     share one transaction. An unknown/missing observation never opens the writer.
     """
     if (db.prefix != PREFIX or type(apply) is not bool or type(allow_timestamp_repair) is not bool
-            or type(reviewed_digests) is not list or not 1 <= len(reviewed_digests) <= MAX_SOURCES
-            or not all(is_match(v, DIGEST) for v in reviewed_digests)
-            or len(set(reviewed_digests)) != len(reviewed_digests)):
+            or type(reviewed_publications) is not list or not 1 <= len(reviewed_publications) <= MAX_SOURCES):
         raise Unavailable()
+    expected = {}
+    digest_owners = {}
+    for row in reviewed_publications:
+        if (type(row) is not dict or set(row) != {'publicationId', 'sha256', 'ownerKey', 'generation'}
+                or not all(is_match(row[key], DIGEST) for key in ('publicationId', 'sha256', 'ownerKey'))
+                or type(row['generation']) is not int or row['generation'] <= 0
+                or row['publicationId'] in expected or row['sha256'] in digest_owners):
+            raise Unavailable()
+        expected[row['publicationId']] = dict(row)
+        digest_owners[row['sha256']] = row['publicationId']
     timestamp(cutoff)
 
     def update(tx):
@@ -164,17 +176,21 @@ def reconcile_reviewed_expert_images(db, *, reviewed_digests, cutoff, apply=Fals
         docs = _exact_docs(db, tx, SOURCE, 'status', 'published', limit=MAX_SOURCES+1, mask=('sha256',))
         if len(docs) > MAX_SOURCES:
             raise Unavailable()
-        wanted = set(reviewed_digests)
         selected = {}
         for publication, doc in docs.items():
             data = decode_fields(doc.get('fields', {}))
             digest = data.get('sha256')
-            if digest not in wanted:
+            if publication not in expected:
+                # A replacement or duplicate using the reviewed bytes is not
+                # authority to publish a different source or creator.
+                if type(digest) is str and digest in digest_owners:
+                    raise Unavailable()
                 continue
-            if digest in selected:
+            if digest != expected[publication]['sha256']:
                 raise Unavailable()
-            selected[digest] = _source_asset(db, tx, publication, doc, cutoff, allow_timestamp_repair)
-        if set(selected) != wanted:
+            selected[publication] = _source_asset(db, tx, publication, doc, cutoff,
+                                                  allow_timestamp_repair, expected[publication])
+        if set(selected) != set(expected):
             raise Unavailable()
         ordered = sorted(selected.values(), key=lambda item: (timestamp(item[1].value), item[0]), reverse=True)
         ids = [item[0] for item in ordered]

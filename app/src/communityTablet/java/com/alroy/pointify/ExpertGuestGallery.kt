@@ -20,8 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +49,6 @@ import com.alroy.pointify.community.firebase.readExpertGuestPng
 import com.alroy.pointify.community.firebase.readExpertGuestRecipe
 import com.alroy.pointify.community.firebase.resolveExpertGuestPageAssets
 import com.alroy.pointify.engine.CursorGif
-import java.io.IOException
-import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -61,6 +59,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONException
+import java.io.IOException
+import java.net.URI
 
 internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (this) {
     CommunityMotion.SHAPES -> false
@@ -170,19 +170,26 @@ internal class ExpertGuestFeed(
     var invalidAnimations by mutableStateOf(setOf<String>())
         private set
     private var revision: Int? = null
+
     // Explicit requests can reuse the same UI revision; each still invalidates older reads.
     private var generation = 0L
     private var pending: Job? = null
     private var visibleMotion: CommunityMotion? = null
 
-    fun setVisibleMotion(motion: CommunityMotion?) { visibleMotion = motion }
+    fun setVisibleMotion(motion: CommunityMotion?) {
+        visibleMotion = motion
+    }
 
     suspend fun reconcileVisible() {
         val motion = visibleMotion ?: return
         if (motion == CommunityMotion.IMAGES && images != null) {
             images.reconcileQuiet { visibleMotion == motion }
-            return
+        } else {
+            reconcileRecent(motion)
         }
+    }
+
+    private suspend fun reconcileRecent(motion: CommunityMotion) {
         val active = client ?: return
         if (refreshing || recent?.isSuccess != true) return
         val expected = generation
@@ -208,7 +215,9 @@ internal class ExpertGuestFeed(
                 val loaded = guestRead {
                     if (active is FirestoreExpertGuestSource) {
                         active.recentIf { generation == requestGeneration }
-                    } else active.recent()
+                    } else {
+                        active.recent()
+                    }
                 }
                 if (generation == requestGeneration && loaded != recent) {
                     invalidAnimations = emptySet()
@@ -251,12 +260,11 @@ internal fun rememberExpertGuestFeed(
 }
 
 @Composable
-internal fun ExpertGuestGallery(
+private fun rememberVisibleExpertFeed(
     feed: ExpertGuestFeed,
     revision: Int,
-    motion: CommunityMotion,
-    stars: FirebaseExpertImageStars? = null
-) {
+    motion: CommunityMotion
+): ExpertImagePager? {
     DisposableEffect(feed, motion) {
         feed.setVisibleMotion(motion)
         onDispose { feed.setVisibleMotion(null) }
@@ -265,6 +273,17 @@ internal fun ExpertGuestGallery(
     LaunchedEffect(feed, images, revision) {
         if (images != null) images.refresh(revision) else feed.load(revision)
     }
+    return images
+}
+
+@Composable
+internal fun ExpertGuestGallery(
+    feed: ExpertGuestFeed,
+    revision: Int,
+    motion: CommunityMotion,
+    stars: FirebaseExpertImageStars? = null
+) {
+    val images = rememberVisibleExpertFeed(feed, revision, motion)
     val favorites = rememberExpertImageFavorites()
     val client = images?.source ?: feed.client
     val recent = if (images != null) images.recent else feed.recent
@@ -274,11 +293,7 @@ internal fun ExpertGuestGallery(
     var query by remember(feed, motion) { mutableStateOf("") }
     val search = rememberExpertLoadedSearch(thumbnails, recent, feed.invalidAnimations, query)
     var selected by remember(feed, motion) { mutableStateOf<ExpertGuestRecipe?>(null) }
-    LaunchedEffect(recent, selected) {
-        selected?.let { item ->
-            if (recent?.getOrNull()?.contains(item) != true) selected = null
-        }
-    }
+    CloseUnavailableExpertDetail(recent, selected) { selected = null }
     val scroll = rememberLazyGridState()
     val open = selected?.takeIf { recent?.getOrNull()?.contains(it) == true }
     if (open != null && client != null && thumbnails != null) {
@@ -326,6 +341,19 @@ internal fun ExpertGuestGallery(
     }
 }
 
+@Composable
+private fun CloseUnavailableExpertDetail(
+    recent: Result<List<ExpertGuestRecipe>>?,
+    selected: ExpertGuestRecipe?,
+    close: () -> Unit
+) {
+    LaunchedEffect(recent, selected) {
+        selected?.let { item ->
+            if (recent?.getOrNull()?.contains(item) != true) close()
+        }
+    }
+}
+
 private fun LazyGridScope.expertGalleryResults(
     recent: Result<List<ExpertGuestRecipe>>?,
     thumbnails: ExpertGuestThumbnails?,
@@ -356,7 +384,16 @@ private fun LazyGridScope.expertGalleryResults(
                 motion.acceptsTrustedArt(it.mime) && it.id !in invalidAnimations
             }
             expertSearchResults(records, search, retry)?.let { matches ->
-                guestRecipeCards(matches, motion, thumbnails, favorites, stars, share, scroll, onSelect)
+                guestRecipeCards(
+                    matches,
+                    motion,
+                    thumbnails,
+                    favorites,
+                    stars,
+                    share,
+                    scroll,
+                    onSelect
+                )
             }
             if (images != null && (images.hasOlder || images.olderLoading)) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {

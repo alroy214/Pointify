@@ -1,0 +1,60 @@
+name: Gemini coordination check
+on:
+  push:
+    branches: [gemini-coordination]
+    paths: [.github/workflows/gemini-check.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.actor == github.repository_owner && github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    environment: pointify-gemini-coordination
+    timeout-minutes: 8
+    steps:
+      - name: Read assigned task and verify repository head
+        env:
+          NOTION: ${{ secrets.NOTION_TOKEN }}
+          TASK: ${{ secrets.COORDINATION_TASK_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/gemini-coordination --jq .sha)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import os, json, urllib.request
+          e = os.environ
+          req = urllib.request.Request('https://api.notion.com/v1/pages/'+e['TASK'], headers={'Authorization':'Bearer '+e['NOTION'],'Notion-Version':'2022-06-28'})
+          p=json.load(urllib.request.urlopen(req))['properties']
+          assert 'Gemini' in json.dumps(p['Owner']) and 'Pointify' in json.dumps(p['Project'])
+          assert 'Waiting' in json.dumps(p['Status'])
+          PY
+      - name: Install Google CLI
+        run: npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @google/gemini-cli@latest
+      - name: Verify Gemini response against the public commit
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          cli/node_modules/.bin/gemini -p "No tools. Return only the first 12 characters of this Pointify Git commit SHA $GITHUB_SHA" > answer
+          grep -Fq "$(echo "$GITHUB_SHA" | cut -c1-12)" answer
+      - name: Record and read back evidence on the same task
+        env:
+          NOTION: ${{ secrets.NOTION_TOKEN }}
+          TASK: ${{ secrets.COORDINATION_TASK_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request
+          e=os.environ
+          def page(data=None):
+              req=urllib.request.Request('https://api.notion.com/v1/pages/'+e['TASK'],data=data,headers={'Authorization':'Bearer '+e['NOTION'],'Notion-Version':'2022-06-28','Content-Type':'application/json'})
+              return json.load(urllib.request.urlopen(req))['properties']
+          p=page()
+          assert 'Gemini' in json.dumps(p['Owner']) and 'Waiting' in json.dumps(p['Status'])
+          notes=p['Handoff notes']['rich_text']
+          assert all(n['type']=='text' for n in notes)
+          old=[{k:n[k] for k in ('type','text','annotations')} for n in notes]
+          msg='Gemini CLI verified Pointify gemini-coordination at '+e['GITHUB_SHA']+' via read-only Actions token. https://github.com/'+e['GITHUB_REPOSITORY']+'/actions/runs/'+e['GITHUB_RUN_ID']
+          page(json.dumps({'properties':{'Handoff notes':{'rich_text':old+[{'text':{'content':'\n'+msg}}]}}}).encode())
+          assert page()['Handoff notes']['rich_text'][-1]['plain_text'].endswith(msg)
+          PY

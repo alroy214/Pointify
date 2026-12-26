@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -57,6 +58,10 @@ private const val SHIMMER_SPAN = 400f
 internal fun CommunityHomeShowcase(open: () -> Unit) {
     val host = LocalNativeCommunityHost.current
     val controller = host?.controllers?.gallery
+    DisposableEffect(controller) {
+        controller?.setHomeVisible(true)
+        onDispose { controller?.setHomeVisible(false) }
+    }
     val ui = if (controller != null) controller.state.collectAsStateWithLifecycle().value else null
     LaunchedEffect(controller, ui?.gallery?.loadState, ui?.gallery?.refreshing, ui?.loadingMore) {
         controller?.ensureHomeLoaded()

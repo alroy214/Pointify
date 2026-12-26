@@ -22,7 +22,8 @@ from gallery_event_app_sender import (ACTOR_ID, API, REPO_ID, REPOSITORY, APP_ID
 from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, create_normal_review
 from regular_event_runtime import _result
 from regular_downstream_outcome import (PHASES, HISTORICAL_RUN_ID, HISTORICAL_SOURCE,
-    HISTORICAL_WIRE_SHA256, record_verified_workflow_phase, verify_review_mutation_grant)
+    HISTORICAL_WIRE_SHA256, record_verified_workflow_phase, verify_review_mutation_grant,
+    TRIANGLE_RUN_ID, TRIANGLE_SOURCE, TRIANGLE_ALIAS, TRIANGLE_STEM, TRIANGLE_PNG, TRIANGLE_PROFILE)
 from regular_event_v2_adapter import _decode, receive_current
 from regular_gallery_dispatch import _NoRedirect
 from regular_gallery_github_library import (CLAIMS, EVENT_WRITER_AUDIENCE, EVENT_WRITER_ENVIRONMENT,
@@ -43,6 +44,7 @@ MAX_MESSAGE = 1100
 HISTORICAL_REMAINING_CORE_READS = 36
 HISTORICAL_CONTENTS_READ_SOURCE = "POINTIFY_RENDER_GALLERY_HISTORICAL_CONTENTS_READ_SOURCE"
 CURRENT_CONTENTS_READ_V1 = "POINTIFY_RENDER_GALLERY_CURRENT_CONTENTS_READ_V1"
+TRIANGLE_REDRIVE_SOURCE = "POINTIFY_RENDER_GALLERY_TRIANGLE_BEGIN_FAILURE_REDRIVE_SOURCE"
 CURRENT_REMAINING_CORE_READS = 36
 NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
@@ -124,6 +126,7 @@ class PublicGithub:
         self._load_key = load_key or self._read_key
         self._clock = clock
         self._historical_allowed = False
+        self._actions_run_id = HISTORICAL_RUN_ID
         self._actions_token = None
 
     @staticmethod
@@ -143,6 +146,19 @@ class PublicGithub:
                  "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_DIAGNOSTIC_SOURCE"))
              and all(env.get(key) == value for key, value in SCOPE.items()))
         self._configure_contents(raw, source, for_actions=True)
+        self._historical_allowed = True
+
+    def begin_triangle_actions(self, raw, source, receipt):
+        # Only exact reviewed same-source Run7 and authoritative public target.
+        env = self._historical_env
+        need(not self._historical_allowed and not self._historical_contents
+             and source == TRIANGLE_SOURCE and env.get(TRIANGLE_REDRIVE_SOURCE) == source
+             and env.get(CURRENT_CONTENTS_READ_V1) == "1"
+             and all(env.get(key) == value for key, value in SCOPE.items())
+             and _triangle_receipt_matches(raw, receipt))
+        # Existing approved Actions+Contents read only; same main/old ref.
+        self._configure_contents_lane(raw, source)
+        self._actions_run_id = TRIANGLE_RUN_ID
         self._historical_allowed = True
 
     def _configure_contents(self, raw, source, commit=None, *, for_actions=False):
@@ -302,7 +318,7 @@ class PublicGithub:
 
     def get(self, path, *, missing=False, limit=524288):
         actions = path.startswith("/actions/")
-        old = "/actions/runs/" + HISTORICAL_RUN_ID
+        old = "/actions/runs/" + self._actions_run_id
         if actions:
             need(self._historical_allowed and path in (old, old + "/attempts/1/jobs?per_page=100") and not missing)
         contents = self._historical_contents and not actions
@@ -601,9 +617,77 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github,
     return recheck_after_claim
 
 
+def _triangle_receipt_matches(raw, receipt):
+    try:
+        _decode(raw)
+        wire = _json_text(raw)
+        meta = receipt["metadata"]
+        return (wire["creatorAlias"] == TRIANGLE_ALIAS and wire["event"]["revision"] == 1
+                and wire["event"]["visibility"] == "current" and receipt["event"] == wire["event"]
+                and receipt["locator"] == wire["event"]["wake"] and meta["creatorAlias"] == TRIANGLE_ALIAS
+                and meta["publicationId"] == wire["publicationId"] and meta["stem"] == TRIANGLE_STEM
+                and meta["namePolicy"] == "regular-color-shape-v1"
+                and receipt["pngSha256"] == TRIANGLE_PNG and receipt["profileSha256"] == TRIANGLE_PROFILE
+                and sha256(b64decode(receipt["pngBase64"], validate=True)).hexdigest() == TRIANGLE_PNG
+                and sha256(b64decode(receipt["profileBase64"], validate=True)).hexdigest() == TRIANGLE_PROFILE)
+    except Exception:
+        return False
+
+
+def prove_triangle_begin_failure_absence(raw, approved_source, read_native, github, *, note=lambda _: None):
+    """Exact terminal Run7 before begun, separately approved frozen main only."""
+    note("triangle-native")
+    need(approved_source == TRIANGLE_SOURCE)
+    receipt = read_native(raw)
+    need(_triangle_receipt_matches(raw, receipt))
+    wire = _json_text(raw)
+    path = "/actions/runs/" + TRIANGLE_RUN_ID
+    branch = "automation/community-typed-event-" + approved_source + "-" + wire["event"]["wake"]
+    github.begin_triangle_actions(raw, approved_source, receipt)
+    def old_terminal():
+        note("triangle-old-run")
+        run = github.get(path)
+        need(type(run) is dict and str(run["id"]) == TRIANGLE_RUN_ID and run["run_number"] == 7
+             and run["run_attempt"] == 1 and run["event"] == "workflow_dispatch"
+             and run["status"] == "completed" and run["conclusion"] == "failure"
+             and run["head_branch"] == "main" and run["head_sha"] == TRIANGLE_SOURCE
+             and run["path"] == ".github/workflows/community-cursor-library-event.yml"
+             and run["actor"]["id"] == int(ACTOR_ID) and run["actor"]["login"] == "pointify-gallery-events[bot]"
+             and run["triggering_actor"]["id"] == int(ACTOR_ID)
+             and run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
+        note("triangle-old-jobs")
+        report = github.get(path + "/attempts/1/jobs?per_page=100")
+        jobs = report["jobs"]
+        expected = {"prove-dispatch": (160443212786, "success"),
+                    "stage-and-review-current-regular": (160443569066, "failure"),
+                    "stage-public-gallery": (160443569788, "skipped"),
+                    "plan-typed-regular-candidate": (160443570899, "skipped")}
+        need(type(jobs) is list and len(jobs) == report["total_count"] == len(expected)
+             and all(type(job) is dict and str(job["run_id"]) == TRIANGLE_RUN_ID and job["status"] == "completed" for job in jobs)
+             and {job["name"]: (job["id"], job["conclusion"]) for job in jobs} == expected)
+        need(github.ref("main") == approved_source
+             and github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
+        return run["id"], run["run_attempt"], tuple(sorted(job["id"] for job in jobs))
+    first = old_terminal()
+    def exact_native(candidate):
+        value = read_native(candidate)
+        need(candidate == raw and value == receipt and _triangle_receipt_matches(candidate, value))
+        return value
+    # The existing independent two-pass target absence covers every exact artifact,
+    # index, creator, detail, event ledger and candidate ref; no write or token scope change.
+    prove_prewrite_absence({"wire":wire, "source":approved_source}, raw, exact_native, github, note=note)
+    need(old_terminal() == first)
+    github.require_remaining(HISTORICAL_REMAINING_CORE_READS)
+    note("triangle-all-preclaim-passed")
+    def recheck_after_claim():
+        need(old_terminal() == first)
+        return True
+    return recheck_after_claim
+
+
 def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None,
                                  create=create_normal_review, record=record_verified_workflow_phase,
-                                 authorize_review=verify_review_mutation_grant):
+                                 authorize_review=verify_review_mutation_grant, write_db_factory=None):
     def app(env,start):
         if enabled is not True or env.get("PATH_INFO")!=ROUTE:
             return _reply(start,"404 Not Found",{"status":"not_found"})
@@ -623,8 +707,11 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
                 phase = value["phase"]
                 if phase == "prewrite_failed":
                     prove_prewrite_absence(value, raw, native or read_native, reader)
-                with gallery_deadline_scope(monotonic()+40):
-                    need(record(db_factory(), raw, value["source"], value["runId"], phase) is True)
+                # The authorized phase recorder performs its own exact CAS write.
+                # gallery_deadline_scope admits only read-only transactions;
+                # applying it here prevents even readWrite beginTransaction.
+                need(callable(write_db_factory))
+                need(record(write_db_factory(raw), raw, value["source"], value["runId"], phase) is True)
                 return _reply(start,"200 OK",{"status":"recorded"})
             with gallery_deadline_scope(monotonic()+40):
                 need(authorize_review(db_factory(), raw, value["source"], value["runId"]) is True)

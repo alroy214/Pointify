@@ -20,6 +20,10 @@ from gallery_event_review_transport import PULLS, create_normal_review
 from regular_event_runtime import _result
 from regular_event_v2_adapter import PublicLocator, EventEnvelope, RegularEvent
 from regular_gallery_github_read import ISSUER
+from firestore_server import Firestore, FirestoreError, gallery_deadline_scope
+import regular_downstream_outcome as downstream
+import regular_event_runtime as runtime
+from firestore_server import fields, gallery_read_deadline
 
 
 class CurrentReviewTest(unittest.TestCase):
@@ -106,7 +110,7 @@ class CurrentReviewTest(unittest.TestCase):
         return response
 
     def request(self, *, override=None, enabled=True, mounted=True, record=None, authorize=None,
-                github=None, create_override=None):
+                github=None, create_override=None, db=None, provide_writer=True):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -114,8 +118,8 @@ class CurrentReviewTest(unittest.TestCase):
         env={"PATH_INFO":receiver.ROUTE,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json","CONTENT_LENGTH":str(len(raw)),"wsgi.input":BytesIO(raw),"HTTP_AUTHORIZATION":"Bearer "+token}
         def create(observe,*,enabled=False):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
-        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=github or self,native=self.native,create=create_override or create,
-            authorize_review=authorize or (lambda *args: True),
+        app=receiver.make_current_review_receiver(lambda:db,self.jwks,enabled=enabled,github=github or self,native=self.native,create=create_override or create,
+            authorize_review=authorize or (lambda *args: True), write_db_factory=(lambda _:db) if provide_writer else None,
             **({"record":record} if record is not None else {}))
         self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
         router=create_render_wsgi(lambda *_: self.fail("wrong route"),
@@ -433,6 +437,176 @@ class CurrentReviewTest(unittest.TestCase):
         self.value["phase"]="staged"
         self.assertEqual(self.request(record=record)[0],"400 Bad Request")
 
+    def test_mounted_phase_uses_real_firestore_write_transport_without_weakening_read_scope(self):
+        # Actual Firestore request admission and transaction/commit, all HTTP synthetic.
+        # Authority reads are already exercised by the independent downstream fixtures;
+        # keep that seam exact and exercise real record, transition and CAS transport here.
+        self.value={"wire":self.wire,"source":self.source,"runId":"123","phase":"begun"}
+        raw=receiver.canonical(self.wire)
+        key=downstream._key(raw)
+        db=Firestore("pointify-community-preview",oauth_token=lambda:"synthetic-fixture-token",
+                     downstream_outcome_key=key,downstream_outcome_deadline=receiver.monotonic()+40)
+        path=db.path((downstream.COLLECTION,key))
+        current=None
+        version="2026-01-01T00:00:01.000000000Z"
+        calls=[]
+        def transport(request,timeout):
+            nonlocal current
+            self.assertEqual(request.get_method(),"POST")
+            self.assertTrue(request.full_url.startswith(db.url+":"))
+            endpoint=request.full_url[len(db.url):]
+            body=json.loads(request.data)
+            calls.append(endpoint)
+            if endpoint==":beginTransaction":
+                self.assertEqual(body,{"options":{"readWrite":{}}})
+                result={"transaction":"fixture-transaction"}
+            elif endpoint==":batchGet":
+                self.assertEqual(body,{"documents":[path],"transaction":"fixture-transaction"})
+                record={"missing":path} if current is None else {"found":{"name":path,"updateTime":version,"fields":current}}
+                result=[record|{"readTime":version}]
+            elif endpoint==":commit":
+                self.assertEqual(body["transaction"],"fixture-transaction")
+                self.assertEqual(len(body["writes"]),1)
+                change=body["writes"][0]
+                self.assertEqual(change["update"]["name"],path)
+                expected=({"exists":False} if current is None else {"updateTime":version})
+                self.assertEqual(change["currentDocument"],expected)
+                current=change["update"]["fields"]
+                result={"writeResults":[{"updateTime":version}],"commitTime":version}
+            elif endpoint==":rollback":
+                self.assertEqual(body,{"transaction":"fixture-transaction"})
+                result={}
+            else:
+                self.fail("unexpected Firestore request")
+            return BytesIO(json.dumps(result).encode("ascii"))
+        def proof(actual,tx,wire):
+            self.assertIs(actual,db);self.assertEqual(tx,"fixture-transaction");self.assertEqual(wire,raw)
+        with patch("firestore_server.urlopen",side_effect=transport), patch.object(downstream,"_current",side_effect=proof):
+            self.assertEqual(self.request(db=db,override={"run_id":"124"})[0],"403 Forbidden")
+            self.assertEqual(self.request(db=db,provide_writer=False)[0],"503 Service Unavailable")
+            self.assertEqual(calls,[])
+            with patch("firestore_server.monotonic",return_value=db.downstream_outcome_deadline+1), self.assertRaises(FirestoreError):
+                db.transact(lambda tx:(True,[]))
+            self.assertEqual(calls,[])
+            # The real read-only scope may not become a write-capability shortcut.
+            read_db=Firestore("pointify-community-preview",oauth_token=lambda:"synthetic-fixture-token")
+            with gallery_deadline_scope(receiver.monotonic()+40), self.assertRaises(FirestoreError):
+                read_db.transact(lambda tx:(True,[]))
+            with gallery_deadline_scope(receiver.monotonic()+40), self.assertRaises(FirestoreError):
+                db.transact(lambda tx:(True,[]))
+            for bad in (
+                {"update":{"name":path+"x","fields":{"wireHash":{"stringValue":key}}},"currentDocument":{"exists":False}},
+                {"update":{"name":path,"fields":{"wireHash":{"stringValue":key}}}},
+                {"update":{"name":path,"fields":{"wireHash":{"stringValue":"0"*64}}},"currentDocument":{"exists":False}},
+                {"update":{"name":path,"fields":{"wireHash":{"stringValue":key}}},"currentDocument":{"exists":True}},
+            ):
+                with self.assertRaises(FirestoreError):
+                    db.request("POST",":commit",{"transaction":"fixture-transaction","writes":[bad]})
+            self.assertEqual(calls,[])
+            self.assertEqual(self.request(db=db),("200 OK",{"status":"recorded"}))
+            self.assertEqual(calls,[":beginTransaction",":batchGet",":commit"])
+            self.assertEqual(current["phase"],{"stringValue":"begun"})
+            self.value["phase"]="mutation_started"
+            self.assertEqual(self.request(db=db),("200 OK",{"status":"recorded"}))
+            self.assertEqual(calls,[":beginTransaction",":batchGet",":commit"]*2)
+            self.assertEqual(current["phase"],{"stringValue":"mutation_started"})
+            self.assertEqual(self.request(db=db)[0],"503 Service Unavailable")
+            self.assertEqual(calls[-3:],[":beginTransaction",":batchGet",":rollback"])
+            self.assertEqual(calls.count(":commit"),2)
+        self.assertEqual(self.calls,[])
+
+    def test_owner_redrive_ordinary_and_historical_use_distinct_exact_bounded_cas(self):
+        raw=receiver.canonical(self.wire)
+        key=downstream._key(raw)
+        stable="d"*64
+        version="2026-01-01T00:00:01.000000000Z"
+        candidate=SimpleNamespace(dispatch_inputs=lambda:{"event":raw})
+        proof_db=object()
+        calls, sent=[],[]
+        current=None
+        invalid=False
+        commit_ambiguous=False
+        def open_proof():
+            self.assertIsNotNone(gallery_read_deadline())
+            return proof_db
+        def open_writer(wire):
+            self.assertIsNone(gallery_read_deadline());self.assertEqual(wire,raw)
+            return Firestore("pointify-community-preview",oauth_token=lambda:"synthetic-fixture-token",
+                             downstream_outcome_key=key,downstream_outcome_deadline=receiver.monotonic()+40)
+        def prepare(db,selected,*,enabled):
+            self.assertIs(db,proof_db);self.assertIsNotNone(gallery_read_deadline())
+            self.assertEqual(selected,stable);self.assertTrue(enabled)
+            return candidate
+        def current_authority(db,tx,wire,*,expected_stable):
+            self.assertIsNone(gallery_read_deadline());self.assertEqual(db.downstream_outcome_key,key)
+            self.assertEqual((tx,wire,expected_stable),("fixture-tx",raw,stable))
+            if invalid: raise ValueError("stale or foreign fixture")
+            return candidate
+        def transport(request,timeout):
+            nonlocal current
+            endpoint=request.full_url.rsplit(":",1)[1]
+            body=json.loads(request.data);calls.append(endpoint)
+            self.assertIsNone(gallery_read_deadline())
+            path="projects/pointify-community-preview/databases/(default)/documents/"+downstream.COLLECTION+"/"+key
+            if endpoint=="beginTransaction":
+                self.assertEqual(body,{"options":{"readWrite":{}}});result={"transaction":"fixture-tx"}
+            elif endpoint=="batchGet":
+                self.assertEqual(body,{"documents":[path],"transaction":"fixture-tx"})
+                record={"missing":path} if current is None else {"found":{"name":path,"updateTime":version,"fields":current}}
+                result=[record|{"readTime":version}]
+            elif endpoint=="commit":
+                self.assertEqual(body["transaction"],"fixture-tx");self.assertEqual(len(body["writes"]),1)
+                change=body["writes"][0];self.assertEqual(change["update"]["name"],path)
+                expected={"exists":False} if current is None else {"updateTime":version}
+                self.assertEqual(change["currentDocument"],expected)
+                current=change["update"]["fields"]
+                if commit_ambiguous: raise OSError("synthetic response lost after commit")
+                result={"commitTime":version}
+            elif endpoint=="rollback": result={}
+            else: self.fail("unexpected scoped write transport")
+            return BytesIO(json.dumps(result).encode("ascii"))
+        def sender(event):
+            self.assertIs(event,candidate);self.assertIsNone(gallery_read_deadline())
+            sent.append(event);return True
+        def preflight(wire,source,factory):
+            self.assertEqual((wire,source),(raw,self.source));self.assertIsNotNone(gallery_read_deadline())
+            return lambda:True
+        def make(historical=False):
+            return runtime._typed_post_commit(None,sender,lambda _:False,proof_db_factory=open_proof,
+                write_db_factory=open_writer,historical_source=self.source if historical else None,
+                historical_preflight=preflight if historical else None)
+        with patch("firestore_server.urlopen",side_effect=transport), patch.object(runtime,"prepare_from_committed",side_effect=prepare), patch.object(downstream,"_current",side_effect=current_authority):
+            # No proof object substitutes for an explicitly supplied writer.
+            self.assertIsNone(runtime._typed_post_commit(proof_db,sender,lambda _:False,proof_db_factory=open_proof).owner_redrive(stable))
+            self.assertEqual(calls,[])
+            # No prior outcome never permits ordinary redrive; a rejected/stale current source never writes.
+            self.assertIsNone(make().owner_redrive(stable));self.assertNotIn("commit",calls)
+            before=downstream.transition(None,key,self.source,"123","begun")
+            current=fields(downstream.transition(before,key,self.source,"123","prewrite_failed"))
+            invalid=True
+            self.assertIsNone(make().owner_redrive(stable));self.assertNotIn("commit",calls);self.assertEqual(sent,[])
+            invalid=False
+            self.assertEqual(make().owner_redrive(stable),"accepted")
+            self.assertEqual(current["phase"],{"stringValue":"redrive_claimed"});self.assertEqual(len(sent),1)
+            self.assertIsNone(make().owner_redrive(stable));self.assertEqual(calls.count("commit"),1)
+            self.assertEqual(len(sent),1)
+            # Historical path is a separate exact wire pin plus reviewed preflight, not an ordinary absent-row reset.
+            current=None
+            pin=sha256(raw.encode("ascii")).hexdigest()
+            with patch.object(runtime,"HISTORICAL_WIRE_SHA256",pin),patch.object(downstream,"HISTORICAL_WIRE_SHA256",pin):
+                self.assertEqual(make(True).owner_redrive(stable),"accepted")
+                self.assertEqual(current["historicalNextSource"],{"stringValue":self.source})
+                self.assertIsNone(make(True).owner_redrive(stable))
+            self.assertEqual(calls.count("commit"),2);self.assertEqual(len(sent),2)
+            # Simulate commit accepted but response lost. No resend, even after a new owner Retry.
+            current=fields(downstream.transition(before,key,self.source,"123","prewrite_failed"))
+            commit_ambiguous=True
+            self.assertIsNone(make().owner_redrive(stable))
+            self.assertEqual(current["phase"],{"stringValue":"redrive_claimed"})
+            self.assertEqual(calls.count("commit"),3);self.assertEqual(len(sent),2)
+            self.assertIsNone(make().owner_redrive(stable))
+            self.assertEqual(calls.count("commit"),3);self.assertEqual(len(sent),2)
+
     def test_historical_proof_exact_terminal_run_and_no_public_mutation(self):
         raw = receiver.canonical(self.wire)
         pin = sha256(raw.encode("ascii")).hexdigest()
@@ -510,6 +684,75 @@ class CurrentReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receiver.prove_historical_prewrite_absence(raw + " ", self.source, self.native, self)
         self.assertEqual(self.calls, [])  # no token mint, PR or asset mutation
+
+    def test_triangle_exact_terminal_proof_and_distinct_readonly_actions_scope(self):
+        raw=receiver.canonical(self.wire)
+        path="/actions/runs/"+receiver.TRIANGLE_RUN_ID
+        ring="/actions/runs/"+receiver.HISTORICAL_RUN_ID
+        run={"id":int(receiver.TRIANGLE_RUN_ID),"run_number":7,"run_attempt":1,"event":"workflow_dispatch",
+             "status":"completed","conclusion":"failure","head_branch":"main","head_sha":self.source,
+             "path":".github/workflows/community-cursor-library-event.yml",
+             "actor":{"id":int(ACTOR_ID),"login":"pointify-gallery-events[bot]"},
+             "triggering_actor":{"id":int(ACTOR_ID)},"repository":{"id":REPO_ID},"head_repository":{"id":REPO_ID}}
+        expected={"prove-dispatch":(160443212786,"success"),"stage-and-review-current-regular":(160443569066,"failure"),
+                  "stage-public-gallery":(160443569788,"skipped"),"plan-typed-regular-candidate":(160443570899,"skipped")}
+        jobs=[{"name":name,"id":ident,"run_id":int(receiver.TRIANGLE_RUN_ID),"status":"completed","conclusion":conclusion}
+              for name,(ident,conclusion) in expected.items()]
+        env=receiver.SCOPE|{receiver.TRIANGLE_REDRIVE_SOURCE:self.source,receiver.CURRENT_CONTENTS_READ_V1:"1"}
+        seen=[]
+        token="ghs_"+"Q"*40
+        def fake(req,timeout):
+            seen.append((req.get_method(),req.full_url))
+            if req.full_url==INSTALL:
+                self.assertEqual(json.loads(req.data),{"repository_ids":[REPO_ID],"permissions":{"actions":"read","contents":"read"}})
+                answer={"token":token,"permissions":{"actions":"read","contents":"read","metadata":"read"},
+                        "repositories":[{"id":REPO_ID,"full_name":REPOSITORY}]};status=201
+            else:
+                self.assertIn(req.full_url,(receiver.REPO+path,receiver.REPO+path+"/attempts/1/jobs?per_page=100"))
+                self.assertEqual(req.get_header("Authorization"),"Bearer "+token)
+                answer={"observed":len(seen)};status=200
+            reply=BytesIO(json.dumps(answer).encode("ascii"));reply.status=status
+            reply.geturl=lambda:req.full_url
+            reply.headers={"X-RateLimit-Resource":"core","X-RateLimit-Limit":"5000","X-RateLimit-Remaining":"100"}
+            return reply
+        def reader(e=env): return receiver.PublicGithub(request=fake,historical_env=e,load_key=lambda:b"synthetic",clock=lambda:1000)
+        original_get=self.get
+        def get(p,*,missing=False):
+            if p==path:return run
+            if p==path+"/attempts/1/jobs?per_page=100":return {"total_count":len(jobs),"jobs":jobs}
+            return original_get(p,missing=missing)
+        def begin(wire,source,receipt):
+            self.assertEqual((wire,source,receipt),(raw,self.source,self.receipt))
+        with (patch.object(receiver,"TRIANGLE_SOURCE",self.source),patch.object(receiver,"TRIANGLE_ALIAS",self.alias),
+              patch.object(receiver,"TRIANGLE_STEM",self.stem),patch.object(receiver,"TRIANGLE_PNG",sha256(self.png).hexdigest()),
+              patch.object(receiver,"TRIANGLE_PROFILE",sha256(self.profile).hexdigest()),patch.object(receiver.jwt,"encode",return_value="synthetic-assertion")):
+            for bad in ({},env|{receiver.TRIANGLE_REDRIVE_SOURCE:"f"*40},env|{receiver.CURRENT_CONTENTS_READ_V1:"0"},env|{"RENDER_SERVICE_ID":"wrong"}):
+                with self.assertRaises(ValueError):reader(bad).begin_triangle_actions(raw,self.source,self.receipt)
+            wrong=dict(self.receipt, pngSha256="f"*64)
+            with self.assertRaises(ValueError):reader().begin_triangle_actions(raw,self.source,wrong)
+            actual=reader();actual.begin_triangle_actions(raw,self.source,self.receipt)
+            for denied in (ring,path+"/attempts/2/jobs?per_page=100","/actions/runs/0"):
+                with self.assertRaises(ValueError):actual.get(denied)
+            self.assertEqual(seen,[])
+            actual.get(path);actual.get(path+"/attempts/1/jobs?per_page=100")
+            self.assertEqual(sum(url==INSTALL for _,url in seen),1)
+            with patch.object(self,"get",side_effect=get), patch.object(self,"begin_triangle_actions",side_effect=begin,create=True):
+                with self.assertRaises(ValueError):receiver.prove_triangle_begin_failure_absence(raw,self.source,self.native,self)
+                self.assets_rows=[]
+                postcheck=receiver.prove_triangle_begin_failure_absence(raw,self.source,self.native,self)
+                self.assertTrue(postcheck());self.assertEqual(len(self.rate_checks),1)
+                for field,bad in (("status","in_progress"),("run_attempt",2),("head_sha","f"*40),("actor",{"id":0,"login":"other"})):
+                    old=run[field];run[field]=bad
+                    with self.assertRaises(ValueError):receiver.prove_triangle_begin_failure_absence(raw,self.source,self.native,self)
+                    run[field]=old
+                jobs[1]["id"]=0
+                with self.assertRaises(ValueError):postcheck()
+                jobs[1]["id"]=160443569066
+                self.branch_exists=True
+                with self.assertRaises(ValueError):postcheck()
+                self.branch_exists=False;self.main="f"*40
+                with self.assertRaises(ValueError):postcheck()
+        self.assertEqual(self.calls,[])
 
     def test_normal_review_does_not_mint_until_exact_review_grant(self):
         seen = []

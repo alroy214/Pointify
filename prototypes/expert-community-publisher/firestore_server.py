@@ -152,7 +152,8 @@ def decode_fields(data):
 
 
 class Firestore:
-    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False):
+    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False,
+                 downstream_outcome_key=None, downstream_outcome_deadline=None):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
@@ -162,6 +163,14 @@ class Firestore:
         )), "invalid catalog read scope")
         self.read_deadline = read_deadline
         self.catalog_snapshot = catalog_snapshot
+        require((downstream_outcome_key is None and downstream_outcome_deadline is None) or (
+            project == "pointify-community-preview" and not emulator and read_deadline is None and not catalog_snapshot
+            and type(downstream_outcome_key) is str and re.fullmatch(r"[a-f0-9]{64}", downstream_outcome_key)
+            and type(downstream_outcome_deadline) in (int, float)
+            and 0 < downstream_outcome_deadline - monotonic() <= 40
+        ), "invalid downstream outcome write scope")
+        self.downstream_outcome_key = downstream_outcome_key
+        self.downstream_outcome_deadline = downstream_outcome_deadline
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -174,13 +183,49 @@ class Firestore:
             self.url = f"https://firestore.googleapis.com/v1/{self.prefix}"
             self.token = oauth_token
 
+    def _downstream_operation(self, method, suffix, body):
+        # This separate bounded transport may change only one exact outcome row.
+        if method != "POST" or type(body) is not dict:
+            return False
+        if suffix == ":beginTransaction":
+            return body == {"options": {"readWrite": {}}}
+        if type(body.get("transaction")) is not str or not body["transaction"]:
+            return False
+        if suffix == ":rollback":
+            return set(body) == {"transaction"}
+        if suffix == ":batchGet":
+            return (set(body) <= {"documents", "transaction", "mask"}
+                    and type(body.get("documents")) is list and bool(body["documents"])
+                    and all(type(name) is str and name.startswith(self.prefix + "/") for name in body["documents"]))
+        if (suffix != ":commit" or set(body) != {"transaction", "writes"}
+                or type(body["writes"]) is not list or len(body["writes"]) != 1):
+            return False
+        change = body["writes"][0]
+        if type(change) is not dict or set(change) != {"update", "currentDocument"}:
+            return False
+        update, guard = change["update"], change["currentDocument"]
+        expected = self.prefix + "/regularGalleryDownstreamOutcome/" + self.downstream_outcome_key
+        return (type(update) is dict and set(update) == {"name", "fields"} and update["name"] == expected
+                and type(update["fields"]) is dict
+                and update["fields"].get("wireHash") == {"stringValue": self.downstream_outcome_key}
+                and ((type(guard) is dict and set(guard) == {"exists"} and guard["exists"] is False)
+                     or (type(guard) is dict and set(guard) == {"updateTime"}
+                    and type(guard["updateTime"]) is str and STAMP.fullmatch(guard["updateTime"]) is not None)))
+
     def request(self, method, suffix, body=None):
         ambient = gallery_read_deadline()
         deadline = self.read_deadline
-        if ambient is not None:
+        downstream_write = self.downstream_outcome_deadline is not None
+        if downstream_write:
+            if ambient is not None or not self._downstream_operation(method, suffix, body):
+                raise FirestoreError("WRITE_SCOPE")
+            deadline = self.downstream_outcome_deadline
+        elif ambient is not None:
             deadline = ambient if deadline is None else min(ambient, deadline)
         if deadline is not None:
-            if self.catalog_snapshot:
+            if downstream_write:
+                permitted = True  # separately admitted by exact path and CAS above
+            elif self.catalog_snapshot:
                 from firebase_library_transport_scope import allows_catalog_operation
                 permitted = allows_catalog_operation(method, suffix, body)
             else:
@@ -202,12 +247,12 @@ class Firestore:
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
             timeout = 20 if deadline is None else min(4, _remaining_read_time(deadline))
-            size = 12_000_000 if self.read_deadline is None else 1_048_577
+            size = 1_048_577 if self.read_deadline is not None or downstream_write else 12_000_000
             with urlopen(request, timeout=timeout) as reply:
-                data = reply.read(size) if ambient is None else _bounded_reply(reply, size, deadline)
+                data = reply.read(size) if ambient is None and not downstream_write else _bounded_reply(reply, size, deadline)
             if deadline is not None:
                 _remaining_read_time(deadline)
-            if self.read_deadline is not None:
+            if self.read_deadline is not None or downstream_write:
                 if len(data) > 1_048_576:
                     raise FirestoreError("READ_CAP")
             return json.loads(data)
@@ -215,7 +260,7 @@ class Firestore:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
             if deadline is not None:
                 _remaining_read_time(deadline)
-            raw = err.read(8192) if ambient is None else _bounded_reply(err, 8192, deadline)
+            raw = err.read(8192) if ambient is None and not downstream_write else _bounded_reply(err, 8192, deadline)
             if deadline is not None:
                 _remaining_read_time(deadline)
             response = json.loads(raw)

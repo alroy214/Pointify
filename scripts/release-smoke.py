@@ -42,25 +42,36 @@ def dismiss_pixel_launcher_anr(root):
         str((bounds[1] + bounds[3]) // 2))
     return True
 
-def wait_for(*labels, restore_settings_after_launcher=False):
-    recovered_launcher = False
-    restored_settings = False
+class LauncherRecovery:
+    def __init__(self):
+        self.recovered_launcher = False
+        self.restored_settings = False
+
+def wait_for(*labels, restore_settings_after_launcher=False, recovery=None, phase="normal"):
+    # Only initial launch through the first Settings check shares a recovery.
+    if recovery is None:
+        recovery = LauncherRecovery()
     for _ in range(12):
         try:
             root = ui()
-            if not recovered_launcher and dismiss_pixel_launcher_anr(root):
-                recovered_launcher = True
+            if not recovery.recovered_launcher and dismiss_pixel_launcher_anr(root):
+                recovery.recovered_launcher = True
+                print(f"Confirmed launcher ANR during {phase}")
                 adb("shell", "am", "start", "-W", "-n", ACTIVITY)
                 continue
             if all(matches(root, label) for label in labels):
                 return root
-            if (restore_settings_after_launcher and recovered_launcher and not restored_settings
+            if (restore_settings_after_launcher and recovery.recovered_launcher
+                    and not recovery.restored_settings
+                    and not any(n.get("package") == "android"
+                                and n.get("resource-id") == "android:id/alertTitle"
+                                for n in root.iter("node"))
                     and navigation_tab_selected(root, "Home")
                     and bottom_match_bounds(root, "Settings")):
                 # The stock launcher recovery may relaunch Pointify on Home, losing the
                 # pending Settings tap. Restore that one navigation action, never an
                 # ordinary failed Settings tap, and require the original content.
-                restored_settings = True
+                recovery.restored_settings = True
                 print("Restoring Settings navigation after confirmed launcher ANR")
                 tap(root, "Settings")
         except (ET.ParseError, subprocess.SubprocessError):
@@ -97,7 +108,7 @@ def tap(root, label):
     x1, y1, x2, y2 = bounds
     adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 
-def settings_in_navigation(root):
+def settings_in_navigation(root, recovery=None):
     # The fifth Community item can leave Settings clipped on compact screens.
     # Scroll the actual nav row; reaching Settings is still required.
     for _ in range(3):
@@ -116,7 +127,7 @@ def settings_in_navigation(root):
         adb("shell", "input", "swipe", str(right[2] - 4), str(y),
             str(left[0] + 4), str(y), "350")
         root = ui()
-    return wait_for("Settings")
+    return wait_for("Settings", recovery=recovery, phase="initial navigation")
 
 def scroll_editor_to(root, label):
     # Android 31's emulator can render a much shorter editor viewport.
@@ -202,7 +213,7 @@ def launch_failure_diagnostics():
         print(output, flush=True)
 
 
-def launch():
+def launch(recovery=None):
     try:
         result = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     except (OSError, subprocess.SubprocessError):
@@ -211,7 +222,9 @@ def launch():
     if "Status: ok" not in result:
         launch_failure_diagnostics()
     assert "Status: ok" in result, result
-    return settings_in_navigation(wait_for("Pointify", "Customize"))
+    return settings_in_navigation(
+        wait_for("Pointify", "Customize", recovery=recovery, phase="launch"), recovery=recovery
+    )
 
 # Verify the installed optimized APK even on generic emulators that cannot
 # enter the firmware-gated Samsung scaling path. Check declaration, not grant.
@@ -231,12 +244,14 @@ with ZipFile("ci-apks/preview-release.apk") as apk:
         "7f55206b963ff78160ed84204fa180f8671cb52198ec8b5bc4f0c59042552b0f"
     ), "Preview bundled the wrong offline cursor model"
 adb("logcat", "-c")
-root = launch()
+initial_recovery = LauncherRecovery()
+root = launch(recovery=initial_recovery)
 tap(root, "Settings")
 # The optional notification row can push one control out of a compact viewport.
 # Verify both controls, but do not require them to be visible at the same time.
 root = reveal_earlier(
-    wait_for("App appearance", restore_settings_after_launcher=True),
+    wait_for("App appearance", restore_settings_after_launcher=True,
+             recovery=initial_recovery, phase="first Settings"),
     "Keep my pointer after restart",
 )
 root = scroll_editor_to(root, "App appearance")

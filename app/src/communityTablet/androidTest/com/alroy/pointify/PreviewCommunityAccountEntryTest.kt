@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -84,6 +86,7 @@ import com.alroy.pointify.community.PublicationStatus
 import com.alroy.pointify.community.R as CommunityR
 import com.alroy.pointify.community.ReportReason
 import com.alroy.pointify.core.Appearance
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -95,6 +98,40 @@ class PreviewCommunityAccountEntryTest {
     val compose = createComposeRule()
 
     private var dispatchAndroidBack: (() -> Unit)? = null
+
+    @Test
+    fun offlineSampleCreditUsesExactLocalizedLabel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val labels = mapOf("en" to "Sample cursors", "he" to "סמני דוגמא", "es" to "Cursores de ejemplo")
+        labels.forEach { (tag, expected) ->
+            val localized = Configuration(context.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(tag))
+            }
+            assertEquals(
+                expected,
+                context.createConfigurationContext(localized).getString(R.string.ui_community_fixture_credit)
+            )
+        }
+        val credit = context.getString(R.string.ui_community_fixture_credit)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalNativeCommunityHost provides null) {
+                    CommunityTabletPage(
+                        onExit = {},
+                        publication = null,
+                        onPublicationHandled = {},
+                        openMyShapes = false,
+                        onMyShapesHandled = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(credit, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText(credit, useUnmergedTree = true)[0].assertIsDisplayed()
+    }
 
     @Test
     fun guestsCanOpenAndDismissAccountBeforeGalleryLoads() {

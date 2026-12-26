@@ -314,6 +314,127 @@ jobs:
           # Before dispatch, reviewer verifies exact owner inventory and automatic writer chain.
           RECIPE = ('Triangle', 'F06F61', '233450', 38, 3.0, 50, 50)
 
+          # Actual signed2261 ValueSlider: one label/value Row immediately above
+          # Material3 SeekBar with contentDescription=label. Native callback snaps
+          # every explicit touch to displayed precision; never infer an unlabeled track.
+          GEOMETRY=(('outline_width','Outline width',3.0,r'[0-4]\.[0-9]'),
+                    ('size','Size',38,r'[0-9]{1,2}'),
+                    ('horizontal','Horizontal',50,r'[0-9]{1,2}%'),
+                    ('vertical','Vertical',50,r'[0-9]{1,2}%'))
+
+          def geometry_observation(tree,label,pattern):
+              import re
+              caps=[n for n in p.find(tree,label) if n.get('class')=='android.widget.TextView' and
+                    n.get('text')==label]
+              bars=[n for n in p.find(tree,label) if n.get('class')=='android.widget.SeekBar' and
+                    n.get('enabled')=='true' and label in p.tags(n)]
+              if len(caps)>1 or len(bars)>1: return 'ambiguous',None
+              if len(caps)!=1 or len(bars)!=1: return 'partial',None
+              cap,bar=caps[0],bars[0]
+              cl,ct,cr,cb=p.bounds(cap)
+              left,top,right,bottom=p.bounds(bar)
+              if not (0<=cl<cr<=1080 and 0<=ct<cb<=1920 and 0<=left<right<=1080 and
+                      0<=top<bottom<=1920 and right-left>=200 and bottom-top>=64): return 'partial',None
+              # The label and right-aligned value share one row; the SeekBar is
+              # the next full-height control under that row, not a different slider.
+              if not (-8<=top-cb<=180 and left-16<=cl<=right and cr<=right+16): return 'partial',None
+              values=[]
+              for n in tree.iter('node'):
+                  if n.get('package')!=p.PACKAGE or n.get('class')!='android.widget.TextView': continue
+                  text=n.get('text','')
+                  if not re.fullmatch(pattern,text): continue
+                  vl,vt,vr,vb=p.bounds(n)
+                  if (0<=vl<vr<=1080 and 0<=vt<vb<=1920 and vl>=cr-5 and vr<=right+16 and
+                      max(ct,vt)<min(cb,vb) and abs(p.center(n)[1]-p.center(cap)[1])<=20):
+                      values.append(text)
+              if len(values)>1: return 'ambiguous',None
+              if len(values)!=1: return 'partial',None
+              value=float(values[0].removesuffix('%'))
+              return 'exact',((left,top,right,bottom),value)
+
+          def geometry_scroll(direction):
+              # At pinned width1080/density320 the source detail scroll Column has
+              # at least 16dp horizontal padding. x20px is inside scrollable gutter,
+              # outside every slider/shape/control; vertical discovery cannot edit them.
+              start,end=(1420,910) if direction=='down' else (910,1420)
+              p.adb('shell','input','swipe','20',str(start),'20',str(end),'420',
+                    phase='discover visible geometry row only')
+              time.sleep(.5)
+
+          def locate_geometry(label,pattern):
+              # A visible heading alone can precede a clipped SeekBar. Use overlapping
+              # scroll discovery in both directions; no touch while pair is partial.
+              moves=(None,)+('down',)*7+('up',)*12+('down',)*7
+              for move in moves:
+                  if move: geometry_scroll(move)
+                  status,found=geometry_observation(p.body(),label,pattern)
+                  if status=='ambiguous': raise p.StageStop('editor_slider_touch_unproven')
+                  if status=='exact': return found
+              raise p.StageStop('editor_slider_caption_unavailable')
+
+          def read_same_geometry(label,pattern,original):
+              # Allow only bounded read-only UI stabilization after one touch;
+              # any ambiguous or moved control fails closed.
+              previous=None
+              for _ in range(5):
+                  status,found=geometry_observation(p.body(),label,pattern)
+                  if status=='ambiguous': raise p.StageStop('editor_slider_touch_unproven')
+                  if status=='exact':
+                      if found[0]!=original: raise p.StageStop('editor_slider_touch_unproven')
+                      if previous==found[1]: return found[1]
+                      previous=found[1]
+                  else: previous=None
+                  time.sleep(.65)
+              raise p.StageStop('editor_slider_touch_unproven')
+
+          def set_exact_geometry(code,label,target,pattern):
+              print('native-geometry-stage='+code+':discover',flush=True)
+              original,_=locate_geometry(label,pattern)
+              left,top,right,bottom=original
+              lo,hi=left+2,right-2
+              print('native-geometry-stage='+code+':touch',flush=True)
+              for _ in range(11):
+                  if lo>hi: break
+                  x=(lo+hi)//2
+                  p.touch(x,(top+bottom)//2)
+                  observed=read_same_geometry(label,pattern,original)
+                  if observed==target:
+                      print('native-geometry-stage='+code+':exact-native-readback',flush=True)
+                      return
+                  if observed<target: lo=x+1
+                  else: hi=x-1
+              raise p.StageStop('editor_slider_touch_unproven')
+
+          def verify_geometry():
+              # Final independently reobserved four exact snapped values after all
+              # edits. Discovery is read/scroll only and never alters the recipe.
+              for code,label,target,pattern in GEOMETRY:
+                  _,value=locate_geometry(label,pattern)
+                  if value!=target: raise p.StageStop('editor_slider_touch_unproven')
+                  print('native-geometry-stage='+code+':final-exact',flush=True)
+
+          def geometry_locator_self_test():
+              import xml.etree.ElementTree as ET
+              root=ET.Element('hierarchy')
+              def node(text,cls,bounds,desc='',enabled='true'):
+                  return ET.SubElement(root,'node',{'package':p.PACKAGE,'class':cls,'text':text,
+                                                    'content-desc':desc,'bounds':bounds,'enabled':enabled})
+              label=node('Outline width','android.widget.TextView','[20,120][750,160]')
+              value=node('3.0','android.widget.TextView','[900,120][1000,160]')
+              slider=node('','android.widget.SeekBar','[20,175][1020,275]','Outline width')
+              pattern=GEOMETRY[0][3]
+              assert geometry_observation(root,'Outline width',pattern)==('exact',((20,175,1020,275),3.0))
+              slider.set('bounds','[20,175][1020,200]'); assert geometry_observation(root,'Outline width',pattern)[0]=='partial'
+              slider.set('bounds','[20,175][1020,275]'); slider.set('content-desc','Size')
+              assert geometry_observation(root,'Outline width',pattern)[0]=='partial'; slider.set('content-desc','Outline width')
+              slider.set('enabled','false'); assert geometry_observation(root,'Outline width',pattern)[0]=='partial'; slider.set('enabled','true')
+              wrong=node('3.1','android.widget.TextView','[900,360][1000,400]')
+              assert geometry_observation(root,'Outline width',pattern)[1][1]==3.0; root.remove(wrong)
+              duplicate=node('3.1','android.widget.TextView','[900,120][1000,160]')
+              assert geometry_observation(root,'Outline width',pattern)[0]=='ambiguous'; root.remove(duplicate)
+              value.set('text','3.1'); assert geometry_observation(root,'Outline width',pattern)[1][1]!=GEOMETRY[0][2]
+              print('native-geometry-locator synthetic exact/partial/disabled/foreign/ambiguous/wrong-value checks passed',flush=True)
+
           def create_in_native_editor():
               shape, fill, outline, size, stroke, hot_x, hot_y = RECIPE
               login_stage('leave_verified_account','native_account_confirmed')
@@ -332,20 +453,15 @@ jobs:
               p.mark('native_editor_outline')
               p.color('Outline',outline)
               p.mark('native_editor_geometry')
-              for caption,value,pattern in (
-                  ('Outline width',stroke,r'[0-4]\.[0-9]'),
-                  ('Size',size,r'[0-9]{1,2}'),
-                  ('Horizontal',hot_x,r'[0-9]{1,2}%'),
-                  ('Vertical',hot_y,r'[0-9]{1,2}%'),
-              ):
-                  p.locate_visible_slider_region(caption)
-                  p.set_visible_snapped_control(caption,value,pattern)
+              for code,caption,value,pattern in GEOMETRY:
+                  set_exact_geometry(code,caption,value,pattern)
+              verify_geometry()
               # Do not enter a title or use a Save-as dialog. The released Studio
               # saveForPublication generates a UUID and app-owned default title;
               # the regular publication service supplies its own public name.
               for _ in range(7):
                   if p.editor_find(('Share',)): break
-                  p.swipe('up')
+                  geometry_scroll('up')
               else:
                   raise p.StageStop('existing_design_control_unconfirmed')
               p.mark('native_local_proof')
@@ -487,6 +603,7 @@ jobs:
 
           try:
               login_locator_self_test()
+              geometry_locator_self_test()
               if sys.argv[1:] != ['--self-test']: run()
           except Exception as exc:
               print(p.redacted_failure(exc),flush=True)

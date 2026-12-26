@@ -148,7 +148,12 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         readExpertGuestPng(requireNotNull(active[record]), record)
 
     override suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
-        exactActiveExpertCreator(record.mime, record.id, record.digest, { active[record] }) { id, digest ->
+        exactActiveExpertCreator(
+            record.mime,
+            record.id,
+            record.digest,
+            { active[record] }
+        ) { id, digest ->
             withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
         }
 
@@ -474,13 +479,23 @@ private fun GuestPngCard(
         }
     }
     val context = LocalContext.current
-    val proofEnabled = remember(context) { loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true }
-    val creatorProof by produceState<ExpertSourceCreator?>(null, thumbnails, item, thumbnail?.isSuccess, visible, proofEnabled) {
+    val proofEnabled = remember(context) {
+        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
+    }
+    val creatorProof by produceState<ExpertSourceCreator?>(
+        null,
+        thumbnails,
+        item,
+        thumbnail?.isSuccess,
+        visible,
+        proofEnabled
+    ) {
         value = null
         if (proofEnabled && visible && thumbnail?.isSuccess == true) {
             value = guestRead { thumbnails.creatorProof(item) }.getOrNull()
         }
     }
+    val creatorName = creatorProof?.takeIf { it.matches(item.id, item.digest) }?.name
     ExpertGuestImageTile(
         label = verifiedExpertPngTitle(
             item.mime,
@@ -488,7 +503,7 @@ private fun GuestPngCard(
             thumbnail?.isSuccess == true,
             credit?.title ?: item.publicTitle
         ) ?: stringResource(R.string.expert_v2_card_png, index + 1),
-        creator = creatorProof?.takeIf { it.matches(item.id, item.digest) }?.name ?: credit?.creator,
+        creator = creatorName ?: credit?.creator,
         thumbnail = thumbnail,
         open = open,
         share = share,

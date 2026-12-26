@@ -280,13 +280,17 @@ class CommunityViewModelTest {
             var firstPageReads = 0
             val repo = object : CommunityCatalogRepository {
                 override suspend fun loadIgnoredCreators() = emptySet<String>()
-                override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
-                    when (cursor) {
-                        null -> if (++firstPageReads == 1) CatalogPage(listOf(design), next) else quiet.await()
-                        next -> paged.await()
-                        third -> CatalogPage(listOf(last), null)
-                        else -> error("Unexpected cursor")
-                    }
+                override suspend fun loadPage(
+                    query: CatalogQuery,
+                    cursor: CatalogCursor?
+                ): CatalogPage = when (cursor) {
+                    null -> if (++firstPageReads == 1) {
+                        CatalogPage(listOf(design), next)
+                    } else quiet.await()
+                    next -> paged.await()
+                    third -> CatalogPage(listOf(last), null)
+                    else -> error("Unexpected cursor")
+                }
             }
             val vm = CommunityViewModel(repo, social)
             vm.ensureLoaded(); runCurrent()
@@ -296,7 +300,9 @@ class CommunityViewModelTest {
             assertEquals(2, firstPageReads)
             vm.loadMore(); runCurrent()
             assertTrue(vm.state.value.loadingMore)
-            val completeQuiet = { quiet.complete(CatalogPage(listOf(design.copy(title = "Stale")), null)) }
+            val completeQuiet = {
+                quiet.complete(CatalogPage(listOf(design.copy(title = "Stale")), null))
+            }
             val completePage = { paged.complete(CatalogPage(listOf(second), third)) }
             if (quietFinishesFirst) {
                 completeQuiet(); runCurrent()

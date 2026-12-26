@@ -170,6 +170,8 @@ internal class ExpertGuestFeed(
     var invalidAnimations by mutableStateOf(setOf<String>())
         private set
     private var revision: Int? = null
+    // Explicit requests can reuse the same UI revision; each still invalidates older reads.
+    private var generation = 0L
     private var pending: Job? = null
     private var visibleMotion: CommunityMotion? = null
 
@@ -183,8 +185,8 @@ internal class ExpertGuestFeed(
         }
         val active = client ?: return
         if (refreshing || recent?.isSuccess != true) return
-        val expected = revision
-        val accept = { visibleMotion == motion && revision == expected && !refreshing }
+        val expected = generation
+        val accept = { visibleMotion == motion && generation == expected && !refreshing }
         val result = guestRead {
             if (active is FirestoreExpertGuestSource) active.recentIf(accept) else active.recent()
         }
@@ -199,16 +201,21 @@ internal class ExpertGuestFeed(
         if (revision == wantedRevision && (!force || refreshing)) return
         pending?.cancel()
         revision = wantedRevision
+        val requestGeneration = ++generation
         refreshing = true
         pending = scope.launch {
             try {
-                val loaded = guestRead { active.recent() }
-                if (revision == wantedRevision && loaded != recent) {
+                val loaded = guestRead {
+                    if (active is FirestoreExpertGuestSource) {
+                        active.recentIf { generation == requestGeneration }
+                    } else active.recent()
+                }
+                if (generation == requestGeneration && loaded != recent) {
                     invalidAnimations = emptySet()
                     recent = loaded
                 }
             } finally {
-                if (revision == wantedRevision) refreshing = false
+                if (generation == requestGeneration) refreshing = false
             }
         }
     }

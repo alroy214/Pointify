@@ -86,8 +86,7 @@ fun CommunityGallery(
                     )
                 }
                 GalleryLoadState.Ready -> {
-                    if (state.refreshing && visible.isEmpty()) items(4) { GalleryPlaceholder() }
-                    if (!state.refreshing && visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.extraLarge,
@@ -118,7 +117,7 @@ fun CommunityGallery(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 if (emptyCatalog && onPublishEmpty != null) {
-                                    FilledTonalButton(onClick = onPublishEmpty) {
+                                    FilledTonalButton(onClick = onPublishEmpty, enabled = !state.refreshing) {
                                         Text(stringResource(R.string.community_publish_title))
                                     }
                                 }

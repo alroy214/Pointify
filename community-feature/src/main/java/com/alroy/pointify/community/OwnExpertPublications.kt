@@ -58,21 +58,21 @@ class OwnExpertCatalogController(
     private var refreshPending = false
     private var generation = 0L
 
-    suspend fun reconcileVisible() {
+    suspend fun reconcileVisible(visible: () -> Boolean = { true }) {
         val before = mutable.value
-        if (closed || before.busy || !before.loaded || before.failure != null) return
+        if (closed || !visible() || before.busy || !before.loaded || before.failure != null) return
         val expected = generation
         val count = loadedPages.coerceAtLeast(1)
         try {
             val result = readWindow(null, count)
-            if (closed || expected != generation) return
+            if (closed || !visible() || expected != generation) return
             cursor = result.next
             loadedPages = result.pages
             mutable.value = before.copy(items = result.items, canLoadMore = cursor != null)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            if (!closed && expected == generation && communityFailure(e) == CommunityFailure.ACCESS) {
-                mutable.value = OwnExpertCatalogState(failure = CommunityFailure.ACCESS)
+            if (!closed && visible() && expected == generation) {
+                mutable.value = OwnExpertCatalogState(failure = communityFailure(e))
                 cursor = null
                 loadedPages = 0
             }

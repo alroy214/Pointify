@@ -365,7 +365,8 @@ class CommunityViewModel(
         val next = cursor ?: return
         val old = mutable.value
         if (old.loadingMore || old.gallery.loadState != GalleryLoadState.Ready) return
-        val generation = revision
+        // Invalidate an in-flight quiet read before changing the loaded window.
+        val generation = ++revision
         mutable.value = old.copy(loadingMore = true, actionFailed = false)
         galleryJob = viewModelScope.launch {
             try {

@@ -131,39 +131,107 @@ jobs:
           sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
           import rehearse_pixel_otter_inventory as p
 
-          def native_login(email, password):
-              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
-              tree = p.body()
-              if not p.find(tree, 'Sign in'):
-                  p.you(tree, hold=True)
-                  tree = p.body()
-              if p.find(tree, 'My profile'):
-                  p.tap_action(p.nearest_action(tree,'My profile','profile'),'open profile')
-                  tree = p.body()
-              if not any(n.get('class') == 'android.widget.EditText' for n in tree.iter()):
-                  p.tap_action(p.nearest_action(tree,'Sign in','account entry'),'open sign in')
-                  tree = p.body()
-              fields = [n for n in tree.iter('node') if n.get('package') == p.PACKAGE and n.get('class') == 'android.widget.EditText' and n.get('enabled') == 'true']
-              if len(fields) != 2 or not p.find(tree,'Email') or not p.find(tree,'Password'):
-                  raise ValueError('account form unavailable')
-              fields.sort(key=lambda n:p.center(n)[1])
-              for field, value in zip(fields,(email,password)):
-                  x,y = p.center(field)
-                  # Shell source is passed only over stdin. The emulator is ephemeral;
-                  # no UI dump, stdout, screenshot or secret-valued process argv reaches CI logs.
-                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
-                  p.restore_empty_form_geometry()
-              tree = p.body()
-              p.tap_action(p.nearest_action(tree,'Sign in','submit sign in'),'submit native sign in')
-              del tree, fields, email, password
-              for _ in range(30):
-                  time.sleep(1)
+          def login_stage(name, phase='native_account_check'):
+              p.mark(phase)
+              print('native-login-stage='+name,flush=True)
+
+          def observe(predicate, reason, seconds=60):
+              deadline=time.monotonic()+seconds
+              while time.monotonic()<deadline:
                   try:
-                      p.prove_native_account()
-                      return
+                      tree=p.body()
+                      result=predicate(tree)
+                      if result is not None: return tree,result
                   except p.Incomplete:
                       pass
-              raise ValueError('verified account unavailable')
+                  time.sleep(.8)
+              raise p.StageStop(reason)
+
+          def login_fields(tree):
+              fields=[node for node in tree.iter('node') if node.get('package')==p.PACKAGE and
+                      node.get('class')=='android.widget.EditText' and node.get('enabled')=='true']
+              if len(fields)!=2 or not p.find(tree,'Email') or not p.find(tree,'Password'): return None
+              result=sorted(fields,key=lambda n:p.center(n)[1])
+              if p.center(result[0])[1]>=p.center(result[1])[1]: return None
+              return result
+
+          def native_action(tree,label):
+              try: return p.nearest_action(tree,label,'exact native account UI')
+              except p.Incomplete: return None
+
+          def login_route(tree):
+              if login_fields(tree) is not None: return ('form',None)
+              for label in ('Sign in','My profile','You'):
+                  node=native_action(tree,label)
+                  if node is not None: return (label,node)
+              return None
+
+          def login_locator_self_test():
+              import xml.etree.ElementTree as ET
+              root=ET.Element('hierarchy')
+              def node(text, cls, bounds, enabled='true', clickable='false'):
+                  return ET.SubElement(root,'node',{'package':p.PACKAGE,'class':cls,'text':text,
+                                                    'bounds':bounds,'enabled':enabled,'clickable':clickable})
+              email=node('Email','android.widget.EditText','[20,200][500,300]')
+              password=node('Password','android.widget.EditText','[20,340][500,440]')
+              assert login_fields(root)==[email,password] and login_route(root)[0]=='form'
+              password.set('enabled','false'); assert login_fields(root) is None
+              password.set('enabled','true')
+              extra=node('other','android.widget.EditText','[20,460][500,560]')
+              assert login_fields(root) is None
+              root.remove(extra); root.remove(email); root.remove(password)
+              you=node('You','android.widget.Button','[20,1600][120,1730]',clickable='true')
+              assert native_action(root,'You') is you
+              dup=node('You','android.widget.Button','[160,1600][260,1730]',clickable='true')
+              assert native_action(root,'You') is None
+              root.remove(dup); root.remove(you)
+              assert not p.exact_handle_visible(root,'@pixel_otter_0260')
+              owner=node('@pixel_otter_0260','android.widget.TextView','[20,200][500,300]')
+              assert p.exact_handle_visible(root,'@pixel_otter_0260')
+              node('@foreign_user_1234','android.widget.TextView','[20,340][500,440]')
+              assert not p.exact_handle_visible(root,'@pixel_otter_0260')
+              print('native-login-locator synthetic exact/duplicate/disabled/foreign checks passed',flush=True)
+
+          def native_login(email, password):
+              login_stage('launch','native_launcher_start')
+              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
+              login_stage('await_account_surface')
+              tree,(route,node)=observe(login_route,'account_initial_surface_unavailable')
+              # Current 2261 signed-out Account single tap requests the existing login dialog.
+              # Only explicitly visible enabled controls, at most one tap per route.
+              if route=='You':
+                  login_stage('open_account_tab')
+                  p.tap_action(node,'open unique account tab once')
+                  tree,(route,node)=observe(lambda t: (r if (r:=login_route(t)) and r[0]!='You' else None),
+                                            'account_tab_route_unavailable')
+              if route=='My profile':
+                  login_stage('open_profile_route')
+                  p.tap_action(node,'open unique profile once')
+                  tree,(route,node)=observe(lambda t: (r if (r:=login_route(t)) and r[0] in ('Sign in','form') else None),
+                                            'account_profile_route_unavailable')
+              if route=='Sign in':
+                  login_stage('open_sign_in_route')
+                  p.tap_action(node,'open unique sign in once')
+              login_stage('await_exact_login_form')
+              tree,fields=observe(login_fields,'account_exact_form_unavailable')
+              for index,value in enumerate((email,password)):
+                  login_stage('enter_email_once' if index==0 else 'enter_password_once')
+                  tree,fields=observe(login_fields,'account_form_geometry_unavailable')
+                  x,y=p.center(fields[index])
+                  # Protected secret values only over stdin, never log XML, raw exceptions or input.
+                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
+                  p.restore_empty_form_geometry()
+              del tree,fields,email,password
+              login_stage('await_enabled_submit')
+              def submit(tree):
+                  return native_action(tree,'Sign in') if login_fields(tree) is not None else None
+              tree,node=observe(submit,'account_submit_unavailable')
+              login_stage('submit_once')
+              p.tap_action(node,'submit native sign in exactly once')
+              login_stage('await_exact_owner_handle')
+              observe(lambda t: True if p.exact_handle_visible(t,'@pixel_otter_0260') else None,
+                      'account_identity_unconfirmed',seconds=90)
+              login_stage('exact_owner_verified','native_account_confirmed')
 
           def library_screen(tree):
               return bool(p.find(tree,'Edit new cursor') and p.find(tree,'My designs'))
@@ -174,7 +242,12 @@ jobs:
 
           def create_in_native_editor():
               shape, fill, outline, size, stroke, hot_x, hot_y = RECIPE
-              p.open_verified_native_library()
+              login_stage('leave_verified_account','native_account_confirmed')
+              p.adb('shell','input','keyevent','KEYCODE_BACK',phase='leave verified native profile once')
+              observe(lambda t: True if native_action(t,'Pointers') is not None else None,
+                      'verified_library_route_unavailable')
+              p.mark('native_library_open')
+              p.open_full_library()
               p.mark('native_editor_open')
               p.same_screen(library_screen,attempts=16)
               p.editor_tap(('Edit new cursor',),directions=('down',)*4)
@@ -339,12 +412,14 @@ jobs:
                   raise p.StageStop('new_native_not_verified')
 
           try:
-              run()
+              login_locator_self_test()
+              if sys.argv[1:] != ['--self-test']: run()
           except Exception as exc:
               print(p.redacted_failure(exc),flush=True)
               sys.exit(1)
           PY
           python3 -m py_compile "$RUNNER_TEMP/publish-one-native.py"
+          python3 "$RUNNER_TEMP/publish-one-native.py" --self-test
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

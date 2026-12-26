@@ -5,10 +5,34 @@ internal object UpdateNotificationPolicy {
         requested: UpdatePreferences,
         current: UpdatePreferences,
         installed: StableReleaseVersion?,
-        latest: AppRelease?
+        latest: AppRelease?,
+        installedOfficialPreviewCode: Long? = null
     ): AppRelease? = latest?.takeIf {
         requested == current && current.automatic && current.notify &&
-            installed != null && it.version > installed
+            isNewerRelease(installed, it, installedOfficialPreviewCode)
+    }
+
+    private fun isNewerRelease(
+        installed: StableReleaseVersion?,
+        latest: AppRelease,
+        installedOfficialPreviewCode: Long?
+    ): Boolean = if (installedOfficialPreviewCode != null) {
+        installedOfficialPreviewCode > 0 &&
+            (latest.apkVersionCode ?: 0) > installedOfficialPreviewCode &&
+            latest.sha256 != null
+    } else {
+        installed != null && latest.version > installed
+    }
+
+    fun identity(
+        settings: UpdatePreferences,
+        release: AppRelease,
+        officialPreview: Boolean
+    ): String = when {
+        officialPreview -> "official-preview|${release.apkVersionCode}"
+        settings.channel == AppReleaseChannel.CUSTOM ->
+            "${settings.customSource}|${release.version}"
+        else -> release.version.toString()
     }
 
     fun shouldClear(previous: UpdatePreferences, current: UpdatePreferences): Boolean =

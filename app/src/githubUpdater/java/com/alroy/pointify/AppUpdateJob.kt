@@ -65,7 +65,16 @@ class AppUpdateJob : JobService() {
                     settings,
                     store.settings(),
                     StableReleaseVersion.parse(AppUpdates.installedName(this@AppUpdateJob)),
-                    result.releases.firstOrNull()
+                    result.releases.firstOrNull(),
+                    installedOfficialPreviewCode = if (OfficialPreviewUpdateSource.selected(
+                            packageName,
+                            settings.channel
+                        )
+                    ) {
+                        packageManager.getPackageInfo(packageName, 0).longVersionCode
+                    } else {
+                        null
+                    }
                 )
                 if (release != null) {
                     UpdateNotification.show(this@AppUpdateJob, store, settings, release)
@@ -98,7 +107,7 @@ internal object UpdateNotification {
         settings: UpdatePreferences,
         release: AppRelease
     ) {
-        if (store.wasNotified(settings, release.version)) return
+        if (store.wasNotified(settings, release)) return
         val posted = PointifyNoticeDispatcher.post(
             context,
             PointifyNotice(
@@ -111,6 +120,6 @@ internal object UpdateNotification {
                 Intent(context, MainActivity::class.java)
             )
         )
-        if (posted) store.markNotified(settings, release.version)
+        if (posted) store.markNotified(settings, release)
     }
 }

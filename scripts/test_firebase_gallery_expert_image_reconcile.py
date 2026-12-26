@@ -20,6 +20,7 @@ PNG = b'fixture only'
 DIGEST = sha256(PNG).hexdigest()
 PUBLICATION = 'a' * 64
 OWNER = ('synthetic-owner', 1, {'vector': False, 'owner': False, 'expert': False})
+REVIEW = {'publicationId': PUBLICATION, 'sha256': DIGEST, 'ownerKey': 'b' * 64, 'generation': 1}
 SOURCE_FIELDS = {'status': 'published', 'ownerKey': 'b' * 64, 'mime': 'image/png',
                  'sha256': DIGEST, 'payload': PNG, 'hotspotX': .5, 'hotspotY': .5}
 
@@ -69,12 +70,12 @@ class ReconcileTests(unittest.TestCase):
         db = Fake()
         with patch('firebase_gallery_expert_image_reconcile._current_owner', return_value=OWNER), \
                 patch('firebase_gallery_expert_image_reconcile._expert_png', return_value=PNG):
-            dry = reconcile_reviewed_expert_images(db, reviewed_digests=[DIGEST], cutoff=CUTOFF,
+            dry = reconcile_reviewed_expert_images(db, reviewed_publications=[REVIEW], cutoff=CUTOFF,
                                                    allow_timestamp_repair=True)
             self.assertEqual(dry['timestampRepairs'], 1)
             self.assertTrue(db.read_only)
             self.assertEqual(db.writes, [])
-            applied = reconcile_reviewed_expert_images(db, reviewed_digests=[DIGEST], cutoff=CUTOFF,
+            applied = reconcile_reviewed_expert_images(db, reviewed_publications=[REVIEW], cutoff=CUTOFF,
                                                        apply=True, allow_timestamp_repair=True)
             self.assertEqual(applied['images'], 1)
         writes = {tuple(w['path']): w for w in db.writes}
@@ -100,7 +101,7 @@ class ReconcileTests(unittest.TestCase):
                 db = Fake()
                 db.docs[(SOURCE, PUBLICATION)] = Document(VERSION, data)
                 with self.assertRaises(Unavailable):
-                    _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, allow)
+                    _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, allow, REVIEW)
 
     def test_page_bound_and_unique(self):
         ids = [sha256(str(i).encode()).hexdigest() for i in range(26)]
@@ -123,7 +124,7 @@ class ReconcileTests(unittest.TestCase):
             with patch('firebase_gallery_expert_image_reconcile._current_owner', return_value=OWNER), \
                     patch('firebase_gallery_expert_image_reconcile._expert_png', return_value=PNG):
                 with self.assertRaises(Unavailable):
-                    reconcile_reviewed_expert_images(db, reviewed_digests=[DIGEST], cutoff=CUTOFF,
+                    reconcile_reviewed_expert_images(db, reviewed_publications=[REVIEW], cutoff=CUTOFF,
                                                     apply=True, allow_timestamp_repair=True)
             self.assertEqual(db.writes, [])
 
@@ -164,15 +165,37 @@ class ReconcileTests(unittest.TestCase):
         metadata = {'updateTime': VERSION, 'createTime': CREATED}
         with patch('firebase_gallery_expert_image_reconcile._current_owner', return_value=(OWNER[0], 2_000_000_000_000, OWNER[2])):
             with self.assertRaises(Unavailable):
-                _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, True)
+                _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, True, {**REVIEW, 'generation': 2_000_000_000_000})
         with patch('firebase_gallery_expert_image_reconcile._current_owner', return_value=OWNER), \
                 patch('firebase_gallery_expert_image_reconcile._expert_png', return_value=PNG):
-            opaque, _, asset, _, _ = _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, True)
+            opaque, _, asset, _, _ = _source_asset(db, 'fixture', PUBLICATION, metadata, CUTOFF, True, REVIEW)
             db.docs[('communityGalleryExpertAssets', opaque)] = Document(VERSION, asset)
             with self.assertRaises(Unavailable):
-                reconcile_reviewed_expert_images(db, reviewed_digests=[DIGEST], cutoff=CUTOFF,
+                reconcile_reviewed_expert_images(db, reviewed_publications=[REVIEW], cutoff=CUTOFF,
                                                 apply=True, allow_timestamp_repair=True)
         self.assertEqual(db.writes, [])
+
+    def test_exact_reviewed_publication_cannot_be_replaced_by_matching_bytes(self):
+        for mode in ('swapped', 'duplicate', 'owner', 'generation', 'digest'):
+            db = Fake()
+            review = dict(REVIEW)
+            if mode in ('swapped', 'duplicate'):
+                first = db.request('POST', ':runQuery', {'transaction': 'fixture'})[0]
+                alternate = {**first, 'document': {**first['document'],
+                    'name': db.path((SOURCE, 'd' * 64))}}
+                db.request = lambda *args: [alternate] if mode == 'swapped' else [first, alternate]
+            elif mode == 'owner':
+                review['ownerKey'] = 'e' * 64
+            elif mode == 'generation':
+                review['generation'] = 2
+            else:
+                review['sha256'] = 'f' * 64
+            with patch('firebase_gallery_expert_image_reconcile._current_owner', return_value=OWNER), \
+                    patch('firebase_gallery_expert_image_reconcile._expert_png', return_value=PNG):
+                with self.assertRaises(Unavailable):
+                    reconcile_reviewed_expert_images(db, reviewed_publications=[review], cutoff=CUTOFF,
+                                                    apply=True, allow_timestamp_repair=True)
+            self.assertEqual(db.writes, [])
 
 if __name__ == '__main__':
     unittest.main()

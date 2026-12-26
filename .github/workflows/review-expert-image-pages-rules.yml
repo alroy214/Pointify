@@ -1,0 +1,33 @@
+name: Review Expert Images exact guest page rules
+on:
+  push:
+    branches: [review/371-expert-images-exact-page-rules]
+permissions:
+  contents: read
+jobs:
+  loopback-rules:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prove exact guest get, deny listing and noncurrent pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          export FIRESTORE_EMULATOR_HOST=127.0.0.1:8088
+          src="$GITHUB_WORKSPACE/community/firebase-preview"
+          {
+            echo "rules_version = '2'; service cloud.firestore {"
+            echo 'match /databases/{database}/documents {'
+            cat "$src/expert-image-pages.rules.inc"
+            echo '} }'
+          } > "$fixture/firestore.rules"
+          printf '%s\n' '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"host":"127.0.0.1","port":8088},"ui":{"enabled":false}}}' > "$fixture/firebase.json"
+          cd "$fixture"
+          npx --yes firebase-tools@14.0.0 emulators:exec --only firestore \
+            --project demo-pointify-expert-image-pages --config firebase.json \
+            "python $src/test_expert_image_pages_emulator.py"

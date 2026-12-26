@@ -623,8 +623,10 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
                 phase = value["phase"]
                 if phase == "prewrite_failed":
                     prove_prewrite_absence(value, raw, native or read_native, reader)
-                with gallery_deadline_scope(monotonic()+40):
-                    need(record(db_factory(), raw, value["source"], value["runId"], phase) is True)
+                # The authorized phase recorder performs its own exact CAS write.
+                # gallery_deadline_scope admits only read-only transactions;
+                # applying it here prevents even readWrite beginTransaction.
+                need(record(db_factory(), raw, value["source"], value["runId"], phase) is True)
                 return _reply(start,"200 OK",{"status":"recorded"})
             with gallery_deadline_scope(monotonic()+40):
                 need(authorize_review(db_factory(), raw, value["source"], value["runId"]) is True)

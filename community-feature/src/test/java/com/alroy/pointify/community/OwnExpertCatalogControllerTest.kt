@@ -70,6 +70,36 @@ class OwnExpertCatalogControllerTest {
     }
 
     @Test
+    fun quietOwnerReadKeepsEqualStateAndAppliesExternalChange() = runTest(dispatcher) {
+        var remote = first
+        var reads = 0
+        val repository = object : CommunityCatalogRepository {
+            override val supportsOwnerExpertCatalog = true
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
+                error("Profile must not query public gallery")
+            override suspend fun loadOwnerExpertPage(owner: String, cursor: CatalogCursor?): CatalogPage {
+                assertEquals(this@OwnExpertCatalogControllerTest.owner, owner)
+                reads++
+                return CatalogPage(listOf(remote), null)
+            }
+        }
+        val controller = OwnExpertCatalogController(repository, owner)
+        controller.refresh(); runCurrent()
+        val initial = controller.state.value
+        controller.reconcileVisible()
+        org.junit.Assert.assertSame(initial, controller.state.value)
+        remote = first.copy(title = "Remote change")
+        controller.reconcileVisible()
+        assertEquals(listOf(remote), controller.state.value.items)
+        assertTrue(!controller.state.value.busy)
+        controller.close()
+        controller.reconcileVisible()
+        assertEquals(3, reads)
+        assertEquals(OwnExpertCatalogState(), controller.state.value)
+    }
+
+    @Test
     fun refreshUsesOwnerAndCursorAndRejectsForeignData() = runTest(dispatcher) {
         val next = object : CatalogCursor {}
         val second = first.copy(id = "second")

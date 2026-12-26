@@ -850,7 +850,7 @@ class SharedCreatorPublicationTest(unittest.TestCase):
             with self.subTest(accepted=accepted):
                 db = self.new_fixture()
                 exact, retirement = Mock(return_value=True), Mock(return_value=True)
-                callback = _typed_post_commit(db, exact, retirement)
+                callback = _typed_post_commit(db, exact, retirement, write_db_factory=lambda _:db)
                 renderer = Mock(side_effect=fixture_render)
                 self.assertEqual(invoke(db, callback, "finalize", creator_enrollment=True,
                                         finalize_receipt=True, render=renderer)[1]["delivery"], "accepted")
@@ -890,7 +890,7 @@ class SharedCreatorPublicationTest(unittest.TestCase):
             with self.subTest(mode=mode):
                 db = self.new_fixture()
                 exact, retirement = Mock(return_value=True), Mock(return_value=True)
-                ordinary = _typed_post_commit(db, exact, retirement)
+                ordinary = _typed_post_commit(db, exact, retirement, write_db_factory=lambda _:db)
                 renderer = Mock(side_effect=fixture_render)
                 self.assertEqual(invoke(db, ordinary, "finalize", creator_enrollment=True,
                                         finalize_receipt=True, render=renderer)[1]["delivery"], "accepted")
@@ -909,7 +909,8 @@ class SharedCreatorPublicationTest(unittest.TestCase):
                 with (patch("regular_event_runtime.HISTORICAL_WIRE_SHA256", pin),
                       patch("regular_downstream_outcome.HISTORICAL_WIRE_SHA256", pin)):
                     callback = _typed_post_commit(db, exact, retirement,
-                        historical_source=None if mode == "disabled" else next_source, historical_preflight=proof)
+                        historical_source=None if mode == "disabled" else next_source, historical_preflight=proof,
+                        write_db_factory=lambda _:db)
                     # A stale incarnation never reaches the public proof or the claim.
                     self.assertEqual(invoke(db, callback, "finalize",
                         body_override={"incarnation":"1797724801:0","deliveryReceipt":1})[0], "409 Conflict")

@@ -103,7 +103,9 @@ internal fun CommunityStudioScope(
         )
     }
     // Only one delayed, bounded foreground pass. Resume never triggers an immediate reload.
-    LaunchedEffect(lifecycle, state, expertFeed) {
+    val networkValidated = rememberValidatedNetwork(context)
+    LaunchedEffect(lifecycle, state, expertFeed, networkValidated) {
+        if (!networkValidated) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 delay(120_000L)

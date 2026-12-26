@@ -483,6 +483,8 @@ private fun GuestPngCard(
         open = open,
         share = share,
         favorite = favorites.action(item, thumbnails),
+        // The successful Images catalog already has its own trusted AI header.
+        showAiBadge = false,
         star = { ExpertImageStarButton(item, stars, visible && thumbnail?.isSuccess == true) }
     )
 }

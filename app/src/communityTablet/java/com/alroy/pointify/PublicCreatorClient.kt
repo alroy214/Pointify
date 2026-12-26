@@ -157,23 +157,23 @@ internal data class ExpertSourceCreator(
     val publicationId: String,
     val digest: String,
     val alias: String,
-    val name: String,
+    val name: String
 ) {
-    fun matches(id: String, sha256: String): Boolean =
-        publicationId == id && digest == sha256 &&
+    fun matches(id: String, sha256: String): Boolean = publicationId == id && digest == sha256 &&
             PublicCreatorLink.validOpaqueId(alias) && expertCreatorName.matches(name)
 }
 
 // Match the finite canonical enrollment handle grammar, not an arbitrary display title.
 private val expertCreatorName = Regex(
-    "@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)" +
-        "_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}"
+    "@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|" +
+        "velvet)_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|" +
+        "quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}"
 )
 
 internal fun decodeExpertSourceCreator(
     wire: JSONObject,
     publicationId: String,
-    digest: String,
+    digest: String
 ): ExpertSourceCreator {
     require(wire.keys().asSequence().toSet() == setOf("publicationId", "sha256", "alias", "name"))
     require(digestFormat.matches(publicationId) && wire.get("publicationId") == publicationId)
@@ -190,10 +190,12 @@ internal suspend fun exactActiveExpertCreator(
     publicationId: String,
     digest: String,
     activeProjection: () -> String?,
-    lookup: suspend (String, String) -> ExpertSourceCreator,
+    lookup: suspend (String, String) -> ExpertSourceCreator
 ): ExpertSourceCreator? {
-    if (mime != "image/png" || !digestFormat.matches(publicationId) || !digestFormat.matches(digest)) return null
-    val source = activeProjection()?.takeIf(digestFormat::matches) ?: return null
+    val validSelector = mime == "image/png" &&
+        digestFormat.matches(publicationId) && digestFormat.matches(digest)
+    val source = if (validSelector) activeProjection()?.takeIf(digestFormat::matches) else null
+    if (source == null) return null
     val creator = lookup(publicationId, digest)
     currentCoroutineContext().ensureActive()
     return creator.takeIf { activeProjection() == source && it.matches(publicationId, digest) }

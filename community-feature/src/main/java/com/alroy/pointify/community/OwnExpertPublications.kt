@@ -54,8 +54,13 @@ class OwnExpertCatalogController(
     private var cursor: CatalogCursor? = null
     private var pending: Job? = null
     private var closed = false
+    private var loadedPages = 0
+    private var refreshPending = false
 
-    fun refresh() = loadPage(reset = true)
+    fun refresh() {
+        if (closed) return
+        if (mutable.value.busy) refreshPending = true else loadPage(reset = true)
+    }
 
     fun loadMore() {
         if (cursor != null) loadPage(reset = false)
@@ -68,13 +73,25 @@ class OwnExpertCatalogController(
         mutable.value = old.copy(busy = true, failure = null)
         pending = viewModelScope.launch {
             try {
-                val page = repository.loadOwnerExpertPage(owner, next)
-                require(page.designs.all {
-                    it.creatorId == owner && !it.hasImage && it.expertMime != null
-                })
+                val count = if (reset) loadedPages.coerceAtLeast(1) else 1
+                var nextPage = next
+                var pages = 0
+                var received = emptyList<GalleryDesign>()
+                val cursors = mutableSetOf<CatalogCursor>()
+                do {
+                    nextPage?.let { require(cursors.add(it)) }
+                    val page = repository.loadOwnerExpertPage(owner, nextPage)
+                    require(page.designs.all {
+                        it.creatorId == owner && !it.hasImage && it.expertMime != null
+                    })
+                    received = mergeCatalog(received, page.designs)
+                    pages++
+                    nextPage = page.next
+                } while (pages < count && nextPage != null)
                 if (!closed) {
-                    cursor = page.next
-                    val items = mergeCatalog(if (reset) emptyList() else old.items, page.designs)
+                    cursor = nextPage
+                    loadedPages = if (reset) pages else loadedPages + pages
+                    val items = mergeCatalog(if (reset) emptyList() else old.items, received)
                     mutable.value = OwnExpertCatalogState(
                         items, loaded = true, canLoadMore = cursor != null,
                     )
@@ -83,12 +100,20 @@ class OwnExpertCatalogController(
                 throw e
             } catch (e: Exception) {
                 if (!closed) {
-                    if (reset) cursor = null
+                    if (reset) {
+                        cursor = null
+                        loadedPages = 0
+                    }
                     mutable.value = if (reset) {
                         OwnExpertCatalogState(failure = communityFailure(e))
                     } else {
                         old.copy(busy = false, failure = communityFailure(e))
                     }
+                }
+            } finally {
+                if (!closed && refreshPending) {
+                    refreshPending = false
+                    refresh()
                 }
             }
         }
@@ -96,6 +121,8 @@ class OwnExpertCatalogController(
 
     fun close() {
         closed = true
+        refreshPending = false
+        loadedPages = 0
         pending?.cancel()
         cursor = null
         mutable.value = OwnExpertCatalogState()

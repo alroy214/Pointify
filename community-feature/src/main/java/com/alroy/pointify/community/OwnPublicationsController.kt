@@ -33,15 +33,48 @@ class OwnPublicationsController(
     private var revision = 0L
     private var closed = false
     private var refreshPending = false
+    private var profileVisible = false
+    private var libraryVisible = false
+
+    fun setProfileVisible(value: Boolean) { profileVisible = value }
+    fun setLibraryVisible(value: Boolean) { libraryVisible = value }
+
+    /** One session-fenced foreground read, independent of presentation of the initial load. */
+    suspend fun reconcileVisible() {
+        if (closed || (!profileVisible && !libraryVisible)) return
+        val before = mutable.value
+        val generation = revision
+        if (before.loaded && !before.busy && before.failure == null) {
+            try {
+                val items = repository.loadOwnPublications()
+                require(items.size <= 10 && items.map { it.slot }.distinct().size == items.size)
+                if (!closed && generation == revision && (profileVisible || libraryVisible)) {
+                    val current = mutable.value
+                    mutable.value = current.copy(items = items.sortedBy { it.slot },
+                        galleryDelivery = current.galleryDelivery?.takeIf { receipt ->
+                            items.any { it.id == receipt.id && it.incarnation == receipt.incarnation }
+                        })
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (!closed && generation == revision && (profileVisible || libraryVisible)) {
+                    mutable.value = OwnPublicationsState(failure = communityFailure(e))
+                }
+            }
+        }
+        if (!closed && profileVisible) expertCatalog?.reconcileVisible { !closed && profileVisible }
+    }
 
     fun ensureLoaded(refreshOnEntry: Boolean = false) {
         if (!mutable.value.loaded || refreshOnEntry) refresh()
     }
 
     fun refresh() {
-        launchAction { repository.loadOwnPublications() }
+        refreshRegular()
         expertCatalog?.refresh()
     }
+
+    private fun refreshRegular() = launchAction { repository.loadOwnPublications() }
 
     /** Explicit read for a revision-bound local label; never reads from a cached controller snapshot. */
     suspend fun readForLocalLink(id: String): OwnPublication? {
@@ -71,7 +104,8 @@ class OwnPublicationsController(
     /** Do not lose a confirmed publication update while another own-list operation is running. */
     fun publicationsChanged() {
         if (closed) return
-        if (mutable.value.busy) refreshPending = true else refresh()
+        expertCatalog?.publicationsChanged()
+        if (mutable.value.busy) refreshPending = true else refreshRegular()
     }
     fun hide(id: String) {
         if (mutable.value.items.none {
@@ -141,7 +175,7 @@ class OwnPublicationsController(
                 if (!closed && generation == revision) {
                     mutable.value = mutable.value.copy(busy = false,
                         galleryDelivery = OwnGalleryDeliveryFeedback(id, incarnation, status))
-                    if (refreshPending) { refreshPending = false; refresh() }
+                    if (refreshPending) { refreshPending = false; refreshRegular() }
                 }
             }
         }
@@ -175,7 +209,7 @@ class OwnPublicationsController(
             } finally {
                 if (!closed && generation == revision && refreshPending) {
                     refreshPending = false
-                    refresh()
+                    refreshRegular()
                 }
             }
         }

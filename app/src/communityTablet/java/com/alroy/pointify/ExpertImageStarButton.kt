@@ -19,36 +19,108 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertImageStarState
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
-@Composable
-internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExpertImageStars?) {
-    val scope = rememberCoroutineScope()
-    var status by remember(item, stars) { mutableStateOf<ExpertImageStarState?>(null) }
-    var busy by remember(item, stars) { mutableStateOf(true) }
-    LaunchedEffect(item, stars) {
-        status = try {
-            stars?.read(item)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
+private class VisibleExpertStarState {
+    var status by mutableStateOf<ExpertImageStarState?>(null)
+    var busy by mutableStateOf(true)
+    var latestHint by mutableStateOf<ExpertImageStarState?>(null)
+
+    suspend fun read(item: ExpertGuestRecipe, stars: FirebaseExpertImageStars) {
+        busy = true
+        try {
+            status = stars.read(item)
         } finally {
             busy = false
         }
     }
-    val shown = status
+}
+
+@Composable
+private fun ObserveExpertStarHints(
+    item: ExpertGuestRecipe,
+    stars: FirebaseExpertImageStars?,
+    visible: Boolean,
+    state: VisibleExpertStarState
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(item, stars, lifecycle, visible) {
+        if (stars == null || !visible) {
+            if (state.status == null) state.busy = false
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                if (state.status == null) state.read(item, stars)
+                stars.observeHints(item).collect { hint ->
+                    state.latestHint = hint
+                    if (!state.busy && hint != state.status) state.read(item, stars)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                state.status = null
+                state.busy = false
+            }
+        }
+    }
+}
+
+private suspend fun commitExpertStar(
+    item: ExpertGuestRecipe,
+    gateway: FirebaseExpertImageStars,
+    shown: ExpertImageStarState,
+    state: VisibleExpertStarState
+) {
+    val beforeHint = state.latestHint
+    try {
+        val committed = gateway.set(item, !shown.starred)
+        state.status = committed
+        // A hint arriving during the write is not authoritative. Re-read once if needed.
+        if (state.latestHint != beforeHint && state.latestHint != committed) {
+            try {
+                state.status = gateway.read(item)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the acknowledged transaction.
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        state.status = null
+    } finally {
+        state.busy = false
+    }
+}
+
+@Composable
+internal fun ExpertImageStarButton(
+    item: ExpertGuestRecipe,
+    stars: FirebaseExpertImageStars?,
+    visible: Boolean = true
+) {
+    val scope = rememberCoroutineScope()
+    val state = remember(item, stars) { VisibleExpertStarState() }
+    ObserveExpertStarHints(item, stars, visible, state)
+    val shown = state.status
+    val busy = state.busy
     val label = when {
         busy -> stringResource(R.string.expert_image_star_checking)
         shown == null -> stringResource(R.string.expert_image_star_unavailable)
         shown.starred -> stringResource(R.string.expert_image_star_selected, shown.count)
         else -> stringResource(R.string.expert_image_star_count, shown.count)
     }
-    val canToggle = shown != null && stars != null && !busy
+    val canToggle = shown != null && stars != null && !busy && visible
     TextButton(
         enabled = canToggle,
         modifier = Modifier.semantics {
@@ -57,17 +129,9 @@ internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExper
         },
         onClick = {
             if (canToggle) {
-                busy = true
+                state.busy = true
                 scope.launch {
-                    try {
-                        status = requireNotNull(stars).set(item, !requireNotNull(shown).starred)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        status = null
-                    } finally {
-                        busy = false
-                    }
+                    commitExpertStar(item, requireNotNull(stars), requireNotNull(shown), state)
                 }
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -18,8 +19,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,6 +55,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONException
 
@@ -82,8 +86,9 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
     override val canShare = false
     private var active: Map<ExpertGuestRecipe, String> = emptyMap()
 
-    override suspend fun recent(): List<ExpertGuestRecipe> = coroutineScope {
-        active = emptyMap()
+    override suspend fun recent(): List<ExpertGuestRecipe> = recentIf { true }
+
+    suspend fun recentIf(accept: () -> Boolean): List<ExpertGuestRecipe> = coroutineScope {
         val candidates = readExpertGuestCandidates()
         val visible = candidates.chunked(4).flatMap { group ->
             group.map { opaqueId ->
@@ -99,6 +104,8 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         }
         check(experts.isEmpty() || records.isNotEmpty())
         check(records.map { it.first.id }.toSet().size == records.size)
+        currentCoroutineContext().ensureActive()
+        check(accept())
         active = records.toMap()
         records.map { it.first }
     }
@@ -108,11 +115,32 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             val page = readExpertGuestImagePage(cursor)
             require(page.next?.let(acceptNext) != false)
             val records = resolveExpertGuestPageAssets(page.ids)
-            if (cursor == null) active = emptyMap()
-            require(records.none { (recipe, _) -> active.keys.any { it.id == recipe.id } })
-            active = active + records
+            val prior = if (cursor == null) emptyMap() else active
+            require(records.none { (recipe, _) -> prior.keys.any { it.id == recipe.id } })
+            currentCoroutineContext().ensureActive()
+            active = prior + records
             ExpertImagePage(records.map { it.first }, page.next)
         }
+
+    /** Stage the complete previously loaded window before replacing the active exact records. */
+    suspend fun refreshPages(count: Int, accept: () -> Boolean = { true }): ExpertImageWindow {
+        val staged = FirestoreExpertGuestSource()
+        val usedCursors = mutableSetOf<String>()
+        val records = mutableListOf<ExpertGuestRecipe>()
+        var cursor: String? = null
+        var pages = 0
+        do {
+            cursor?.let { require(usedCursors.add(it)) }
+            val page = staged.page(cursor) { it !in usedCursors }
+            records += page.records
+            cursor = page.next
+            pages++
+        } while (cursor != null && pages < count)
+        currentCoroutineContext().ensureActive()
+        check(accept())
+        active = staged.active
+        return ExpertImageWindow(records, cursor, pages, usedCursors)
+    }
 
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
@@ -132,21 +160,71 @@ internal class ExpertGuestFeed(
     private val scope: CoroutineScope,
     val images: ExpertImagePager? = null
 ) {
+    val thumbnails = client?.let(::ExpertGuestThumbnails)
+    var refreshing by mutableStateOf(false)
+        private set
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
         private set
     var invalidAnimations by mutableStateOf(setOf<String>())
         private set
     private var revision: Int? = null
+
+    // Explicit requests can reuse the same UI revision; each still invalidates older reads.
+    private var generation = 0L
     private var pending: Job? = null
+    private var visibleMotion: CommunityMotion? = null
+
+    fun setVisibleMotion(motion: CommunityMotion?) {
+        visibleMotion = motion
+    }
+
+    suspend fun reconcileVisible() {
+        val motion = visibleMotion ?: return
+        if (motion == CommunityMotion.IMAGES && images != null) {
+            images.reconcileQuiet { visibleMotion == motion }
+        } else {
+            reconcileRecent(motion)
+        }
+    }
+
+    private suspend fun reconcileRecent(motion: CommunityMotion) {
+        val active = client ?: return
+        if (refreshing || recent?.isSuccess != true) return
+        val expected = generation
+        val accept = { visibleMotion == motion && generation == expected && !refreshing }
+        val result = guestRead {
+            if (active is FirestoreExpertGuestSource) active.recentIf(accept) else active.recent()
+        }
+        if (accept() && result != recent) {
+            invalidAnimations = emptySet()
+            recent = result
+        }
+    }
 
     fun load(wantedRevision: Int, force: Boolean = false) {
         val active = client ?: return
-        if (revision == wantedRevision && !force) return
+        if (revision == wantedRevision && (!force || refreshing)) return
         pending?.cancel()
-        if (revision != wantedRevision) invalidAnimations = emptySet()
         revision = wantedRevision
-        recent = null
-        pending = scope.launch { recent = guestRead { active.recent() } }
+        val requestGeneration = ++generation
+        refreshing = true
+        pending = scope.launch {
+            try {
+                val loaded = guestRead {
+                    if (active is FirestoreExpertGuestSource) {
+                        active.recentIf { generation == requestGeneration }
+                    } else {
+                        active.recent()
+                    }
+                }
+                if (generation == requestGeneration && loaded != recent) {
+                    invalidAnimations = emptySet()
+                    recent = loaded
+                }
+            } finally {
+                if (generation == requestGeneration) refreshing = false
+            }
+        }
     }
 
     fun markInvalidAnimation(id: String) {
@@ -186,21 +264,19 @@ internal fun ExpertGuestGallery(
     motion: CommunityMotion,
     stars: FirebaseExpertImageStars? = null
 ) {
-    val images = feed.images.takeIf { motion == CommunityMotion.IMAGES }
-    LaunchedEffect(feed, images, revision) {
-        if (images != null) images.refresh(revision) else feed.load(revision)
-    }
+    val images = rememberVisibleExpertFeed(feed, revision, motion)
     val favorites = rememberExpertImageFavorites()
     val client = images?.source ?: feed.client
     val recent = if (images != null) images.recent else feed.recent
-    val mediaRevision = images?.revision ?: recent
-    val thumbnails = remember(client, mediaRevision) { client?.let(::ExpertGuestThumbnails) }
+    val thumbnails = images?.thumbnails ?: feed.thumbnails
+    val refreshing = images?.refreshing ?: feed.refreshing
     val share = client?.let { rememberExpertImageShare(it) }.takeIf { client?.canShare == true }
     var query by remember(feed, motion) { mutableStateOf("") }
     val search = rememberExpertLoadedSearch(thumbnails, recent, feed.invalidAnimations, query)
-    var selected by remember(feed, motion, revision) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    var selected by remember(feed, motion) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    CloseUnavailableExpertDetail(recent, selected) { selected = null }
     val scroll = rememberLazyGridState()
-    val open = selected
+    val open = selected?.takeIf { recent?.getOrNull()?.contains(it) == true }
     if (open != null && client != null && thumbnails != null) {
         val invalidate = feed::markInvalidAnimation
         ExpertSelectedDetail(client, open, thumbnails, favorites, share, stars, invalidate) {
@@ -225,7 +301,7 @@ internal fun ExpertGuestGallery(
                 query,
                 { query = it },
                 favorites,
-                canRefresh = recent != null,
+                canRefresh = recent != null && !refreshing,
                 onRefresh = { refreshExpertCatalog(feed, images, revision) }
             )
         }
@@ -239,6 +315,7 @@ internal fun ExpertGuestGallery(
             feed.invalidAnimations,
             images,
             search,
+            scroll,
             { selected = it },
             retry = { ExpertGuestRetry(feed, images, revision) }
         )
@@ -255,6 +332,7 @@ private fun LazyGridScope.expertGalleryResults(
     invalidAnimations: Set<String>,
     images: ExpertImagePager?,
     search: ExpertLoadedSearch,
+    scroll: LazyGridState,
     onSelect: (ExpertGuestRecipe) -> Unit,
     retry: @Composable () -> Unit
 ) {
@@ -274,7 +352,16 @@ private fun LazyGridScope.expertGalleryResults(
                 motion.acceptsTrustedArt(it.mime) && it.id !in invalidAnimations
             }
             expertSearchResults(records, search, retry)?.let { matches ->
-                guestRecipeCards(matches, motion, thumbnails, favorites, stars, share, onSelect)
+                guestRecipeCards(
+                    matches,
+                    motion,
+                    thumbnails,
+                    favorites,
+                    stars,
+                    share,
+                    scroll,
+                    onSelect
+                )
             }
             if (images != null && (images.hasOlder || images.olderLoading)) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {
@@ -292,6 +379,7 @@ private fun LazyGridScope.guestRecipeCards(
     favorites: ExpertImageFavoritesUi,
     stars: FirebaseExpertImageStars?,
     share: ((ExpertGuestRecipe) -> Unit)?,
+    scroll: LazyGridState,
     onSelect: (ExpertGuestRecipe) -> Unit
 ) {
     if (records.isEmpty()) {
@@ -305,15 +393,22 @@ private fun LazyGridScope.guestRecipeCards(
     }
     itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
         if (item.mime == "image/png") {
-            GuestPngCard(
-                thumbnails,
-                index,
-                item,
-                favorites,
-                stars,
-                { onSelect(item) },
-                share = share?.let { action -> { action(item) } }
-            )
+            // A changed exact record discards only its own image/credit/star state.
+            key(item, thumbnails) {
+                val visible by remember(item.id, scroll) {
+                    derivedStateOf { scroll.layoutInfo.visibleItemsInfo.any { it.key == item.id } }
+                }
+                GuestPngCard(
+                    thumbnails,
+                    index,
+                    item,
+                    favorites,
+                    stars,
+                    visible,
+                    { onSelect(item) },
+                    share = share?.let { action -> { action(item) } }
+                )
+            }
         } else {
             OutlinedButton(
                 onClick = { onSelect(item) },
@@ -363,6 +458,7 @@ private fun GuestPngCard(
     item: ExpertGuestRecipe,
     favorites: ExpertImageFavoritesUi,
     stars: FirebaseExpertImageStars?,
+    visible: Boolean,
     open: () -> Unit,
     share: (() -> Unit)?
 ) {
@@ -387,7 +483,7 @@ private fun GuestPngCard(
         open = open,
         share = share,
         favorite = favorites.action(item, thumbnails),
-        star = { ExpertImageStarButton(item, stars) }
+        star = { ExpertImageStarButton(item, stars, visible && thumbnail?.isSuccess == true) }
     )
 }
 

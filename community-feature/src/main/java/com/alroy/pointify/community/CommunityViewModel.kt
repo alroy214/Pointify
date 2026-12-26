@@ -24,6 +24,7 @@ data class CommunityUiState(
     val homeFailure: CommunityFailure? = null,
     val homeStars: Map<String, Boolean> = emptyMap(),
     val homeStarBusy: Set<String> = emptySet(),
+    val homeStarChecking: Set<String> = emptySet(),
     val homeStarFailures: Set<String> = emptySet(),
     val homeStarCommits: Map<String, Int> = emptyMap(),
     val publicCatalog: Boolean = false,
@@ -35,7 +36,6 @@ fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<
     (current + page).associateBy { it.id }.values.toList()
 
 /** One ViewModel per authenticated session. Dispose/reset on logout or account change. */
-private const val HOME_CACHE_NANOS = 60_000_000_000L
 
 class CommunityViewModel(
     private val catalog: CommunityCatalogRepository,
@@ -55,12 +55,107 @@ class CommunityViewModel(
     private val cardStarVersions = mutableMapOf<String, Long>()
     private var homeJob: Job? = null
     private var homeRevision = 0L
+    private var homeReadRevision = 0L
     private var homeLoadedAt: Long? = null
     private var galleryInitialized = false
+    private var loadedQuery: CatalogQuery? = null
     private var socialJob: Job? = null
     private var revision = 0L
     private var socialRevision = 0L
     private var closed = false
+    private var homeVisible = false
+    private var galleryVisible = false
+    private var quietReading = false
+
+    fun setHomeVisible(value: Boolean) { homeVisible = value }
+    fun setGalleryVisible(value: Boolean) { galleryVisible = value }
+
+    /** One bounded foreground reconciliation. No loading state is emitted for an existing snapshot. */
+    suspend fun reconcileVisible() {
+        if (closed || quietReading || galleryJob?.isActive == true || homeJob?.isActive == true) return
+        val before = mutable.value
+        if (before.homeStarBusy.isNotEmpty()) return
+        val query = before.catalogQuery()
+        val gallery = galleryVisible && loadedQuery == query && galleryInitialized &&
+            before.screen == CommunityScreen.GALLERY && before.gallery.loadState == GalleryLoadState.Ready
+        val home = !gallery && homeVisible && before.homeCatalog != null && before.homeFailure == null
+        if (!gallery && !home) return
+        val wanted = if (gallery) query else CatalogQuery()
+        val pages = if (gallery) loadedPages.coerceAtLeast(1) else 1
+        val generation = revision
+        val homeGeneration = homeReadRevision
+        val stars = cardStarVersions.toMap()
+        quietReading = true
+        try {
+            val ignored = catalog.loadIgnoredCreators()
+            val result = catalog.loadDiscoverPages(wanted, pages)
+            val public = catalog.isPublicCatalog()
+            val now = mutable.value
+            if (closed || generation != revision || homeGeneration != homeReadRevision ||
+                stars != cardStarVersions || now.homeStarBusy.isNotEmpty() ||
+                (gallery && (!galleryVisible || now.catalogQuery() != wanted ||
+                    now.screen != CommunityScreen.GALLERY)) || (home && !homeVisible)
+            ) return
+            val previous = (now.homeCatalog.orEmpty() + now.gallery.designs).associateBy { it.id }
+            val changed = result.designs.filter { previous[it.id]?.rating != it.rating }
+                .map { it.id }.toSet()
+            changed.forEach { id ->
+                homeStarJobs[id]?.cancel()
+                cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
+            }
+            val newGallery = now.gallery.copy(
+                filter = now.gallery.filter.copy(ignoredCreators = ignored),
+                designs = if (gallery) result.designs else now.gallery.designs,
+            )
+            recentPages[wanted] = result.firstPage
+            if (gallery) {
+                cursor = result.next
+                loadedPages = result.pages
+            }
+            val default = wanted == CatalogQuery()
+            if (default) homeLoadedAt = System.nanoTime()
+            // StateFlow performs equality conflation: unchanged data does not re-render.
+            mutable.value = now.copy(
+                gallery = newGallery,
+                canLoadMore = if (gallery) cursor != null else now.canLoadMore,
+                homeCatalog = if (default) result.firstPage else now.homeCatalog,
+                publicCatalog = if (default) public else now.publicCatalog,
+                homeStars = now.homeStars - changed,
+                homeStarChecking = now.homeStarChecking - changed,
+            )
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            // Never retain an owner-bound snapshot following an actual access failure.
+            if (!closed && generation == revision && homeGeneration == homeReadRevision &&
+                ((gallery && galleryVisible) || (home && homeVisible))
+            ) {
+                val failure = communityFailure(e)
+                if (failure == CommunityFailure.ACCESS) {
+                    resetSession()
+                } else if (failure != CommunityFailure.CONNECTION || !before.publicCatalog || wanted.creatorId != null) {
+                    val now = mutable.value
+                    recentPages.remove(wanted)
+                    if (gallery) {
+                        cursor = null
+                        loadedPages = 0
+                        loadedQuery = null
+                    }
+                    val default = wanted == CatalogQuery()
+                    if (default) homeLoadedAt = null
+                    mutable.value = now.copy(
+                        gallery = if (gallery) now.gallery.copy(designs = emptyList(),
+                            loadState = GalleryLoadState.Failed, failure = failure) else now.gallery,
+                        canLoadMore = if (gallery) false else now.canLoadMore,
+                        homeCatalog = if (default) null else now.homeCatalog,
+                        homeFailure = if (default) failure else now.homeFailure,
+                        publicCatalog = if (default) false else now.publicCatalog,
+                    )
+                }
+            }
+        } finally {
+            quietReading = false
+        }
+    }
 
     internal suspend fun detailCreator(design: GalleryDesign): CreatorProfile? {
         val current = mutable.value
@@ -112,31 +207,30 @@ class CommunityViewModel(
         }
     }
 
-    fun refresh() = refreshCatalog(preserveLoadedPages = false)
+    fun refresh() = refreshCatalog(preserveLoadedPages = loadedQuery == mutable.value.catalogQuery())
 
     private fun refreshCatalog(preserveLoadedPages: Boolean) {
         if (closed) return
         homeJob?.cancel()
-        homeRevision++
-        homeStarJobs.values.forEach { it.cancel() }
-        homeStarJobs.clear()
-        homeStarRetryTargets.clear()
-        cardStarVersions.clear()
+        homeReadRevision++
+        // Catalog refresh must not cancel an independent, exact-card star operation.
         galleryJob?.cancel()
         socialJob?.cancel()
         socialJob = null
         socialRevision++
         val generation = ++revision
-        val pagesRequested = if (preserveLoadedPages) loadedPages.coerceAtLeast(1) else 1
-        cursor = null
-        loadedPages = 0
         val old = mutable.value
         val query = old.catalogQuery()
+        val retainWindow = preserveLoadedPages && loadedQuery == query && galleryInitialized
+        val pagesRequested = if (retainWindow) loadedPages.coerceAtLeast(1) else 1
+        val commitsAtStart = old.homeStarCommits
+        cursor = null
+        if (!retainWindow) loadedPages = 0
         val defaultQuery = query == CatalogQuery()
-        val hadReady = old.gallery.loadState == GalleryLoadState.Ready && recentPages.isNotEmpty()
+        val hadReady = retainWindow || recentPages.containsKey(query)
         val visibleDuringRead = when {
             !hadReady -> emptyList()
-            preserveLoadedPages -> old.gallery.designs
+            retainWindow -> old.gallery.designs
             else -> recentPages[query].orEmpty()
         }
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
@@ -145,8 +239,7 @@ class CommunityViewModel(
             loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
             refreshing = hadReady, failure = null),
             canLoadMore = false, loadingMore = false, social = null, actionFailed = false,
-            publication = PublicationDraft(), homeLoading = false, homeStars = emptyMap(), homeStarBusy = emptySet(),
-            homeStarFailures = emptySet(), homeStarCommits = emptyMap())
+            publication = PublicationDraft(), homeLoading = false)
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
@@ -156,21 +249,44 @@ class CommunityViewModel(
                     cursor = page.next
                     loadedPages = page.pages
                     galleryInitialized = true
-                    recentPages[query] = page.firstPage
-                    if (defaultQuery) homeLoadedAt = System.nanoTime()
+                    loadedQuery = query
                     val now = mutable.value
+                    val ratings = (now.gallery.designs + now.homeCatalog.orEmpty())
+                        .associateBy { it.id }
+                    fun committedRatings(items: List<GalleryDesign>) = items.map { item ->
+                        val changed = now.homeStarCommits[item.id] != commitsAtStart[item.id]
+                        if (changed) ratings[item.id]?.let { item.copy(rating = it.rating) } ?: item else item
+                    }
+                    val changedStars = page.designs.filter { item ->
+                        val previous = ratings[item.id]
+                        previous != null && previous.rating != item.rating &&
+                            item.id !in now.homeStarBusy &&
+                            now.homeStarCommits[item.id] == commitsAtStart[item.id]
+                    }.map { it.id }.toSet()
+                    // Only changed ratings need exact viewer-state hydration; stable cards keep their state.
+                    changedStars.forEach { id ->
+                        homeStarJobs[id]?.cancel()
+                        cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
+                    }
+                    val firstPage = committedRatings(page.firstPage)
+                    recentPages[query] = firstPage
+                    if (defaultQuery) homeLoadedAt = System.nanoTime()
                     mutable.value = now.copy(gallery = now.gallery.copy(
                         filter = now.gallery.filter.copy(ignoredCreators = ignored),
-                        designs = mergeCatalog(emptyList(), page.designs), loadState = GalleryLoadState.Ready,
+                        designs = mergeCatalog(emptyList(), committedRatings(page.designs)), loadState = GalleryLoadState.Ready,
                         refreshing = false),
                         canLoadMore = cursor != null,
-                        homeCatalog = if (defaultQuery) page.firstPage else now.homeCatalog,
+                        homeStars = now.homeStars - changedStars,
+                        homeStarChecking = now.homeStarChecking - changedStars,
+                        homeCatalog = if (defaultQuery) firstPage else now.homeCatalog,
                         homeFailure = if (defaultQuery) null else now.homeFailure,
                         publicCatalog = if (defaultQuery) publicCatalog else now.publicCatalog)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (generation == revision) mutable.value = mutable.value.let {
+                    loadedPages = 0
+                    loadedQuery = null
                     val failure = communityFailure(e)
                     val failedGallery = it.gallery.copy(designs = emptyList(), refreshing = false,
                         loadState = GalleryLoadState.Failed, failure = failure)
@@ -210,15 +326,15 @@ class CommunityViewModel(
             ensureLoaded()
             return
         }
-        if (!retry && homeLoadedAt?.let { System.nanoTime() - it < HOME_CACHE_NANOS } == true) return
-        val generation = ++homeRevision
+        if (!retry && homeLoadedAt != null) return
+        val generation = ++homeReadRevision
         mutable.value = old.copy(homeLoading = true)
         homeJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
                 val page = catalog.loadPage(CatalogQuery())
                 val publicCatalog = catalog.isPublicCatalog()
-                if (generation == homeRevision) {
+                if (generation == homeReadRevision) {
                     homeLoadedAt = System.nanoTime()
                     recentPages[CatalogQuery()] = page.designs
                     val current = mutable.value
@@ -229,7 +345,7 @@ class CommunityViewModel(
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (generation == homeRevision) {
+                if (generation == homeReadRevision) {
                     val failure = communityFailure(e)
                     val current = mutable.value
                     val cached = current.homeCatalog.takeIf {
@@ -249,7 +365,8 @@ class CommunityViewModel(
         val next = cursor ?: return
         val old = mutable.value
         if (old.loadingMore || old.gallery.loadState != GalleryLoadState.Ready) return
-        val generation = revision
+        // Invalidate an in-flight quiet read before changing the loaded window.
+        val generation = ++revision
         mutable.value = old.copy(loadingMore = true, actionFailed = false)
         galleryJob = viewModelScope.launch {
             try {
@@ -326,6 +443,7 @@ class CommunityViewModel(
             id in old.homeStarBusy || homeStarJobs[id]?.isActive == true || !hasCard(id, inGallery)) return
         val generation = homeRevision
         val version = cardStarVersions[id] ?: 0L
+        mutable.value = old.copy(homeStarChecking = old.homeStarChecking + id)
         homeStarJobs[id] = viewModelScope.launch {
             try {
                 val result = socialRepository.loadStar(id)
@@ -335,6 +453,12 @@ class CommunityViewModel(
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { /* A deliberate tap can retry. */ }
+            finally {
+                if (!closed && generation == homeRevision && version == (cardStarVersions[id] ?: 0L)) {
+                    val current = mutable.value
+                    mutable.value = current.copy(homeStarChecking = current.homeStarChecking - id)
+                }
+            }
         }
     }
 
@@ -351,6 +475,7 @@ class CommunityViewModel(
         val generation = homeRevision
         cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
         mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id,
+            homeStarChecking = old.homeStarChecking - id,
             homeStarFailures = old.homeStarFailures - id, actionFailed = false)
         homeStarJobs[id] = viewModelScope.launch {
             var desired = homeStarRetryTargets[id]
@@ -533,7 +658,9 @@ class CommunityViewModel(
         homeJob = null
         homeLoadedAt = null
         galleryInitialized = false
+        loadedQuery = null
         homeRevision++
+        homeReadRevision++
         galleryJob = null
         socialJob = null
         revision++

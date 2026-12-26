@@ -30,8 +30,9 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -69,11 +70,17 @@ fun CommunityScreenHost(
     motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
     publicationMotion: CommunityMotion? = null,
 ) {
-    val state by controller.state.collectAsState()
+    val state by controller.state.collectAsStateWithLifecycle()
     val retainedGallery = rememberSaveableStateHolder()
     var savedMotion by rememberSaveable { mutableStateOf(publicationMotion.visibleTab()) }
     val showingMine = state.myShapesCreatorId != null
     val motion = if (showingMine) CommunityMotion.SHAPES else savedMotion.visibleTab()
+    val catalogVisible = state.screen == CommunityScreen.GALLERY &&
+        (motionCatalog == null || motion == CommunityMotion.SHAPES)
+    DisposableEffect(controller, catalogVisible) {
+        controller.setGalleryVisible(catalogVisible)
+        onDispose { controller.setGalleryVisible(false) }
+    }
     LaunchedEffect(showingMine) {
         if (showingMine) savedMotion = CommunityMotion.SHAPES
     }

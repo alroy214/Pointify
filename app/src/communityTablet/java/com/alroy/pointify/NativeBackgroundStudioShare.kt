@@ -205,6 +205,10 @@ private suspend fun publishStudioExpert(
     val receipt = NativeExpertReceipt(slot, request).also { state.lastExpertReceipt = it }
     val confirmed = publishExactExpertReceipt(client, receipt, local)
     state.guestExpertRevision += 1
+    if (confirmed != null) {
+        state.requireShareOwner(owner, uid)
+        state.controllers?.ownPublications?.publicationsChanged()
+    }
     return confirmed?.let { ExpertStudioReceipt(slot.slot, it.jobId, it.publicId, it.digest) }
 }
 

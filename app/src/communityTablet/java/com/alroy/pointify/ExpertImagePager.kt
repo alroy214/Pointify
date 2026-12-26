@@ -24,8 +24,18 @@ import kotlinx.coroutines.launch
 
 internal data class ExpertImagePage(val records: List<ExpertGuestRecipe>, val next: String?)
 
+internal data class ExpertImageWindow(
+    val records: List<ExpertGuestRecipe>,
+    val next: String?,
+    val pages: Int,
+    val usedCursors: Set<String>
+)
+
 internal class ExpertImagePager(private val scope: CoroutineScope) {
     val source = FirestoreExpertGuestSource()
+    val thumbnails = ExpertGuestThumbnails(source)
+    var refreshing by mutableStateOf(false)
+        private set
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
         private set
     var olderLoading by mutableStateOf(false)
@@ -39,40 +49,97 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
     private var loadedRevision: Int? = null
     private var request: Job? = null
     private val used = mutableSetOf<String>()
+    private var loadedPages = 0
+    private var generation = 0
+
+    suspend fun reconcileQuiet(visible: () -> Boolean) {
+        if (!readyForQuietRead() || !visible()) return
+        val expected = generation
+        val accept = { expected == generation && !refreshing && !olderLoading && visible() }
+        val result = guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept) }
+        if (accept()) applyQuietResult(result)
+    }
+
+    private fun readyForQuietRead() = !refreshing && !olderLoading && recent?.isSuccess == true
+
+    private fun applyQuietResult(result: Result<ExpertImageWindow>) {
+        if (result.isFailure) {
+            next = null
+            loadedPages = 0
+            used.clear()
+            recent = Result.failure(requireNotNull(result.exceptionOrNull()))
+            revision++
+            return
+        }
+        result.getOrNull()?.let { window ->
+            next = window.next
+            loadedPages = window.pages
+            used.clear()
+            used.addAll(window.usedCursors)
+            val resolved = Result.success(window.records)
+            if (resolved != recent) {
+                revision++
+                recent = resolved
+            }
+        }
+    }
 
     fun refresh(wantedRevision: Int, force: Boolean = false) {
-        if (loadedRevision == wantedRevision && !force) return
+        if (loadedRevision == wantedRevision && (!force || refreshing)) return
         request?.cancel()
+        val requestGeneration = ++generation
         loadedRevision = wantedRevision
-        revision++
-        recent = null
-        next = null
-        used.clear()
+        refreshing = true
         olderLoading = false
         olderFailed = false
         request = scope.launch {
-            recent = guestRead { source.page(null) }.map { page ->
-                next = page.next
-                page.records
+            try {
+                val result = guestRead {
+                    source.refreshPages(loadedPages.coerceAtLeast(1)) {
+                        requestGeneration == generation
+                    }
+                }
+                if (requestGeneration != generation) return@launch
+                val loaded = result.map { window ->
+                    next = window.next
+                    loadedPages = window.pages
+                    used.clear()
+                    used.addAll(window.usedCursors)
+                    window.records
+                }
+                if (loaded.isFailure) {
+                    next = null
+                    loadedPages = 0
+                    used.clear()
+                }
+                if (recent != loaded) {
+                    revision++
+                    recent = loaded
+                }
+            } finally {
+                if (requestGeneration == generation) refreshing = false
             }
         }
     }
 
     fun loadOlder() {
         val cursor = next ?: return
-        val current = recent?.getOrNull()?.takeUnless { olderLoading } ?: return
+        val current = recent?.getOrNull()?.takeUnless { olderLoading || refreshing } ?: return
         olderLoading = true
         olderFailed = false
+        val requestGeneration = ++generation
         request = scope.launch {
             guestRead { source.page(cursor) { it !in used } }.fold(
                 onSuccess = { page ->
+                    if (requestGeneration != generation) return@fold
                     used += cursor
+                    loadedPages++
                     next = page.next
                     recent = Result.success(current + page.records)
                 },
-                onFailure = { olderFailed = true }
+                onFailure = { if (requestGeneration == generation) olderFailed = true }
             )
-            olderLoading = false
+            if (requestGeneration == generation) olderLoading = false
         }
     }
 }

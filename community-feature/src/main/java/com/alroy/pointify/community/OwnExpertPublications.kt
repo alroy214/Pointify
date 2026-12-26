@@ -17,7 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -54,8 +54,55 @@ class OwnExpertCatalogController(
     private var cursor: CatalogCursor? = null
     private var pending: Job? = null
     private var closed = false
+    private var loadedPages = 0
+    private var refreshPending = false
+    private var generation = 0L
+
+    suspend fun reconcileVisible(visible: () -> Boolean = { true }) {
+        val before = mutable.value
+        if (closed || !visible() || before.busy || !before.loaded || before.failure != null) return
+        val expected = generation
+        val count = loadedPages.coerceAtLeast(1)
+        try {
+            val result = readWindow(null, count)
+            if (closed || !visible() || expected != generation) return
+            cursor = result.next
+            loadedPages = result.pages
+            mutable.value = before.copy(items = result.items, canLoadMore = cursor != null)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (!closed && visible() && expected == generation) {
+                mutable.value = OwnExpertCatalogState(failure = communityFailure(e))
+                cursor = null
+                loadedPages = 0
+            }
+        }
+    }
+
+    private data class Window(val items: List<GalleryDesign>, val next: CatalogCursor?, val pages: Int)
+
+    private suspend fun readWindow(start: CatalogCursor?, count: Int): Window {
+        var nextPage = start
+        var pages = 0
+        var received = emptyList<GalleryDesign>()
+        val cursors = mutableSetOf<CatalogCursor>()
+        do {
+            nextPage?.let { require(cursors.add(it)) }
+            val page = repository.loadOwnerExpertPage(owner, nextPage)
+            require(page.designs.all { it.creatorId == owner && !it.hasImage && it.expertMime != null })
+            received = mergeCatalog(received, page.designs)
+            pages++
+            nextPage = page.next
+        } while (pages < count && nextPage != null)
+        return Window(received, nextPage, pages)
+    }
 
     fun refresh() = loadPage(reset = true)
+
+    fun publicationsChanged() {
+        if (closed) return
+        if (mutable.value.busy) refreshPending = true else refresh()
+    }
 
     fun loadMore() {
         if (cursor != null) loadPage(reset = false)
@@ -64,17 +111,17 @@ class OwnExpertCatalogController(
     private fun loadPage(reset: Boolean) {
         if (closed || mutable.value.busy) return
         val old = mutable.value
+        generation++
         val next = if (reset) null else cursor ?: return
         mutable.value = old.copy(busy = true, failure = null)
         pending = viewModelScope.launch {
             try {
-                val page = repository.loadOwnerExpertPage(owner, next)
-                require(page.designs.all {
-                    it.creatorId == owner && !it.hasImage && it.expertMime != null
-                })
+                val count = if (reset) loadedPages.coerceAtLeast(1) else 1
+                val loaded = readWindow(next, count)
                 if (!closed) {
-                    cursor = page.next
-                    val items = mergeCatalog(if (reset) emptyList() else old.items, page.designs)
+                    cursor = loaded.next
+                    loadedPages = if (reset) loaded.pages else loadedPages + loaded.pages
+                    val items = mergeCatalog(if (reset) emptyList() else old.items, loaded.items)
                     mutable.value = OwnExpertCatalogState(
                         items, loaded = true, canLoadMore = cursor != null,
                     )
@@ -83,12 +130,20 @@ class OwnExpertCatalogController(
                 throw e
             } catch (e: Exception) {
                 if (!closed) {
-                    if (reset) cursor = null
+                    if (reset) {
+                        cursor = null
+                        loadedPages = 0
+                    }
                     mutable.value = if (reset) {
                         OwnExpertCatalogState(failure = communityFailure(e))
                     } else {
                         old.copy(busy = false, failure = communityFailure(e))
                     }
+                }
+            } finally {
+                if (!closed && refreshPending) {
+                    refreshPending = false
+                    refresh()
                 }
             }
         }
@@ -96,6 +151,9 @@ class OwnExpertCatalogController(
 
     fun close() {
         closed = true
+        generation++
+        refreshPending = false
+        loadedPages = 0
         pending?.cancel()
         cursor = null
         mutable.value = OwnExpertCatalogState()
@@ -117,13 +175,13 @@ internal fun OwnExpertPublicationsSection(
         Text(stringResource(R.string.community_own_expert_unavailable))
         return
     }
-    val state by controller.state.collectAsState()
+    val state by controller.state.collectAsStateWithLifecycle()
     var selected by remember(controller) { mutableStateOf<String?>(null) }
     if (state.items.isNotEmpty()) {
         OwnExpertGrid(state.items, preview, !state.busy) { selected = it }
     }
     when {
-        state.busy -> CircularProgressIndicator()
+        state.busy && !state.loaded -> CircularProgressIndicator()
         state.failure != null -> {
             Text(stringResource(R.string.community_own_expert_unavailable))
             TextButton(onClick = controller::refresh) {
@@ -131,7 +189,7 @@ internal fun OwnExpertPublicationsSection(
             }
         }
         state.loaded && state.items.isEmpty() -> Text(stringResource(R.string.community_no_results))
-        state.canLoadMore -> TextButton(onClick = controller::loadMore) {
+        state.canLoadMore -> TextButton(onClick = controller::loadMore, enabled = !state.busy) {
             Text(stringResource(R.string.community_load_more))
         }
     }

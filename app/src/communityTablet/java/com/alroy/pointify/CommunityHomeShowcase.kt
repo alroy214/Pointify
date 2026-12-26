@@ -1,6 +1,5 @@
 package com.alroy.pointify
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -27,21 +26,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alroy.pointify.community.CommunityFailure
 import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
@@ -50,10 +48,6 @@ import com.alroy.pointify.community.GalleryLoadState
 import com.alroy.pointify.community.communityCreatorDescription
 import com.alroy.pointify.community.communityDesignTitle
 
-private const val CARD_ENTRANCE_DURATION_MS = 220
-private const val CARD_START_ALPHA = .72f
-private const val CARD_START_SCALE = .97f
-private const val CARD_SCALE_RANGE = .03f
 private const val SHOWCASE_LIMIT = 8
 private const val SKELETON_COUNT = 3
 private const val SHIMMER_DURATION_MS = 1300
@@ -64,7 +58,11 @@ private const val SHIMMER_SPAN = 400f
 internal fun CommunityHomeShowcase(open: () -> Unit) {
     val host = LocalNativeCommunityHost.current
     val controller = host?.controllers?.gallery
-    val ui = if (controller != null) controller.state.collectAsState().value else null
+    DisposableEffect(controller) {
+        controller?.setHomeVisible(true)
+        onDispose { controller?.setHomeVisible(false) }
+    }
+    val ui = if (controller != null) controller.state.collectAsStateWithLifecycle().value else null
     LaunchedEffect(controller, ui?.gallery?.loadState, ui?.gallery?.refreshing, ui?.loadingMore) {
         controller?.ensureHomeLoaded()
     }
@@ -211,18 +209,12 @@ private fun ShowcaseDesign(
     ui: CommunityUiState?,
     open: () -> Unit
 ) {
-    val entrance = remember(design.id) { Animatable(CARD_START_ALPHA) }
-    LaunchedEffect(design.id) { entrance.animateTo(1f, tween(CARD_ENTRANCE_DURATION_MS)) }
     Card(
         onClick = {
             controller.selectFromHome(design.id)
             open()
         },
-        modifier = Modifier.width(160.dp).graphicsLayer {
-            alpha = entrance.value
-            scaleX = CARD_START_SCALE + CARD_SCALE_RANGE * entrance.value
-            scaleY = scaleX
-        },
+        modifier = Modifier.width(160.dp),
         shape = MaterialTheme.shapes.large
     ) {
         Column(

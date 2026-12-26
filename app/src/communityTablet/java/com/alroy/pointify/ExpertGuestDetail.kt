@@ -72,8 +72,16 @@ private fun ExpertGuestDetail(
         }
     }
     val context = LocalContext.current
-    val proofEnabled = remember(context) { loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true }
-    val creatorProof by produceState<ExpertSourceCreator?>(null, thumbnails, record, mediaVerified, proofEnabled) {
+    val proofEnabled = remember(context) {
+        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
+    }
+    val creatorProof by produceState<ExpertSourceCreator?>(
+        null,
+        thumbnails,
+        record,
+        mediaVerified,
+        proofEnabled
+    ) {
         value = null
         if (proofEnabled && mediaVerified && record.mime == "image/png") {
             value = guestRead { thumbnails.creatorProof(record) }.getOrNull()
@@ -102,7 +110,11 @@ private fun ExpertGuestDetail(
                 CommunityDetailCreatorLine(
                     verifiedExpertCreatorLabel(creator?.name ?: credit?.creator, true),
                     onOpen = creator?.let { proof ->
-                        { context.startActivity(expertSourceCreatorIntent(context, proof, record.id, record.digest)) }
+                        {
+                            context.startActivity(
+                                expertSourceCreatorIntent(context, proof, record.id, record.digest)
+                            )
+                        }
                     }
                 )
             }
@@ -120,7 +132,7 @@ internal fun expertSourceCreatorIntent(
     context: Context,
     creator: ExpertSourceCreator,
     publicationId: String,
-    digest: String,
+    digest: String
 ): Intent {
     require(creator.matches(publicationId, digest))
     return Intent(context, PublicCreatorLinkActivity::class.java)

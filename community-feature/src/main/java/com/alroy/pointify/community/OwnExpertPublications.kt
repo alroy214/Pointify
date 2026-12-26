@@ -57,9 +57,11 @@ class OwnExpertCatalogController(
     private var loadedPages = 0
     private var refreshPending = false
 
-    fun refresh() {
+    fun refresh() = loadPage(reset = true)
+
+    fun publicationsChanged() {
         if (closed) return
-        if (mutable.value.busy) refreshPending = true else loadPage(reset = true)
+        if (mutable.value.busy) refreshPending = true else refresh()
     }
 
     fun loadMore() {

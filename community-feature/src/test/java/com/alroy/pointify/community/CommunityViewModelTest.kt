@@ -673,6 +673,46 @@ class CommunityViewModelTest {
         vm.close()
     }
 
+    @Test
+    fun authoritativeDetailClearsOldCardRetryBeforeNextIntentionalToggle() = runTest(dispatcher) {
+        var saved = false
+        val requests = mutableListOf<Boolean>()
+        val remote = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String) =
+                DesignSocialState(designId, "creator", "viewer", if (saved) 2 else 1, saved)
+
+            override suspend fun loadSocial(designId: String) = loadStar(designId)
+
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                requests += starred
+                saved = starred
+                if (requests.size == 1) throw IllegalStateException("Acknowledgement lost")
+                return loadStar(designId)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.toggleHomeStar(design.id)
+        runCurrent()
+        assertTrue(design.id in vm.state.value.homeStarFailures)
+        vm.select(design.id)
+        runCurrent()
+        assertTrue(requireNotNull(vm.state.value.social).starred)
+        vm.star(false)
+        runCurrent()
+        vm.star(true)
+        runCurrent()
+        assertEquals(true, vm.state.value.homeStars[design.id])
+        vm.back()
+        vm.toggleGalleryStar(design.id)
+        runCurrent()
+        assertEquals(listOf(true, false, true, false), requests)
+        assertEquals(false, vm.state.value.homeStars[design.id])
+        assertTrue(vm.state.value.homeStarFailures.isEmpty())
+        vm.close()
+    }
+
     @Test fun committedDetailVoteSurvivesOptionalReadFailureAndKeepsReaction() = runTest(dispatcher) {
         var detailReads = 0
         val committed = DesignSocialState(design.id, design.creatorId, "viewer", 2, true)
@@ -730,6 +770,12 @@ class CommunityViewModelTest {
             assertEquals(6, vm.state.value.gallery.designs.single().rating)
             assertEquals(6, vm.state.value.homeCatalog?.single()?.rating)
             assertEquals(true, vm.state.value.homeStars[design.id])
+            vm.back()
+            vm.select(design.id)
+            runCurrent()
+            assertEquals(2, detailReads)
+            assertEquals("🔥", vm.state.value.social?.reaction)
+            assertEquals(mapOf("🔥" to 2), vm.state.value.social?.reactionCounts)
             vm.star(false); runCurrent()
             assertEquals(5, vm.state.value.social?.rating)
             assertEquals(false, vm.state.value.social?.starred)

@@ -27,6 +27,14 @@ HISTORICAL_WIRE_SHA256 = "b504782966c10bf312e3842d26d78890ef2e3fa1812a8bcc700a5d
 HISTORICAL_RUN_ID = "51794936778"
 HISTORICAL_SOURCE = "e7515234b92b5b7b94042c6d5a48cc6f89103161"
 
+# Separate reviewed one-shot public target from the failed Run7 begun gate.
+TRIANGLE_RUN_ID = "51894449067"
+TRIANGLE_SOURCE = "88999728a8735992caa3015ee1d1711ec394d8ba"
+TRIANGLE_ALIAS = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
+TRIANGLE_STEM = "cursor-99e0396084779d69d0be7486ebe3206e0ee70dd68822a92311284b471e23b587"
+TRIANGLE_PNG = "114d53b464193dbccf4353551d1449bb869e7b0dcfc844201fc3e4e1a1fbfe22"
+TRIANGLE_PROFILE = "4a8de7ef03ca8a701e48ee605ff3c9f0e523bd54aa3279fb4badde17fb7cca2a"
+
 
 def _need(value):
     if not value:
@@ -48,7 +56,7 @@ def _key(raw):
 
 def _row(value, key):
     fields = {"schema", "wireHash", "firstRunId", "firstSource", "runId", "source", "attempt", "phase"}
-    _need(type(value) is dict and set(value) in (fields, fields | {"historicalNextSource"})
+    _need(type(value) is dict and set(value) in (fields, fields | {"historicalNextSource"}, fields | {"triangleNextSource"})
           and type(value["schema"]) is int
           and value["schema"] == 1 and value["wireHash"] == key
           and _run(value["firstRunId"]) and _run(value["runId"])
@@ -60,6 +68,11 @@ def _row(value, key):
               and value["firstRunId"] == HISTORICAL_RUN_ID and value["firstSource"] == HISTORICAL_SOURCE
               and (value["phase"] == "redrive_claimed" if value["attempt"] == 1
                    else value["source"] == value["historicalNextSource"]))
+    if "triangleNextSource" in value:
+        _need(value["triangleNextSource"] == TRIANGLE_SOURCE
+              and value["firstRunId"] == TRIANGLE_RUN_ID and value["firstSource"] == TRIANGLE_SOURCE
+              and (value["phase"] == "redrive_claimed" if value["attempt"] == 1
+                   else value["source"] == value["triangleNextSource"]))
     if value["attempt"] == 1:
         _need(value["runId"] == value["firstRunId"] and value["source"] == value["firstSource"]
               and value["phase"] != "failed_final")
@@ -80,7 +93,8 @@ def transition(before, key, source, run_id, phase):
     prior = _row(before, key)
     if prior["phase"] == "redrive_claimed":
         _need(phase == "begun" and int(run_id) > int(prior["runId"])
-              and ("historicalNextSource" not in prior or source == prior["historicalNextSource"]))
+              and all(field not in prior or source == prior[field]
+                      for field in ("historicalNextSource", "triangleNextSource")))
         return prior | {"runId": run_id, "source": source, "attempt": 2, "phase": "begun"}
     _need(prior["runId"] == run_id and prior["source"] == source)
     if prior["phase"] == phase:
@@ -192,6 +206,47 @@ def claim_verified_historical_owner_redrive(db, stable, raw, approved_source):
     return db.transact(write)
 
 
+def triangle_exact_event(event):
+    """Verified public source target; no client selector or private identity is accepted."""
+    try:
+        meta = event.metadata
+        envelope = event.envelope
+        return (type(meta) is dict and meta.get("stem") == TRIANGLE_STEM
+                and meta.get("creatorAlias") == TRIANGLE_ALIAS
+                and meta.get("namePolicy") == "regular-color-shape-v1"
+                and envelope.kind == "regular" and envelope.visibility == "current" and envelope.revision == 1
+                and type(event.png) is bytes and type(event.profile) is bytes
+                and sha256(event.png).hexdigest() == TRIANGLE_PNG
+                and sha256(event.profile).hexdigest() == TRIANGLE_PROFILE)
+    except (AttributeError, TypeError):
+        return False
+
+
+def claim_verified_triangle_owner_redrive(db, stable, raw, approved_source):
+    """One absent-outcome claim for only the independently reviewed exact Run7 target.
+
+    Call only after existing owner authentication/current source and exact terminal
+    bot-run public absence preflight. Atomic current reproof and absent CAS remain
+    mandatory; no ordinary absence or historical Ring pin is reused.
+    """
+    _need(type(stable) is str and re.fullmatch(r"[a-f0-9]{64}", stable) is not None
+          and approved_source == TRIANGLE_SOURCE)
+    key = _key(raw)
+    path = (COLLECTION, key)
+    def write(tx):
+        event = _current(db, tx, raw, expected_stable=stable)
+        _need(triangle_exact_event(event))
+        row, = db.read(tx, path, require_complete=True)
+        _need(row is None)
+        consumed = {"schema": 1, "wireHash": key, "firstRunId": TRIANGLE_RUN_ID,
+                    "firstSource": TRIANGLE_SOURCE, "runId": TRIANGLE_RUN_ID,
+                    "source": TRIANGLE_SOURCE, "attempt": 1, "phase": "redrive_claimed",
+                    "triangleNextSource": TRIANGLE_SOURCE}
+        _row(consumed, key)
+        return event, [db.write(path, consumed, exists=False)]
+    return db.transact(write)
+
+
 def verify_review_mutation_grant(db, raw, source, run_id):
     """Historical/present phased rows may review only after their exact grant.
 
@@ -203,7 +258,8 @@ def verify_review_mutation_grant(db, raw, source, run_id):
     def read(tx):
         row, = db.read(tx, (COLLECTION, key), require_complete=True)
         if row is None:
-            _need(sha256(raw.encode("ascii")).hexdigest() != HISTORICAL_WIRE_SHA256)
+            _need(sha256(raw.encode("ascii")).hexdigest() != HISTORICAL_WIRE_SHA256
+                  and run_id != TRIANGLE_RUN_ID)
             return True, []
         _current(db, tx, raw)
         prior = _row(row.fields, key)

@@ -126,14 +126,15 @@ class PreviewCommunityAccountEntryTest {
                         publication = null,
                         onPublicationHandled = {},
                         openMyShapes = false,
-                        onMyShapesHandled = {}
+                        onMyShapesHandled = {},
                     )
                 }
             }
         }
         compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(credit, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText(credit, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodesWithText(credit, useUnmergedTree = true)[0].assertIsDisplayed()
     }

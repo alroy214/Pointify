@@ -58,6 +58,14 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
         val accept = { expected == generation && !refreshing && !olderLoading && visible() }
         val result = guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept) }
         if (!accept()) return
+        if (result.isFailure) {
+            next = null
+            loadedPages = 0
+            used.clear()
+            recent = Result.failure(requireNotNull(result.exceptionOrNull()))
+            revision++
+            return
+        }
         result.getOrNull()?.let { window ->
             next = window.next
             loadedPages = window.pages

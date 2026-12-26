@@ -33,6 +33,37 @@ class OwnPublicationsController(
     private var revision = 0L
     private var closed = false
     private var refreshPending = false
+    private var profileVisible = false
+    private var libraryVisible = false
+
+    fun setProfileVisible(value: Boolean) { profileVisible = value }
+    fun setLibraryVisible(value: Boolean) { libraryVisible = value }
+
+    /** One session-fenced foreground read, independent of presentation of the initial load. */
+    suspend fun reconcileVisible() {
+        if (closed || (!profileVisible && !libraryVisible)) return
+        val before = mutable.value
+        val generation = revision
+        if (before.loaded && !before.busy && before.failure == null) {
+            try {
+                val items = repository.loadOwnPublications()
+                require(items.size <= 10 && items.map { it.slot }.distinct().size == items.size)
+                if (!closed && generation == revision && (profileVisible || libraryVisible)) {
+                    val current = mutable.value
+                    mutable.value = current.copy(items = items.sortedBy { it.slot },
+                        galleryDelivery = current.galleryDelivery?.takeIf { receipt ->
+                            items.any { it.id == receipt.id && it.incarnation == receipt.incarnation }
+                        })
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (!closed && generation == revision && communityFailure(e) == CommunityFailure.ACCESS) {
+                    mutable.value = OwnPublicationsState(failure = CommunityFailure.ACCESS)
+                }
+            }
+        }
+        if (!closed && profileVisible) expertCatalog?.reconcileVisible()
+    }
 
     fun ensureLoaded(refreshOnEntry: Boolean = false) {
         if (!mutable.value.loaded || refreshOnEntry) refresh()

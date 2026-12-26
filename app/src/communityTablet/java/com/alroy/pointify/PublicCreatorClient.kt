@@ -6,6 +6,8 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -86,6 +88,7 @@ private const val ENDPOINT = "/api/expert/v2/creator"
 private const val PAGE_SIZE = 10
 private const val MAX_MARKERS = 24
 private const val MAX_JSON_BYTES = 32_768
+private const val MAX_SOURCE_CREATOR_BYTES = 1_024
 private const val MAX_PNG_BYTES = 262_144
 private const val MAX_LABEL_LENGTH = 80
 private const val UNSIGNED_BYTE_MASK = 0xff
@@ -105,6 +108,14 @@ internal class PublicCreatorClient {
         val raw = fetch(path(alias, kind, cursor ?: "latest"), "application/json", MAX_JSON_BYTES)
         val wire = JSONObject(raw.decodeToString(throwOnInvalidSequence = true))
         return decodePublicCreatorPage(wire, alias, kind, cursor)
+    }
+
+    fun expertSourceCreator(publicationId: String, digest: String): ExpertSourceCreator {
+        require(digestFormat.matches(publicationId) && digestFormat.matches(digest))
+        val path = "$ENDPOINT/source/expert/$publicationId/$digest"
+        val raw = fetch(path, "application/json", MAX_SOURCE_CREATOR_BYTES)
+        val wire = JSONObject(raw.decodeToString(throwOnInvalidSequence = true))
+        return decodeExpertSourceCreator(wire, publicationId, digest)
     }
 
     fun png(alias: String, marker: PublicCreatorMarker): ByteArray {
@@ -140,6 +151,52 @@ internal class PublicCreatorClient {
             connection.disconnect()
         }
     }
+}
+
+internal data class ExpertSourceCreator(
+    val publicationId: String,
+    val digest: String,
+    val alias: String,
+    val name: String,
+) {
+    fun matches(id: String, sha256: String): Boolean =
+        publicationId == id && digest == sha256 &&
+            PublicCreatorLink.validOpaqueId(alias) && expertCreatorName.matches(name)
+}
+
+// Match the finite canonical enrollment handle grammar, not an arbitrary display title.
+private val expertCreatorName = Regex(
+    "@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)" +
+        "_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}"
+)
+
+internal fun decodeExpertSourceCreator(
+    wire: JSONObject,
+    publicationId: String,
+    digest: String,
+): ExpertSourceCreator {
+    require(wire.keys().asSequence().toSet() == setOf("publicationId", "sha256", "alias", "name"))
+    require(digestFormat.matches(publicationId) && wire.get("publicationId") == publicationId)
+    require(digestFormat.matches(digest) && wire.get("sha256") == digest)
+    val alias = wire.get("alias") as? String ?: error("Invalid creator alias")
+    val name = wire.get("name") as? String ?: error("Invalid creator name")
+    require(PublicCreatorLink.validOpaqueId(alias) && expertCreatorName.matches(name))
+    return ExpertSourceCreator(publicationId, digest, alias, name)
+}
+
+/** The exact currently active verified PNG projection is the only source of selectors. */
+internal suspend fun exactActiveExpertCreator(
+    mime: String,
+    publicationId: String,
+    digest: String,
+    activeProjection: () -> String?,
+    lookup: suspend (String, String) -> ExpertSourceCreator,
+): ExpertSourceCreator? {
+    if (mime != "image/png" || !digestFormat.matches(publicationId) || !digestFormat.matches(digest)) return null
+    val source = activeProjection()?.takeIf(digestFormat::matches) ?: return null
+    val creator = lookup(publicationId, digest)
+    currentCoroutineContext().ensureActive()
+    return creator.takeIf { activeProjection() == source && it.matches(publicationId, digest) }
 }
 
 internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int): Int? {

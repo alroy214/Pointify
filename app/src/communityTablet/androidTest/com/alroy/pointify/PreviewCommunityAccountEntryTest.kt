@@ -102,14 +102,19 @@ class PreviewCommunityAccountEntryTest {
     @Test
     fun offlineSampleCreditUsesExactLocalizedLabel() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val labels = mapOf("en" to "Sample cursors", "he" to "סמני דוגמא", "es" to "Cursores de ejemplo")
+        val labels = mapOf(
+            "en" to "Sample cursors",
+            "he" to "סמני דוגמא",
+            "es" to "Cursores de ejemplo",
+        )
         labels.forEach { (tag, expected) ->
             val localized = Configuration(context.resources.configuration).apply {
                 setLocale(Locale.forLanguageTag(tag))
             }
             assertEquals(
                 expected,
-                context.createConfigurationContext(localized).getString(R.string.ui_community_fixture_credit)
+                context.createConfigurationContext(localized)
+                    .getString(R.string.ui_community_fixture_credit),
             )
         }
         val credit = context.getString(R.string.ui_community_fixture_credit)

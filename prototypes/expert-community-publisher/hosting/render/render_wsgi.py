@@ -345,7 +345,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                     return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
 
                 typed = configured_typed_regular_sender(None, app_sender, os.environ,
-                            preview_enabled=preview_enabled, proof_db_factory=db_for_typed_event)
+                            preview_enabled=preview_enabled, proof_db_factory=db_for_typed_event,
+                            write_db_factory=db_for_downstream_outcome)
             options.pop("regular_gallery_credential", None)
             options["regular_gallery_event_sender"] = typed if typed is not None else lambda _: False
         return make_client_wsgi(supplier or adc_supplier(), "backup",
@@ -386,6 +387,14 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     @lru_cache(maxsize=1)
     def preview_token_supplier():
         return supplier or adc_supplier()
+
+    def db_for_downstream_outcome(raw):
+        # Only the authenticated exact phase or owner-CAS caller reaches this.
+        # The key is derived from the already-verified canonical current wire.
+        from firestore_server import Firestore
+        from regular_downstream_outcome import _key
+        return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                         downstream_outcome_key=_key(raw), downstream_outcome_deadline=monotonic()+40)
 
     @lru_cache(maxsize=1)
     def regular_proof_gateway():
@@ -565,7 +574,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
 
         # Separate opt-in; do not look at credentials on dormant or mismatched hosts.
         active = current_review_enabled and _enabled(os.environ, preview_enabled)
-        return make_current_review_receiver(db_for_review, _FixedGithubKeys() if active else None, enabled=active)
+        return make_current_review_receiver(db_for_review, _FixedGithubKeys() if active else None, enabled=active,
+                                            write_db_factory=db_for_downstream_outcome)
 
     def current_regular_review(env, start):
         try:

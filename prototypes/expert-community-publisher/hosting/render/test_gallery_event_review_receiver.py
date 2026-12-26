@@ -544,5 +544,126 @@ class CurrentReviewTest(unittest.TestCase):
         self.assertEqual(self.request()[0],"503 Service Unavailable")
         self.assertEqual(self.calls,[])
 
+    def test_ordinary_contents_postgrant_exact_proof_and_no_fallback(self):
+        raw = receiver.canonical(self.wire)
+        env = receiver.SCOPE | {receiver.CURRENT_CONTENTS_READ_V1:"1"}
+        token = "ghs_" + "O" * 40
+        seen, created = [], []
+        remaining = "100"
+        allowed_permissions = {"contents":"read","metadata":"read"}
+        repo_id = REPO_ID
+        redirect = False
+        deny = False
+        def blob(path, text):
+            data = text.encode("utf-8")
+            return {"type":"file","path":path,"encoding":"base64","size":len(data),
+                    "sha":sha1(b"blob "+str(len(data)).encode("ascii")+b"\0"+data).hexdigest(),
+                    "content":b64encode(data).decode("ascii")}
+        def fake(req, timeout):
+            method, url = req.get_method(), req.full_url
+            seen.append((method,url,req.get_header("Authorization")))
+            headers={"X-RateLimit-Resource":"core","X-RateLimit-Limit":"5000","X-RateLimit-Remaining":remaining}
+            if url == INSTALL:
+                self.assertEqual(method,"POST")
+                self.assertEqual(json.loads(req.data),{"repository_ids":[REPO_ID],"permissions":{"contents":"read"}})
+                result={"token":token,"permissions":allowed_permissions,"repositories":[{"id":repo_id,"full_name":REPOSITORY}]}
+                code=201
+            else:
+                self.assertEqual(method,"GET")
+                self.assertEqual(req.get_header("Authorization"),"Bearer "+token)
+                self.assertTrue(url.startswith(receiver.REPO))
+                path=url[len(receiver.REPO):]
+                if deny:
+                    raise receiver.HTTPError(url,403,"private fixture error",headers,BytesIO())
+                code=200
+                if path == "/git/ref/heads/main":
+                    result={"ref":"refs/heads/main","object":{"type":"commit","sha":self.main}}
+                elif path == "/git/ref/heads/"+self.branch:
+                    result={"ref":"refs/heads/"+self.branch,"object":{"type":"commit","sha":self.head}}
+                elif path == "/commits/"+self.head+"?per_page=100":
+                    result={"sha":self.head,"parents":[{"sha":self.source}],"files":[
+                        {"filename":name,"sha":blob(name,text)["sha"],"status":"modified" if name in self.old else "added"}
+                        for name,text in self.new.items()]}
+                elif path == "/releases/tags/community-cursor-library":
+                    result={"id":10,"tag_name":"community-cursor-library","draft":False}
+                elif path == "/releases/10/assets?per_page=100":
+                    result=self.assets(10)
+                elif path.startswith("/contents/"):
+                    name,ref=path[len("/contents/"):].split("?ref=")
+                    self.assertIn(name,{receiver.INDEX,receiver.LEDGER,receiver.EVENTS,self.creator,self.detail})
+                    self.assertIn(ref,{self.source,self.head})
+                    content=(self.old if ref==self.source else self.new).get(name)
+                    if content is None:
+                        raise receiver.HTTPError(url,404,"missing",headers,BytesIO())
+                    result=blob(name,content)
+                else:
+                    self.fail("unexpected scoped read")
+            reply=BytesIO(json.dumps(result).encode("ascii"));reply.status=code;reply.headers=headers
+            reply.geturl=lambda: "https://untrusted.example/" if redirect else url
+            return reply
+        make=lambda e=env:receiver.PublicGithub(request=fake,historical_env=e,load_key=lambda:b"synthetic",clock=lambda:1000)
+        real_sign=jwt.encode
+        def sign(payload,key,*args,**kwargs):
+            return "synthetic-assertion" if payload.get("iss")==receiver.APP_ID else real_sign(payload,key,*args,**kwargs)
+        def pr_transport(req,timeout):
+            if req.get_method()=="GET" and created:
+                reply=BytesIO(b'[{"number":42}]');reply.status=200;reply.geturl=lambda:req.full_url
+                return reply
+            if req.get_method()=="POST" and req.full_url==PULLS:
+                created.append(42)
+            return self.transport(req,timeout)
+        def create(observe,*,enabled=False):
+            return create_normal_review(observe,enabled=enabled,open_request=pr_transport,load_key=lambda:b"fake",sign=lambda *args,**kwargs:"assertion")
+        with patch.object(receiver.jwt,"encode",side_effect=sign):
+            for overrides in ({"run_id":"124"},{"sha":"f"*40},{"actor_id":"1"}):
+                self.assertEqual(self.request(github=make(),override=overrides,create_override=create)[0],"403 Forbidden")
+            self.assertEqual(self.request(github=make(),authorize=lambda *args:False,create_override=create)[0],"503 Service Unavailable")
+            self.assertEqual(seen,[])
+            for bad in (env|{receiver.CURRENT_CONTENTS_READ_V1:"true"},env|{"RENDER_SERVICE_ID":"wrong"}):
+                self.assertEqual(self.request(github=make(bad),create_override=create)[0],"503 Service Unavailable")
+            self.assertEqual(seen,[])
+            reader=make();reader.begin_current_review(self.value,raw)
+            with self.assertRaises(ValueError): reader.ref("main")
+            for field,value in (("creatorAlias","f"*32),("publicationId","f"*32),("stem","../other")):
+                other=dict(self.receipt);other["metadata"]=dict(self.receipt["metadata"],**{field:value})
+                with self.assertRaises(ValueError): reader.bind_historical_files(other)
+            reader.bind_historical_files(self.receipt)
+            for path in ("/actions/runs/1","/git/ref/heads/other","/contents/README.md?ref="+self.source,
+                         "/commits/"+"f"*40+"?per_page=100","/releases/10/assets/1"):
+                with self.assertRaises(ValueError): reader.get(path)
+            self.assertEqual(seen,[])
+            ordinary=make(); self.assertEqual(self.request(github=ordinary,create_override=create),("200 OK",{"status":"review_created","number":42}))
+            self.assertEqual(created,[42]);self.assertEqual(sum(url==INSTALL for _,url,_ in seen),1)
+            self.assertGreaterEqual(self.native_calls,6)
+            self.assertEqual(self.request(github=make(),create_override=create)[0],"503 Service Unavailable")
+            self.assertEqual(created,[42])
+            # Scope or quota failure is terminal, never an anonymous fallback or a write.
+            for value in ("0","35","invalid"):
+                remaining=value
+                start=len(seen)
+                self.assertEqual(self.request(github=make(),create_override=create)[0],"503 Service Unavailable")
+                self.assertEqual(len(seen),start+2)
+            remaining="100";redirect=True
+            start=len(seen)
+            self.assertEqual(self.request(github=make(),create_override=create)[0],"503 Service Unavailable")
+            self.assertEqual(len(seen),start+1)
+            redirect=False;deny=True
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(self.request(github=make(),create_override=create)[0],"503 Service Unavailable")
+            self.assertNotIn(token,output.getvalue());self.assertNotIn("private fixture error",output.getvalue())
+            deny=False
+            for permissions,ident in (({"contents":"write"},REPO_ID),({"contents":"read","actions":"read"},REPO_ID),({"contents":"read"},0)):
+                allowed_permissions,repo_id=permissions,ident
+                start=len(seen)
+                self.assertEqual(self.request(github=make(),create_override=create)[0],"503 Service Unavailable")
+                self.assertEqual(len(seen),start+1)
+            self.assertEqual(created,[42]);self.assertTrue(all(url==INSTALL or auth=="Bearer "+token for _,url,auth in seen))
+            off=make({});off.begin_current_review(self.value,raw);self.assertFalse(off._ordinary_contents)
+            with patch.object(receiver,"HISTORICAL_WIRE_SHA256",sha256(raw.encode("ascii")).hexdigest()):
+                historic=make();historic.begin_current_review(self.value,raw)
+                self.assertFalse(historic._ordinary_contents);self.assertFalse(historic._historical_contents)
+
+
 if __name__=="__main__":
     unittest.main()

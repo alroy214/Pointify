@@ -211,7 +211,7 @@ class CommunityViewModel(
             old.gallery.refreshing || old.homeStarBusy.isNotEmpty()) return
         if (retry != (old.homeFailure != null)) return
         val isDefaultGallery = old.catalogQuery() == CatalogQuery()
-        if (!retry && !galleryInitialized &&
+        if (!retry && !galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading &&
             old.screen == CommunityScreen.GALLERY && isDefaultGallery
         ) {
             ensureLoaded()

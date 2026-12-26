@@ -233,12 +233,21 @@ class ExpertGuestImageTileTest {
                 }
             }
         }
-        compose.onAllNodesWithTag("community-trusted-ai", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithTag(
+            "community-trusted-ai",
+            useUnmergedTree = true
+        ).assertCountEquals(1)
         compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertIsDisplayed()
-        compose.onAllNodesWithTag("expert-image-thumbnail", useUnmergedTree = true).assertCountEquals(3)
+        compose.onAllNodesWithTag(
+            "expert-image-thumbnail",
+            useUnmergedTree = true
+        ).assertCountEquals(3)
         listOf("Fire", "Neon Alien", "Unicorn").forEach { label ->
             compose.onNodeWithContentDescription(label).assertHasClickAction()
         }
-        compose.onAllNodesWithText("Fixture verified creator", useUnmergedTree = true).assertCountEquals(3)
+        compose.onAllNodesWithText(
+            "Fixture verified creator",
+            useUnmergedTree = true
+        ).assertCountEquals(3)
     }
 }

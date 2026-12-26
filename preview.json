@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.56",
+      "versionName": "0.2.56-preview-2312",
+      "versionCode": 102312,
+      "title": "Pointify Preview 2312",
+      "notes": "Signed combined Preview from PR #613: a single AI badge for the Images gallery, a clearer own-designs section and hidden-creator access, and more reliable Community stars and details loading. Verified creator-source support remains disabled until its separate backend approval. Native Preview Community UI and API 29/31/35/37 validation passed. Live gallery recovery and physical device installation remain separate. Preview only.",
+      "published": "2026-12-26T07:47:55Z",
+      "bytes": 6437617,
+      "sha256": "e0470fd7f09572f4a0b1ea0b035756c7428147c10d3e9924ca01ba99f5cbcf3a",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51915293831-1/Pointify.0.2.56.Preview.2312.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-51915293831-1"
+    },
+    {
+      "version": "0.2.56",
       "versionName": "0.2.56-preview-2261",
       "versionCode": 102261,
       "title": "Pointify Preview 2261",

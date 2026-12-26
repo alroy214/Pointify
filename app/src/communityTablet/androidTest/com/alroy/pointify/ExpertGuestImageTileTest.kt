@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.alroy.pointify.community.CommunityMotion
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -115,6 +118,93 @@ class ExpertGuestImageTileTest {
         assertEquals(3, reads)
         assertTrue(!feed.refreshing)
     }
+
+    @Test
+    fun exactExpertMediaCacheDoesNotRefetchOnReentryOrReuseChangedRecord() = runBlocking {
+        val first = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
+        val changed = syntheticGuestRecipe("a".repeat(64), "c".repeat(64))
+        val reads = AtomicInteger()
+        val png = fixturePng()
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .targetContext
+        val source = fixtureGuestSource(reads, png)
+        val thumbnails = ExpertGuestThumbnails(source)
+        assertEquals(null, thumbnails.cachedThumbnail(first))
+        assertEquals(null, thumbnails.cachedDetail(first))
+        thumbnails.load(first)
+        assertTrue(thumbnails.cachedThumbnail(first) != null)
+        thumbnails.load(first)
+        assertEquals(1, reads.get())
+        val decode: suspend (ByteArray) -> android.graphics.drawable.Drawable = {
+            BitmapDrawable(context.resources, decodeGuestThumbnail(it))
+        }
+        val firstDrawable = thumbnails.loadDetail(first, decode)
+        val cachedDrawable = thumbnails.cachedDetail(first)
+        assertTrue(cachedDrawable != null && cachedDrawable !== firstDrawable)
+        thumbnails.loadDetail(first, decode)
+        assertEquals(2, reads.get())
+        assertEquals(null, thumbnails.cachedDetail(changed))
+        assertEquals(null, thumbnails.cachedThumbnail(changed))
+        thumbnails.loadDetail(changed, decode)
+        assertEquals(3, reads.get())
+        assertEquals(null, ExpertGuestThumbnails(source).cachedDetail(first))
+    }
+
+    @Test
+    fun openingSameExpertDetailTwiceKeepsArtworkAndDoesNotReadAgain() {
+        val first = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
+        val reads = AtomicInteger()
+        val source = fixtureGuestSource(reads, fixturePng())
+        val thumbnails = ExpertGuestThumbnails(source)
+        val open = mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                if (open.value) {
+                    ExpertSelectedDetail(
+                        source,
+                        first,
+                        thumbnails,
+                        rememberExpertImageFavorites(),
+                        null,
+                        null,
+                        {},
+                        { open.value = false }
+                    )
+                } else {
+                    Text("Fixture gallery")
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("community-expert-v2-media", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            assertEquals(1, reads.get())
+            open.value = false
+        }
+        compose.onNodeWithText("Fixture gallery").assertIsDisplayed()
+        compose.runOnIdle { open.value = true }
+        compose.onNodeWithTag("community-expert-v2-media", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, reads.get()) }
+    }
+
+    private fun fixturePng(): ByteArray = ByteArrayOutputStream().use { output ->
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+        output.toByteArray()
+    }
+
+    private fun fixtureGuestSource(reads: AtomicInteger, png: ByteArray): ExpertGuestSource =
+        object : ExpertGuestSource {
+            override val canShare = false
+            override suspend fun recent(): List<ExpertGuestRecipe> = emptyList()
+            override suspend fun guest(record: ExpertGuestRecipe): ByteArray {
+                reads.incrementAndGet()
+                return png
+            }
+            override fun publicMediaLink(record: ExpertGuestRecipe): String = error("No link expected")
+        }
 
     // These synthetic IDs exercise loaded-search behavior without a network or production factory.
     @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")

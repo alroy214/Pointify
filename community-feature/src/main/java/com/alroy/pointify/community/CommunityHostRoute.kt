@@ -20,7 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +66,7 @@ fun CommunityHostRoute(
     publicationMotion: CommunityMotion? = null,
     showAccountEntry: Boolean = true,
 ) {
-    val state by account.state.collectAsState()
+    val state by account.state.collectAsStateWithLifecycle()
     // No background access: this effect is scoped to the explicitly opened tab.
     // Never repeatedly retry a failed open; the user can retry deliberately.
     LaunchedEffect(account, state.status, state.busy, session) {
@@ -167,7 +167,7 @@ private fun CommunityGalleryRoute(
     publicationMotion: CommunityMotion?,
 ) {
     val canInteract = session.gallery.canInteract
-    val ui by session.gallery.state.collectAsState()
+    val ui by session.gallery.state.collectAsStateWithLifecycle()
     CommunityTransferRoute(
         gallery = session.gallery,
         transfer = session.transfer,
@@ -200,7 +200,7 @@ private fun CommunityProfileEntry(
     onOpen: () -> Unit,
     modifier: Modifier,
 ) {
-    val profileState = profile?.state?.collectAsState()?.value
+    val profileState = profile?.state?.collectAsStateWithLifecycle()?.value
     val savedAvatar = profileState?.saved?.avatar
     val label = stringResource(R.string.community_my_profile)
     IconButton(
@@ -342,7 +342,7 @@ fun CommunityAccountDestination(
     accountBackup: (@Composable () -> Unit)? = null,
     onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
-    val state by account.state.collectAsState()
+    val state by account.state.collectAsStateWithLifecycle()
     val editable = session?.takeIf { it.gallery.canInteract }
     BackHandler(enabled = !embedded) {
         val profile = editable?.profile
@@ -385,7 +385,7 @@ fun CommunityNavigationAvatar(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val state = profile?.state?.collectAsState()?.value
+    val state = profile?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(profile) { profile?.loadLocalAvatarPreview() }
     CommunityAvatarIcon(
         state?.saved?.avatar ?: CommunityAvatar(),

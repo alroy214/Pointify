@@ -57,12 +57,12 @@ class OwnPublicationsController(
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (!closed && generation == revision && communityFailure(e) == CommunityFailure.ACCESS) {
-                    mutable.value = OwnPublicationsState(failure = CommunityFailure.ACCESS)
+                if (!closed && generation == revision && (profileVisible || libraryVisible)) {
+                    mutable.value = OwnPublicationsState(failure = communityFailure(e))
                 }
             }
         }
-        if (!closed && profileVisible) expertCatalog?.reconcileVisible()
+        if (!closed && profileVisible) expertCatalog?.reconcileVisible { !closed && profileVisible }
     }
 
     fun ensureLoaded(refreshOnEntry: Boolean = false) {

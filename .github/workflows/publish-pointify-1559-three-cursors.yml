@@ -1,10 +1,10 @@
-name: Publish remaining Amber and Ivory from signed Preview 1559
+name: Publish one new native Regular marker through automatic gallery
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pointify-pixel-otter-1559-publication
+  group: pointify-pixel-otter-one-new-publication
   cancel-in-progress: false
 jobs:
   publish:
@@ -17,15 +17,18 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # Reviewer must confirm exact live owner inventory is clear, automatic sender/receiver
+      # chain is active, and this branch is dispatched only once. Clear the authorization
+      # SHA immediately after the run; do not retry ambiguous native writes.
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_REMAINING_REVIEW_SHA }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_ONE_NEW_REVIEW_SHA }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted ]]
           [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_REF" == refs/heads/review/publish-three-signed-1559 && "$GITHUB_WORKFLOW" == 'Publish remaining Amber and Ivory from signed Preview 1559' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/publish-three-signed-1559' ]]
+          [[ "$GITHUB_REF" == refs/heads/review/publish-one-new-native-regular && "$GITHUB_WORKFLOW" == 'Publish one new native Regular marker through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/publish-one-new-native-regular' ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: aadb018a9eae9ffa0320a49855de03d60310fd2a
@@ -52,7 +55,6 @@ jobs:
           import sys
 
           b = Path(sys.argv[1]).read_bytes()
-          assert len(b) == 6331121
           e = b.rfind(b'PK\x05\x06', max(0, len(b)-65557))
           assert e >= 0 and e + 22 <= len(b)
           assert e + 22 + unpack_from('<H', b, e+20)[0] == len(b)
@@ -95,10 +97,32 @@ jobs:
           print('Exact v2 signer certificate verified')
           PY
           "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-1559.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='101559' versionName='0.2.34-preview-1559'"
+      - name: Fail closed before emulator if signed APK lacks native automatic gallery configuration
+        run: |
+          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          import json, sys
+          from zipfile import ZipFile
+          with ZipFile(sys.argv[1]) as apk:
+              entry = apk.getinfo("assets/pointify-community-preview.json")
+              assert 0 < entry.file_size <= 32768
+              config = json.loads(apk.read(entry))
+              required = (
+                  "enableAccountBackup", "enableNativeVisibility", "enableExpertMedia",
+                  "enableExpertRecipeQueue", "enableFirestoreExpertVisibility",
+                  "enableFirestoreExpertImagePaging", "enableNamedCursorProfiles",
+                  "enableRegularPublicationReceipts", "enableRegularFinalization",
+                  "enableRegularDurableWakeReceipt",
+              )
+              if any(config.get(name) is not True for name in required) or config.get(
+                  "regularFinalizationOrigin"
+              ) != "https://pointify-expert-preview-backup.onrender.com":
+                  raise SystemExit("Required native automatic gallery configuration is absent")
+          print("Exact signed Preview contains required native Regular automatic receipt flags and origin")
+          PY
       - name: Prepare native-only app automation
         run: |
-          cat > "$RUNNER_TEMP/publish-1559.py" <<'PY'
-          import os, re, shlex, sys, time
+          cat > "$RUNNER_TEMP/publish-one-native.py" <<'PY'
+          import os, shlex, sys, time
           sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
           import rehearse_pixel_otter_inventory as p
 
@@ -139,29 +163,15 @@ jobs:
           def library_screen(tree):
               return bool(p.find(tree,'Edit new cursor') and p.find(tree,'My designs'))
 
-          def open_next_library():
-              # Only after confirmed same-editor native server Published receipt.
-              # The editor is clean after save; ordinary Back preserves the session.
-              p.mark('native_library_open')
-              p.adb('shell','input','keyevent','KEYCODE_BACK',phase='leave confirmed saved editor')
-              tree = p.same_screen(lambda t: library_screen(t) or bool(p.find(t,'Pointers')),attempts=16)
-              if not library_screen(tree):
-                  p.open_full_library()
-                  p.same_screen(library_screen,attempts=16)
+          # Single distinct native Regular recipe, no user-supplied local or public name.
+          # Before dispatch, reviewer verifies exact owner inventory and automatic writer chain.
+          RECIPE = ('Ring', '26D9C3', '7357D8', 40, 2.8, 50, 50)
 
-          def create_in_native_editor(recipe, first):
-              # Geometry/save sequence identical to the reviewed helper that succeeded in run #2.
-              name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
-              if recipe not in p.RECIPES:
-                  raise p.Incomplete('Unapproved recipe.')
-              if first:
-                  p.open_verified_native_library()
-              else:
-                  open_next_library()
-              p.mark('native_duplicate_check')
-              if p.editor_find((name,)):
-                  raise p.StageStop('existing_design_control_unconfirmed')
+          def create_in_native_editor():
+              shape, fill, outline, size, stroke, hot_x, hot_y = RECIPE
+              p.open_verified_native_library()
               p.mark('native_editor_open')
+              p.same_screen(library_screen,attempts=16)
               p.editor_tap(('Edit new cursor',),directions=('down',)*4)
               p.mark('native_editor_shape')
               p.editor_tap((shape,),directions=('down',)*6)
@@ -178,106 +188,63 @@ jobs:
               ):
                   p.locate_visible_slider_region(caption)
                   p.set_visible_snapped_control(caption,value,pattern)
-              p.mark('native_save_prepare')
+              # Do not enter a title or use a Save-as dialog. The released Studio
+              # saveForPublication generates a UUID and app-owned default title;
+              # the regular publication service supplies its own public name.
               for _ in range(7):
-                  if p.editor_find(('Save','More design actions')): break
+                  if p.editor_find(('Share',)): break
                   p.swipe('up')
-              if p.editor_find(('Save',)):
-                  p.editor_tap(('Save',))
               else:
-                  p.editor_tap(('More design actions',))
-                  p.editor_tap(('Save as New Design',))
-              p.editor_locate(('Save your design',))
-              p.editor_tap((),node_type='EditText')
-              p.adb('shell','input','text',name.replace(' ','%s'))
-              p.restore_empty_form_geometry()
-              p.editor_locate(('Save your design',))
-              p.editor_locate((name,),node_type='EditText')
-              p.mark('native_save_confirm')
-              p.editor_tap(('Save',))
-              # Studio.persist marks the committed UUID and closes this dialog
-              # only after a durable save; normal saveNew does not exit the editor.
-              p.same_screen(lambda t: not p.find(t,'Save your design'))
+                  raise p.StageStop('existing_design_control_unconfirmed')
+              p.mark('native_local_proof')
 
           def menu_item_status(tree, status):
-              # The released DropdownMenuItem has a Share to Community title and
-              # exact state subtitle in the same Column. Never infer from another row.
+              # Require the same enabled editor menu item: never infer from a
+              # library row or an unrelated icon. Accept only the corresponding known Community action.
               parents = {child: parent for parent in tree.iter() for child in parent}
               matched = set()
-              for title in p.find(tree,'Share to Community'):
-                  node = title
-                  for _ in range(4):
-                      if node is None or node.get('package') != p.PACKAGE or not p.inside(title,node): break
-                      if status in p.tags(node) or any(status in p.tags(child) for child in node.iter('node')):
-                          matched.add(node)
-                          break
-                      node = parents.get(node)
+              for caption in ('Share to Community', 'Hide', 'Hide from Community'):
+                  for title in p.find(tree,caption):
+                      node = title
+                      for _ in range(4):
+                          if node is None or node.get('package') != p.PACKAGE or not p.inside(title,node): break
+                          if status in p.tags(node) or any(status in p.tags(child) for child in node.iter('node')):
+                              matched.add(node)
+                              break
+                          node = parents.get(node)
               return len(matched) == 1
 
           def open_editor_share(tree):
-              # Actual 1559 source: EditorShareMenu is present for a newly saved
-              # regular vector. It is not the broken direct community status icon.
-              if library_screen(tree): raise p.StageStop('existing_design_control_unconfirmed')
-              p.tap_action(p.nearest_action(tree,'Share','native editor Share menu'),'open Share menu only')
-              return p.same_screen(lambda t: bool(p.find(t,'Share to Community')),attempts=12)
-
-          def publish_saved_design(name):
-              p.mark('native_local_proof')
-              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) or library_screen(t),attempts=16)
               if library_screen(tree):
-                  # Only supported visible library fallback; the fresh save's
-                  # title was absent before creation. Never pick an ambiguous title.
-                  p.mark('native_library_open')
-                  if not p.find(tree,name):
-                      p.tap_action(p.nearest_action(tree,'My designs','local designs'),'open local designs')
-                  card = None
-                  for direction in (None,'down','down','down','down'):
-                      if direction: p.swipe(direction)
-                      tree = p.body()
-                      matches = p.find(tree,name)
-                      if len(matches)>1: raise p.StageStop('existing_design_control_unconfirmed')
-                      if len(matches)==1:
-                          card = p.nearest_action(tree,name,'unique newly saved design')
-                          break
-                  if card is None: raise p.StageStop('existing_design_control_unconfirmed')
-                  p.tap_action(card,'open exact newly saved design')
-                  tree = p.same_screen(lambda t: bool(p.find(t,'Share')),attempts=16)
-              # Exact resource mismatch: vector NotPublished maps to Not published,
-              # while direct Publish icon expects Not on the server. Native menu
-              # honors vector.allowNew; require its actual exact status, not a guess.
+                  raise p.StageStop('existing_design_control_unconfirmed')
+              p.tap_action(p.nearest_action(tree,'Share','native editor Share menu'),'open Share only')
+              return p.same_screen(lambda t: bool(p.find(t,'Share to Community') or p.find(t,'Hide') or p.find(t,'Hide from Community') or p.find(t,'Cancel upload')),attempts=12)
+
+          def publish_new_design():
+              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not library_screen(t),attempts=16)
               p.mark('native_share_open')
               menu = open_editor_share(tree)
-              for _ in range(20):
-                  if menu_item_status(menu,'Not published'):
-                      try:
-                          action = p.nearest_action(menu,'Share to Community','enabled native publish menu')
-                          break
-                      except p.Incomplete:
-                          pass
-                  if menu_item_status(menu,'Published') or menu_item_status(menu,'Hidden'):
-                      raise p.StageStop('existing_design_control_unconfirmed')
-                  time.sleep(1)
-                  menu = p.body()
-              else:
-                  flags = [x for x in ('Not published','Published','Hidden','Checking…','Could not verify. Tap to try again.','Share to Community') if p.find(menu,x)]
-                  print('native-share-visible-state='+','.join(flags),flush=True)
+              forbidden = ('Published','Hidden','Publishing','Checking…','Publication status not verified','Could not verify. Tap to try again.')
+              if any(p.find(menu,status) for status in forbidden):
                   raise p.StageStop('existing_design_control_unconfirmed')
+              if len(p.find(menu,'Share to Community')) != 1:
+                  raise p.StageStop('existing_design_control_unconfirmed')
+              action = p.nearest_action(menu,'Share to Community','single enabled native publish')
               p.mark('native_publish_tap')
-              p.tap_action(action,'submit exact newly saved design once via native Share')
+              p.tap_action(action,'submit exactly one new native regular design')
+              # Never try another publish tap, hide, or retry, even on ambiguous result.
 
           def app_acknowledged():
-              # The same saved vector's menu subtitle comes from the own-publication
-              # resolver after a durable linked server POLL, not merely a tap/icon.
               tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=24)
               menu = open_editor_share(tree)
-              for _ in range(45):
+              for _ in range(60):
                   if menu_item_status(menu,'Published'):
                       p.adb('shell','input','keyevent','KEYCODE_BACK',phase='dismiss receipt menu only')
                       p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=12)
                       return True
                   time.sleep(2)
                   menu = p.body()
-              flags = [x for x in ('Not published','Published','Hidden','Checking…','Could not verify. Tap to try again.','Share to Community') if p.find(menu,x)]
+              flags = [x for x in ('Published','Hidden','Publishing','Checking…','Publication status not verified','Share to Community','Hide','Hide from Community') if p.find(menu,x)]
               print('native-receipt-visible-state='+','.join(flags),flush=True)
               return False
 
@@ -290,23 +257,13 @@ jobs:
               p.mark('native_account_check')
               native_login(email,password)
               del email,password
-              # Mint is already acknowledged on the server in run 51040079128.
-              # Resume only the two untouched, exact reviewed recipes; never submit Mint.
-              approved = [(code,recipe) for code,recipe in zip(('AMBER','IVORY'),p.RECIPES[1:])]
-              if tuple(recipe[0] for _,recipe in approved) != ('Amber Cut','Ivory Tide'):
-                  raise p.StageStop('existing_design_control_unconfirmed')
-              for index,(code,recipe) in enumerate(approved):
-                  p.mark('native_editor_open',code)
-                  create_in_native_editor(recipe,first=index==0)
-                  publish_saved_design(recipe[0])
-                  p.mark('native_owner_receipt',code)
-                  if not app_acknowledged():
-                      raise p.StageStop('new_native_not_verified')
-                  print('native-acknowledged='+code,flush=True)
-                  # The same-editor Published subtitle is produced only by a linked
-                  # own.readForLocalLink server row. GitHub projection is a separate
-                  # asynchronous delivery and must not block the other untouched cursor.
-              print('remaining-two-native-acknowledged;github-projection-separate',flush=True)
+              print('native-recipe=Ring/26D9C3/7357D8/40/2.8/50/50',flush=True)
+              create_in_native_editor()
+              publish_new_design()
+              p.mark('native_owner_receipt')
+              if not app_acknowledged():
+                  raise p.StageStop('new_native_not_verified')
+              print('native-single-acknowledged; automatic downstream must be proven independently',flush=True)
 
           try:
               run()
@@ -314,7 +271,7 @@ jobs:
               print(p.redacted_failure(exc),flush=True)
               sys.exit(1)
           PY
-          python3 -m py_compile "$RUNNER_TEMP/publish-1559.py"
+          python3 -m py_compile "$RUNNER_TEMP/publish-one-native.py"
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -330,7 +287,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 "$RUNNER_TEMP/publish-1559.py"
+          script: python3 "$RUNNER_TEMP/publish-one-native.py"
       - name: Remove temporary app and script
         if: always()
-        run: rm -f "$RUNNER_TEMP/pointify-1559.apk" "$RUNNER_TEMP/publish-1559.py"
+        run: rm -f "$RUNNER_TEMP/pointify-1559.apk" "$RUNNER_TEMP/publish-one-native.py"

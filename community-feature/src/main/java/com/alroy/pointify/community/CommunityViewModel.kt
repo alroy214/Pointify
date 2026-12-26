@@ -35,7 +35,6 @@ fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<
     (current + page).associateBy { it.id }.values.toList()
 
 /** One ViewModel per authenticated session. Dispose/reset on logout or account change. */
-private const val HOME_CACHE_NANOS = 60_000_000_000L
 
 class CommunityViewModel(
     private val catalog: CommunityCatalogRepository,
@@ -57,6 +56,7 @@ class CommunityViewModel(
     private var homeRevision = 0L
     private var homeLoadedAt: Long? = null
     private var galleryInitialized = false
+    private var loadedQuery: CatalogQuery? = null
     private var socialJob: Job? = null
     private var revision = 0L
     private var socialRevision = 0L
@@ -112,31 +112,29 @@ class CommunityViewModel(
         }
     }
 
-    fun refresh() = refreshCatalog(preserveLoadedPages = false)
+    fun refresh() = refreshCatalog(preserveLoadedPages = loadedQuery == mutable.value.catalogQuery())
 
     private fun refreshCatalog(preserveLoadedPages: Boolean) {
         if (closed) return
         homeJob?.cancel()
-        homeRevision++
-        homeStarJobs.values.forEach { it.cancel() }
-        homeStarJobs.clear()
-        homeStarRetryTargets.clear()
-        cardStarVersions.clear()
+        // Catalog refresh must not cancel an independent, exact-card star operation.
         galleryJob?.cancel()
         socialJob?.cancel()
         socialJob = null
         socialRevision++
         val generation = ++revision
-        val pagesRequested = if (preserveLoadedPages) loadedPages.coerceAtLeast(1) else 1
-        cursor = null
-        loadedPages = 0
         val old = mutable.value
         val query = old.catalogQuery()
+        val retainWindow = preserveLoadedPages && loadedQuery == query && galleryInitialized
+        val pagesRequested = if (retainWindow) loadedPages.coerceAtLeast(1) else 1
+        val commitsAtStart = old.homeStarCommits
+        cursor = null
+        if (!retainWindow) loadedPages = 0
         val defaultQuery = query == CatalogQuery()
-        val hadReady = old.gallery.loadState == GalleryLoadState.Ready && recentPages.isNotEmpty()
+        val hadReady = retainWindow || recentPages.containsKey(query)
         val visibleDuringRead = when {
             !hadReady -> emptyList()
-            preserveLoadedPages -> old.gallery.designs
+            retainWindow -> old.gallery.designs
             else -> recentPages[query].orEmpty()
         }
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
@@ -145,8 +143,7 @@ class CommunityViewModel(
             loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
             refreshing = hadReady, failure = null),
             canLoadMore = false, loadingMore = false, social = null, actionFailed = false,
-            publication = PublicationDraft(), homeLoading = false, homeStars = emptyMap(), homeStarBusy = emptySet(),
-            homeStarFailures = emptySet(), homeStarCommits = emptyMap())
+            publication = PublicationDraft(), homeLoading = false)
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
@@ -156,21 +153,31 @@ class CommunityViewModel(
                     cursor = page.next
                     loadedPages = page.pages
                     galleryInitialized = true
-                    recentPages[query] = page.firstPage
-                    if (defaultQuery) homeLoadedAt = System.nanoTime()
+                    loadedQuery = query
                     val now = mutable.value
+                    val ratings = (now.gallery.designs + now.homeCatalog.orEmpty())
+                        .associateBy { it.id }
+                    fun committedRatings(items: List<GalleryDesign>) = items.map { item ->
+                        val changed = now.homeStarCommits[item.id] != commitsAtStart[item.id]
+                        if (changed) ratings[item.id]?.let { item.copy(rating = it.rating) } ?: item else item
+                    }
+                    val firstPage = committedRatings(page.firstPage)
+                    recentPages[query] = firstPage
+                    if (defaultQuery) homeLoadedAt = System.nanoTime()
                     mutable.value = now.copy(gallery = now.gallery.copy(
                         filter = now.gallery.filter.copy(ignoredCreators = ignored),
-                        designs = mergeCatalog(emptyList(), page.designs), loadState = GalleryLoadState.Ready,
+                        designs = mergeCatalog(emptyList(), committedRatings(page.designs)), loadState = GalleryLoadState.Ready,
                         refreshing = false),
                         canLoadMore = cursor != null,
-                        homeCatalog = if (defaultQuery) page.firstPage else now.homeCatalog,
+                        homeCatalog = if (defaultQuery) firstPage else now.homeCatalog,
                         homeFailure = if (defaultQuery) null else now.homeFailure,
                         publicCatalog = if (defaultQuery) publicCatalog else now.publicCatalog)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (generation == revision) mutable.value = mutable.value.let {
+                    loadedPages = 0
+                    loadedQuery = null
                     val failure = communityFailure(e)
                     val failedGallery = it.gallery.copy(designs = emptyList(), refreshing = false,
                         loadState = GalleryLoadState.Failed, failure = failure)
@@ -204,13 +211,13 @@ class CommunityViewModel(
             old.gallery.refreshing || old.homeStarBusy.isNotEmpty()) return
         if (retry != (old.homeFailure != null)) return
         val isDefaultGallery = old.catalogQuery() == CatalogQuery()
-        if (!retry && !galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading &&
+        if (!retry && !galleryInitialized &&
             old.screen == CommunityScreen.GALLERY && isDefaultGallery
         ) {
             ensureLoaded()
             return
         }
-        if (!retry && homeLoadedAt?.let { System.nanoTime() - it < HOME_CACHE_NANOS } == true) return
+        if (!retry && homeLoadedAt != null) return
         val generation = ++homeRevision
         mutable.value = old.copy(homeLoading = true)
         homeJob = viewModelScope.launch {
@@ -533,6 +540,7 @@ class CommunityViewModel(
         homeJob = null
         homeLoadedAt = null
         galleryInitialized = false
+        loadedQuery = null
         homeRevision++
         galleryJob = null
         socialJob = null

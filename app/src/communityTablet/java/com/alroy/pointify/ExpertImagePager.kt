@@ -53,11 +53,16 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
     private var generation = 0
 
     suspend fun reconcileQuiet(visible: () -> Boolean) {
-        if (refreshing || olderLoading || recent?.isSuccess != true || !visible()) return
+        if (!readyForQuietRead() || !visible()) return
         val expected = generation
         val accept = { expected == generation && !refreshing && !olderLoading && visible() }
         val result = guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept) }
-        if (!accept()) return
+        if (accept()) applyQuietResult(result)
+    }
+
+    private fun readyForQuietRead() = !refreshing && !olderLoading && recent?.isSuccess == true
+
+    private fun applyQuietResult(result: Result<ExpertImageWindow>) {
         if (result.isFailure) {
             next = null
             loadedPages = 0
@@ -89,7 +94,11 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
         olderFailed = false
         request = scope.launch {
             try {
-                val result = guestRead { source.refreshPages(loadedPages.coerceAtLeast(1)) { requestGeneration == generation } }
+                val result = guestRead {
+                    source.refreshPages(loadedPages.coerceAtLeast(1)) {
+                        requestGeneration == generation
+                    }
+                }
                 if (requestGeneration != generation) return@launch
                 val loaded = result.map { window ->
                     next = window.next

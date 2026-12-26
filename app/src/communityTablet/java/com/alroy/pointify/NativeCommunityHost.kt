@@ -159,6 +159,7 @@ private fun MountNativeCommunitySession(
                         config.expertMediaEnabled
                     }.orEmpty(),
                     nativeSparkApplication = previewApplication?.nativeSparkErasure,
+                    enableRegularPublicationReceipts = config.regularPublicationReceiptsEnabled,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

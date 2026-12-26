@@ -19,10 +19,16 @@ class FirestoreCommunityRepository internal constructor(
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
+    private val regularPublicationReceiptsEnabled: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
-    constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
-        this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
+    constructor(
+        app: FirebaseApp,
+        environment: FirebaseEnvironment,
+        expertCatalogSource: ExpertPublicCatalogSource? = null,
+        regularPublicationReceiptsEnabled: Boolean = false,
+    ) : this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource, regularPublicationReceiptsEnabled)
     init {
+        require(!regularPublicationReceiptsEnabled || environment == FirebaseEnvironment.PREVIEW)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
             requireLiveApp(app, environment)
@@ -388,12 +394,21 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun publishDraft(id: String) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        if (regularPublicationReceiptsEnabled) {
+            publishFirstRegularWithReceipt(id, viewer)
+        } else {
+            designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        }
         sameSession(viewer)
     }
 
     override suspend fun publishDraftWithIncarnation(id: String, expected: CommunityPointer): String {
         val viewer = uid()
+        if (regularPublicationReceiptsEnabled) {
+            return publishFirstRegularWithReceipt(id, viewer) { draft ->
+                check(draftPublishRevision(draft) != null && draft.communityPointer() == expected)
+            }
+        }
         val ref = designs.document(pathSegment(id))
         val incarnation = db.runTransaction { tx ->
             sameSession(viewer)
@@ -408,6 +423,39 @@ class FirestoreCommunityRepository internal constructor(
         }.await()
         sameSession(viewer)
         return incarnation
+    }
+
+    /** Canonical first-write transition shared by each Preview Regular entry point. */
+    private suspend fun publishFirstRegularWithReceipt(
+        id: String,
+        viewer: String,
+        assertDraft: (com.google.firebase.firestore.DocumentSnapshot) -> Unit = {},
+    ): String {
+        val marker = designs.document(pathSegment(id))
+        val head = db.collection("regularGalleryHeads").document(marker.id)
+        // Allocate once outside Firestore's retry callback. The single owner-slot head and
+        // create-only Rules prevent a subsequent invocation from making a second receipt.
+        val operationId = newRegularPublicationOperationId()
+        val receipt = db.collection("regularGalleryOperations").document(operationId)
+        val incarnation = db.runTransaction { tx ->
+            sameSession(viewer)
+            check(sessionVerified && auth.currentUser?.isEmailVerified == true)
+            val draft = tx.get(marker)
+            check(isFirstRegularPublicationDraft(
+                marker.id, viewer, draft.getString("ownerUid"), draft.getString("slot"),
+                draft.getLong("version"), draft.getBoolean("hasImage"), draft.getString("status"),
+                draft.contains("publishedAt"),
+            ))
+            assertDraft(draft)
+            val original = checkNotNull(publicationIncarnation(draft))
+            val writes = regularFirstPublicationWrites(marker.id, operationId, FieldValue.serverTimestamp())
+            tx.update(marker, writes.marker)
+            tx.set(head, writes.head)
+            tx.set(receipt, writes.receipt)
+            original
+        }.await()
+        sameSession(viewer)
+        return checkNotNull(incarnation)
     }
 
     private fun publicationIncarnation(doc: com.google.firebase.firestore.DocumentSnapshot): String? =
@@ -452,6 +500,12 @@ class FirestoreCommunityRepository internal constructor(
     // Existing owned draft → published transition, only after an explicit detail action.
     override suspend fun publishOwnDraft(id: String, revision: String) {
         val viewer = uid()
+        if (regularPublicationReceiptsEnabled) {
+            publishFirstRegularWithReceipt(id, viewer) { draft ->
+                check(draftPublishRevision(draft) == revision)
+            }
+            return
+        }
         val ref = designs.document(pathSegment(id))
         db.runTransaction { tx ->
             sameSession(viewer)

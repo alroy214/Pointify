@@ -10,25 +10,27 @@ jobs:
   publish:
     if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     environment: pointify-pixel-otter-once
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # Reviewer must confirm exact live owner inventory is clear, automatic sender/receiver
-      # chain is active, and this branch is dispatched only once. Clear the authorization
+      # Reviewer must independently confirm the current verified owner inventory, a free
+      # native slot (including hidden occupancy), exact recipe absence, atomic create-only
+      # allocator and live automatic chain before setting this branch-specific pin.
+      # Dispatch exactly once. Clear the authorization
       # SHA immediately after the run; do not retry ambiguous native writes.
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_ONE_NEW_REVIEW_SHA }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_ONE_NEW_2261_REVIEW_SHA }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted ]]
           [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_REF" == refs/heads/review/publish-one-new-native-regular && "$GITHUB_WORKFLOW" == 'Publish one new native Regular marker through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/publish-one-new-native-regular' ]]
+          [[ "$GITHUB_REF" == refs/heads/review/publish-one-new-native-regular-2261 && "$GITHUB_WORKFLOW" == 'Publish one new native Regular marker through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/publish-one-new-native-regular-2261' ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: aadb018a9eae9ffa0320a49855de03d60310fd2a
@@ -38,17 +40,17 @@ jobs:
       - name: Download exact public release and validate signature
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk' --output "$RUNNER_TEMP/pointify-1559.apk"
-          test "$(stat -c %s "$RUNNER_TEMP/pointify-1559.apk")" = 6331121
-          printf '%s  %s\n' 'ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703' "$RUNNER_TEMP/pointify-1559.apk" | sha256sum -c -
+          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51882443206-1/Pointify.0.2.56.Preview.2261.apk' --output "$RUNNER_TEMP/pointify-2261.apk"
+          test "$(stat -c %s "$RUNNER_TEMP/pointify-2261.apk")" = 6433521
+          printf '%s  %s\n' 'c7fd38e8fe8328785b97d6c1c805d6a04728def67be0106080b010a3645c1087' "$RUNNER_TEMP/pointify-2261.apk" | sha256sum -c -
           tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
           test -x "$tools"
-          "$tools" verify "$RUNNER_TEMP/pointify-1559.apk"
+          "$tools" verify "$RUNNER_TEMP/pointify-2261.apk"
           # Signature verification and certificate identity are independent checks.
           # Avoid parsing changing apksigner console labels. The exact APK has
           # one v2 signer and its exact certificate DER digest is pinned here.
-          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-2261.apk" <<'PY'
           from hashlib import sha256
           from pathlib import Path
           from struct import unpack_from
@@ -96,10 +98,10 @@ jobs:
           assert sha256(cert).hexdigest() == '5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
           print('Exact v2 signer certificate verified')
           PY
-          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-1559.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='101559' versionName='0.2.34-preview-1559'"
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-2261.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='102261' versionName='0.2.56-preview-2261'"
       - name: Fail closed before emulator if signed APK lacks native automatic gallery configuration
         run: |
-          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-2261.apk" <<'PY'
           import json, sys
           from zipfile import ZipFile
           with ZipFile(sys.argv[1]) as apk:
@@ -115,7 +117,10 @@ jobs:
               )
               if any(config.get(name) is not True for name in required) or config.get(
                   "regularFinalizationOrigin"
-              ) != "https://pointify-expert-preview-backup.onrender.com":
+              ) != "https://pointify-expert-preview-backup.onrender.com" or any(
+                  config.get(name) != "https://pointify-expert-preview-backup.onrender.com"
+                  for name in ("expertPublicationOrigin", "nativeVisibilityOrigin")
+              ):
                   raise SystemExit("Required native automatic gallery configuration is absent")
           print("Exact signed Preview contains required native Regular automatic receipt flags and origin")
           PY
@@ -165,7 +170,7 @@ jobs:
 
           # Single distinct native Regular recipe, no user-supplied local or public name.
           # Before dispatch, reviewer verifies exact owner inventory and automatic writer chain.
-          RECIPE = ('Ring', '26D9C3', '7357D8', 40, 2.8, 50, 50)
+          RECIPE = ('Triangle', 'F06F61', '233450', 38, 3.0, 50, 50)
 
           def create_in_native_editor():
               shape, fill, outline, size, stroke, hot_x, hot_y = RECIPE
@@ -203,7 +208,7 @@ jobs:
               # library row or an unrelated icon. Accept only the corresponding known Community action.
               parents = {child: parent for parent in tree.iter() for child in parent}
               matched = set()
-              for caption in ('Share to Community', 'Hide', 'Hide from Community'):
+              for caption in ('Publish cursor', 'Hide', 'Hide cursor', 'Hide from Community'):
                   for title in p.find(tree,caption):
                       node = title
                       for _ in range(4):
@@ -218,52 +223,120 @@ jobs:
               if library_screen(tree):
                   raise p.StageStop('existing_design_control_unconfirmed')
               p.tap_action(p.nearest_action(tree,'Share','native editor Share menu'),'open Share only')
-              return p.same_screen(lambda t: bool(p.find(t,'Share to Community') or p.find(t,'Hide') or p.find(t,'Hide from Community') or p.find(t,'Cancel upload')),attempts=12)
+              return p.same_screen(lambda t: bool(p.find(t,'Publish cursor') or p.find(t,'Hide') or p.find(t,'Hide cursor') or p.find(t,'Hide from Community') or p.find(t,'Cancel upload')),attempts=12)
 
           def publish_new_design():
               tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not library_screen(t),attempts=16)
               p.mark('native_share_open')
               menu = open_editor_share(tree)
-              forbidden = ('Published','Hidden','Publishing','Checking…','Publication status not verified','Could not verify. Tap to try again.')
+              forbidden = ('Published','Hidden','Publishing','Uploading cursor to Community...','Uploading cursor to Community…','Checking…','Checking status','Status unknown','Refresh status','Publication status not verified','Could not verify. Tap to try again.','Update cursor','Restore cursor')
               if any(p.find(menu,status) for status in forbidden):
                   raise p.StageStop('existing_design_control_unconfirmed')
-              if len(p.find(menu,'Share to Community')) != 1:
+              if len(p.find(menu,'Publish cursor')) != 1:
                   raise p.StageStop('existing_design_control_unconfirmed')
-              action = p.nearest_action(menu,'Share to Community','single enabled native publish')
+              action = p.nearest_action(menu,'Publish cursor','single enabled native publish')
               p.mark('native_publish_tap')
+              print('native-new-triangle-publish-tap=one',flush=True)
               p.tap_action(action,'submit exactly one new native regular design')
               # Never try another publish tap, hide, or retry, even on ambiguous result.
 
           def app_acknowledged():
-              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=24)
+              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Publish cursor'),attempts=24)
               menu = open_editor_share(tree)
               for _ in range(60):
                   if menu_item_status(menu,'Published'):
                       p.adb('shell','input','keyevent','KEYCODE_BACK',phase='dismiss receipt menu only')
-                      p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=12)
+                      p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Publish cursor'),attempts=12)
                       return True
                   time.sleep(2)
                   menu = p.body()
-              flags = [x for x in ('Published','Hidden','Publishing','Checking…','Publication status not verified','Share to Community','Hide','Hide from Community') if p.find(menu,x)]
+              flags = [x for x in ('Published','Hidden','Publishing','Checking…','Publication status not verified','Publish cursor','Hide','Hide cursor', 'Hide from Community') if p.find(menu,x)]
               print('native-receipt-visible-state='+','.join(flags),flush=True)
+              return False
+
+          def inspect_public():
+              import json, re, struct
+              shape, fill, outline, size, stroke, x, y = RECIPE
+              def f32(value):
+                  return struct.unpack('!f', struct.pack('!f', value))[0]
+              colors = [int('ff' + value, 16) - (1 << 32) for value in (fill, outline)]
+              ref = json.loads(p.github_bytes('https://api.github.com/repos/alroy214/Pointify/git/ref/heads/main',8192))
+              commit = ref['object']['sha']
+              if ref.get('ref') != 'refs/heads/main' or not re.fullmatch('[0-9a-f]{40}',commit):
+                  raise ValueError('public inventory revision invalid')
+              docs = 'https://raw.githubusercontent.com/alroy214/Pointify/'+commit+'/docs/community-cursor-library/'
+              creator = p.github_bytes(docs+'creators/pixel_otter_0260/README.md',65536).decode()
+              if not creator.startswith('# pixel_otter_0260\n'):
+                  raise ValueError('public creator identity invalid')
+              regular = re.search(r'(?ms)^## Regular\s*\n(.*?)(?=^## |\Z)',creator)
+              if regular is None: raise ValueError('public Regular inventory absent')
+              stems = set(re.findall(r'\.\./\.\./cursors/(cursor-[0-9a-f]{64})\.md',regular[1]))
+              if len(stems)>25: raise ValueError('public inventory bound exceeded')
+              releases = 'https://github.com/alroy214/Pointify/releases/download/community-cursor-library/'
+              matched=[]
+              for stem in sorted(stems):
+                  profile=json.loads(p.github_bytes(releases+stem+'.pointify',200000,asset=True))
+                  values=[profile.get(k) for k in ('size','stroke','opacity','x','y')]
+                  if not (profile.get('format')=='pointify-profile' and profile.get('version')==1 and
+                          profile.get('shape')==shape and [profile.get('fill'),profile.get('outline')]==colors and
+                          'image' in profile and profile['image'] is None and
+                          all(type(v) in (int,float) and abs(v)<=100 for v in values) and
+                          list(map(f32,values))==list(map(f32,(size,stroke,1,x/100,y/100)))): continue
+                  page=p.github_bytes(docs+'cursors/'+stem+'.md',12000).decode()
+                  if not (page.startswith('# ') and 'Type: Regular\n' in page and
+                          '[`pixel_otter_0260`](../creators/pixel_otter_0260/)' in page and
+                          releases+stem+'.pointify' in page and releases+stem+'.png' in page):
+                      raise ValueError('exact public artwork missing creator page or links')
+                  image=p.github_bytes(releases+stem+'.png',512000,asset=True)
+                  if not image.startswith(b'\x89PNG\r\n\x1a\n'): raise ValueError('exact public PNG invalid')
+                  matched.append(stem)
+              if len(matched)>1: raise ValueError('duplicate exact public vector')
+              return commit, stems, matched
+
+          def await_public(baseline):
+              # Keep the same process and foreground editor alive through its durable wake.
+              # No navigation, refresh, Retry, second Share, or direct mutation after the receipt.
+              deadline=time.monotonic()+360
+              earliest=time.monotonic()+180
+              while time.monotonic()<deadline:
+                  tree=p.body()
+                  if not p.find(tree,'Share') or library_screen(tree):
+                      raise ValueError('same native foreground editor not verified')
+                  if time.monotonic()>=earliest:
+                      try:
+                          commit,stems,matched=inspect_public()
+                      except p.Incomplete:
+                          time.sleep(15); continue
+                      if not baseline.issubset(stems): raise ValueError('previous public entries changed')
+                      if matched:
+                          if matched[0] in baseline or stems-baseline!={matched[0]}:
+                              raise ValueError('new public inventory not exact')
+                          print('native-new-triangle-public='+commit+'/'+matched[0],flush=True)
+                          return True
+                  time.sleep(15)
+              print('native-new-triangle-public=pending; no additional native action',flush=True)
               return False
 
           def run():
               email,password,_ = p.take_access(os.environ)
+              _, baseline, existing = inspect_public()
+              if existing: raise ValueError('exact vector already public; no native action')
               p.adb('shell','wm','size','1080x1920')
               p.adb('shell','wm','density','320')
               p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
-              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-1559.apk',timeout=60)
+              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-2261.apk',timeout=60)
               p.mark('native_account_check')
               native_login(email,password)
               del email,password
-              print('native-recipe=Ring/26D9C3/7357D8/40/2.8/50/50',flush=True)
+              print('native-recipe=Triangle/F06F61/233450/38/3.0/50/50',flush=True)
               create_in_native_editor()
               publish_new_design()
               p.mark('native_owner_receipt')
               if not app_acknowledged():
                   raise p.StageStop('new_native_not_verified')
-              print('native-single-acknowledged; automatic downstream must be proven independently',flush=True)
+              print('native-single-acknowledged; downstream proof pending',flush=True)
+              if not await_public(baseline):
+                  raise p.StageStop('new_native_not_verified')
 
           try:
               run()
@@ -290,4 +363,4 @@ jobs:
           script: python3 "$RUNNER_TEMP/publish-one-native.py"
       - name: Remove temporary app and script
         if: always()
-        run: rm -f "$RUNNER_TEMP/pointify-1559.apk" "$RUNNER_TEMP/publish-one-native.py"
+        run: rm -f "$RUNNER_TEMP/pointify-2261.apk" "$RUNNER_TEMP/publish-one-native.py"

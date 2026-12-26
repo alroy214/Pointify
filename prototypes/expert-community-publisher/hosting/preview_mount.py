@@ -15,6 +15,7 @@ MAX_CONFIRM = 512
 MAX_REGULAR_FINALIZE = 192
 MAX_REPLY = 360_000
 ROUTES = (
+    ("expert-revision", "POST", re.compile(r"update/(?:admit|review|commit|receipt)")),
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/(?:dispatch|dispatch-exact-v1)")),
     ("generation", "POST", re.compile(r"account/generation")),
     ("regular-replacement", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:replacement-status|replace)")),
@@ -95,11 +96,11 @@ def request_shape(path, method, lengths, types, *, transfer=False, encoding=Fals
         return kind, 405, 0
     if transfer or encoding:
         return kind, 400, 0
-    if kind not in ("confirm", "regular-finalize", "regular-replacement", "owner-catalog", "avatar-select"):
+    if kind not in ("confirm", "regular-finalize", "regular-replacement", "owner-catalog", "avatar-select", "expert-revision"):
         return kind, 0 if lengths in ([], ["0"]) else 400, 0
     limit = {"confirm": MAX_CONFIRM, "regular-finalize": MAX_REGULAR_FINALIZE,
-             "regular-replacement": 1024, "owner-catalog": 128, "avatar-select": 256}[kind]
-    pattern = r"[0-9]{1,4}" if kind == "regular-replacement" else r"[0-9]{1,3}"
+             "regular-replacement": 1024, "owner-catalog": 128, "avatar-select": 256, "expert-revision": 2048}[kind]
+    pattern = r"[0-9]{1,4}" if kind in ("regular-replacement", "expert-revision") else r"[0-9]{1,3}"
     if (len(lengths) != 1 or re.fullmatch(pattern, lengths[0]) is None
             or not 1 <= int(lengths[0]) <= limit or types != ["application/json"]):
         return kind, 400, 0
@@ -168,6 +169,31 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
             regular = make_regular_wsgi(Firestore(PROJECT, oauth_token=oauth_token), preview_claims,
                                         renderer, **regular_options)
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
+    revision = None
+    if (role == "backup" and enabled() and worker_enabled
+            and os.getenv("POINTIFY_PREVIEW_EXPERT_SAME_RECORD_UPDATE") == "1"
+            and image_projection == "apply" and callable(expert_gallery_event_sender)
+            and creator_enrollment is True):
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from expert_update_transaction import make_update_wsgi
+        from expert_update_render import render_admitted_update
+        from firebase_expert_image_pages import plan_replace_verified_expert_image
+        from pointify_sprite_renderer import PointifySpriteRenderer
+        from pointify_recipe_worker import __file__ as worker_file
+
+        @lru_cache(maxsize=1)
+        def revision_renderer():
+            assets = Path(worker_file).parent / "verified_assets"
+            return PointifySpriteRenderer(assets, assets / "pointify-mp1.so")
+
+        def render_revision(uid, binding, lease):
+            result = render_admitted_update(db, uid, binding, lease, revision_renderer(),
+                                            lambda: datetime.now(timezone.utc))
+            return result.get("status") == "ready_for_review"
+
+        revision = make_update_wsgi(db, project_token, projection_plan=plan_replace_verified_expert_image,
+                                    dispatch=expert_gallery_event_sender, schedule_render=render_revision)
 
     @lru_cache(maxsize=1)
     def configured_worker():
@@ -183,6 +209,11 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
                                   primary_bridge=preview_primary_bridge() if role == "backup" else None)
 
     def app(env, start):
+        if re.fullmatch(BASE + r"update/(?:admit|review|commit|receipt)", env.get("PATH_INFO", "")):
+            if revision is None:
+                start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
+                return [b""]
+            return revision(env, start)
         if env.get("PATH_INFO") == BASE + "account/generation":
             if generation is None:
                 start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])

@@ -107,3 +107,51 @@ class ExactImagePagesTest(TestCase):
         with self.assertRaises(Unavailable):
             self.run_projector(apply=True)
         self.assertIsNone(self.writes)
+
+    def install_existing_projection(self):
+        self.run_projector(apply=True)
+        for row in self.writes:
+            path, fields = row["fixturePath"], row["fixtureFields"]
+            self.put(path, self.repo[path].fields | fields if path == pages.CURRENT else fields)
+        return SimpleNamespace(publication=self.source, prior_sha256=self.digest, owner_generation=1,
+                               validate=lambda uid: (self.key, "fixture-job"))
+
+    def test_same_record_replacement_preserves_membership_creator_and_hidden_state(self):
+        binding = self.install_existing_projection()
+        source_path = ("expertV2PublicMedia", self.source)
+        revised = pages.PNG + b"new-synthetic-payload"
+        digest = sha256(revised).hexdigest()
+        for visibility in ("visible", "hidden"):
+            old = self.repo[source_path].fields | {"publicationVisibility": visibility, "emojiCount": 8}
+            self.put(source_path, old)
+            new = old | {"payload": revised, "sha256": digest}
+            with patch.object(pages, "resolve_expert_owner", return_value=self.uid):
+                writes = pages.plan_replace_verified_expert_image(self.db, self, uid=self.uid,
+                                binding=binding, old_public=old, new_public=new)
+            by_path = {row["fixturePath"]: row for row in writes}
+            self.assertEqual(set(by_path), {(pages.ASSETS, self.opaque), ("communityGalleryExpertCredits", self.opaque)})
+            self.assertEqual(by_path[(pages.ASSETS, self.opaque)]["fixtureFields"], {"payload": revised, "sha256": digest})
+            self.assertEqual(by_path[(pages.ASSETS, self.opaque)]["version"], "fixed-version")
+            self.assertEqual(by_path[(pages.ASSETS, self.opaque)]["updateMask"], {"fieldPaths": ["payload", "sha256"]})
+            self.assertEqual(by_path[("communityGalleryExpertCredits", self.opaque)]["fixtureFields"], {"sha256": digest})
+
+    def test_projection_replace_rejects_format_transition_partial_asset_and_wrong_credit(self):
+        binding = self.install_existing_projection()
+        old = self.repo[("expertV2PublicMedia", self.source)].fields
+        payload = pages.PNG + b"new-synthetic-payload"
+        new = old | {"payload": payload, "sha256": sha256(payload).hexdigest()}
+        with patch.object(pages, "resolve_expert_owner", return_value=self.uid):
+            with self.assertRaises(Unavailable):
+                pages.plan_replace_verified_expert_image(self.db, self, uid=self.uid, binding=binding,
+                                  old_public=old, new_public=new | {"mime": "image/gif"})
+            asset_path = (pages.ASSETS, self.opaque)
+            asset = self.repo.pop(asset_path)
+            with self.assertRaises(Unavailable):
+                pages.plan_replace_verified_expert_image(self.db, self, uid=self.uid, binding=binding,
+                                  old_public=old, new_public=new)
+            self.repo[asset_path] = asset
+            credit_path = ("communityGalleryExpertCredits", self.opaque)
+            self.put(credit_path, self.repo[credit_path].fields | {"sha256": "f" * 64})
+            with self.assertRaises(Unavailable):
+                pages.plan_replace_verified_expert_image(self.db, self, uid=self.uid, binding=binding,
+                                  old_public=old, new_public=new)

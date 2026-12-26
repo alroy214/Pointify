@@ -179,3 +179,82 @@ def add_verified_expert_png(db, source_id, expected_sha, *, apply=False):
         return result, [*writes, config_write]
 
     return db.transact(prepare, read_only=not apply)
+
+
+def plan_replace_verified_expert_image(db, tx, *, uid, binding, old_public, new_public):
+    """Exact same-format revision projection; never adds membership or creates an asset.
+
+    Only called by the authenticated owner CAS in its transaction. Page revision is
+    defined solely by ordered opaque membership, so it and every receipt remain
+    unchanged. A format transition needs a separate membership policy.
+    """
+    if db.prefix != PREFIX or old_public.get("mime") != new_public.get("mime"):
+        raise Unavailable()
+    owner, _ = binding.validate(uid)
+    source_id = binding.publication
+    stamp = old_public.get("publishedAt")
+    image_fields = ("mime", "sha256", "hotspotX", "hotspotY", "payload")
+    if (not isinstance(stamp, Timestamp) or old_public.get("ownerKey") != owner
+            or old_public.get("status") != "published"
+            or old_public.get("publicationVisibility", "visible") not in ("visible", "hidden")
+            or old_public.get("sha256") != binding.prior_sha256
+            or {k: v for k, v in old_public.items() if k not in image_fields}
+               != {k: v for k, v in new_public.items() if k not in image_fields}):
+        raise Unavailable()
+    source, config = _complete(db, tx, ("expertV2PublicMedia", source_id), CURRENT)
+    if _fields(source) != old_public:
+        raise Unavailable()
+    fields = _fields(config)
+    revision = fields.get("expertImagePageRevision")
+    if fields.get("enabled") is not True or not _hex(ID, revision):
+        raise Unavailable()
+    ids = _ordered_pages(db, tx, revision)
+    opaque = token("expert", source_id, stamp.value)
+    asset_path, binding_path, credit_path = ((ASSETS, opaque), (BINDINGS, opaque),
+                                              ("communityGalleryExpertCredits", opaque))
+    asset, asset_binding, credit = _complete(db, tx, asset_path, binding_path, credit_path)
+    if opaque not in ids:
+        if any(row is not None for row in (asset, asset_binding, credit)):
+            raise Unavailable()  # Never amend an orphan or add missing membership here.
+        return []
+    if old_public.get("mime") != "image/png":
+        raise Unavailable()
+    # Exact owner and generation proof, including the existing erasure and visibility gates.
+    if resolve_expert_owner(db, tx, source_id, owner, require_complete=True) != uid:
+        raise Unavailable()
+    generation, owner_visibility = _owner_visibility(db, tx, uid, owner, stamp)
+    if generation != binding.owner_generation:
+        raise Unavailable()
+    expected_binding = {"schema": 1, "ownerUid": uid, "generation": generation,
+                        "sourceId": source_id, "publishedAt": stamp,
+                        "visibility": owner_visibility, "guestAssetReadEnabled": True}
+    if _fields(asset_binding) != expected_binding:
+        raise Unavailable()
+    expected_asset = {"schema": 1, "publicationId": source_id,
+                      **{key: old_public[key] for key in image_fields}}
+    if _fields(asset) != expected_asset:
+        raise Unavailable()
+    for canonical in (old_public, new_public):
+        payload, digest = canonical.get("payload"), canonical.get("sha256")
+        if (not _hex(ID, digest) or type(payload) is not bytes
+                or not len(PNG) <= len(payload) <= 262_144 or not payload.startswith(PNG)
+                or sha256(payload).hexdigest() != digest
+                or any(type(canonical.get(k)) not in (int, float) or not 0 <= canonical[k] <= 0.99
+                       for k in ("hotspotX", "hotspotY"))):
+            raise Unavailable()
+    def masked(path, row, patch):
+        if type(row.version) is not str or not row.version:
+            raise Unavailable()
+        write = db.write(path, patch, version=row.version)
+        write["updateMask"] = {"fieldPaths": sorted(patch)}
+        return write
+    changed = {k: new_public[k] for k in image_fields if new_public[k] != old_public[k]}
+    writes = [masked(asset_path, asset, changed)] if changed else []
+    if credit is not None:
+        expected_credit = _public_credit(old_public, source_id, old_public["sha256"], generation)
+        if expected_credit is None or _fields(credit) != expected_credit:
+            raise Unavailable()
+        if new_public["sha256"] != old_public["sha256"]:
+            writes.append(masked(credit_path, credit, {"sha256": new_public["sha256"]}))
+    # Do not modify binding, visibility, membership, receipts, config, or creator fields.
+    return writes

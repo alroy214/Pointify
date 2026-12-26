@@ -40,6 +40,7 @@ private const val THUMBNAIL_TARGET_SIDE = 128
 internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     private val cache = LruCache<ExpertGuestRecipe, Bitmap>(THUMBNAIL_CACHE_SIZE)
     private val active = Semaphore(2)
+    val starSnapshots = ExpertStarSnapshots()
     private val detailCache = LruCache<ExpertGuestRecipe, Drawable.ConstantState>(DETAIL_CACHE_SIZE)
 
     fun cachedThumbnail(record: ExpertGuestRecipe): Bitmap? = cache.get(record)

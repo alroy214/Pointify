@@ -42,6 +42,8 @@ MAX_MESSAGE = 1100
 # if the actual current shared GitHub budget cannot cover the route.
 HISTORICAL_REMAINING_CORE_READS = 36
 HISTORICAL_CONTENTS_READ_SOURCE = "POINTIFY_RENDER_GALLERY_HISTORICAL_CONTENTS_READ_SOURCE"
+CURRENT_CONTENTS_READ_V1 = "POINTIFY_RENDER_GALLERY_CURRENT_CONTENTS_READ_V1"
+CURRENT_REMAINING_CORE_READS = 36
 NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
 
@@ -97,7 +99,8 @@ class PublicGithub:
     """Fixed reads; the two historic Actions GETs use a scoped installation token.
 
     The separately gated historical content lane allows only the exact same
-    repository proof GETs. Ordinary content stays anonymous. Cache only
+    repository proof GETs. Ordinary content remains anonymous unless separately
+    enabled for the authenticated current-review grant. Cache only
     immutable commit-addressed data, per request; never forward redirects.
     """
     def __init__(self, request=None, *, historical_env=None, load_key=None, clock=time):
@@ -109,6 +112,8 @@ class PublicGithub:
         self.contents_remaining = None
         self.authenticated_remaining = None
         self._historical_contents = False
+        self._ordinary_contents = False
+        self._ordinary_reads = 0
         self._historical_source = None
         self._historical_commit = None
         self._historical_wire = None
@@ -150,6 +155,9 @@ class PublicGithub:
              and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256
              and all(env.get(key) == value for key, value in SCOPE.items())
              and (commit is None or matches(commit, r"[a-f0-9]{40}")))
+        self._configure_contents_lane(raw, source, commit, for_actions=for_actions)
+
+    def _configure_contents_lane(self, raw, source, commit=None, *, for_actions=False):
         _decode(raw)
         need(not self._historical_contents)
         self._historical_wire = json.loads(raw, object_pairs_hook=pairs)
@@ -171,6 +179,30 @@ class PublicGithub:
         if (type(raw) is str and raw.isascii()
                 and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256):
             self._configure_contents(raw, value["source"], commit=value["commit"])
+
+    def begin_current_review(self, value, raw):
+        # Called only after the route verified OIDC and the exact durable
+        # mutation_started grant. Never grant historical Ring through this lane.
+        need(type(raw) is str and raw.isascii() and canonical(value["wire"]) == raw)
+        if sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256:
+            self.begin_historical_review(value, raw)
+            return
+        env = self._historical_env
+        if not env.get(CURRENT_CONTENTS_READ_V1):
+            return
+        source, commit = value["source"], value["commit"]
+        need(env.get(CURRENT_CONTENTS_READ_V1) == "1"
+             and all(env.get(key) == expected for key, expected in SCOPE.items())
+             and matches(source, r"[a-f0-9]{40}") and matches(commit, r"[a-f0-9]{40}")
+             and source != commit and not self._historical_allowed)
+        self._configure_contents_lane(raw, source, commit)
+        self._ordinary_contents = True
+
+    def _check_ordinary_budget(self):
+        if self._ordinary_contents:
+            minimum = CURRENT_REMAINING_CORE_READS if self._ordinary_reads == 0 else 1
+            need(type(self.contents_remaining) is int and self.contents_remaining >= minimum)
+            self._ordinary_reads += 1
 
     def bind_historical_files(self, receipt):
         if not self._historical_contents:
@@ -276,6 +308,8 @@ class PublicGithub:
         contents = self._historical_contents and not actions
         if contents:
             need(path in self._contents_paths)  # no credential fallback or arbitrary URL
+            if self._ordinary_contents:
+                need(self._bound_files is not None)  # no token before verified native receipt
         lane = "actions" if actions else "contents" if contents else "public"
         url = REPO + path
         headers = {"Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2026-03-10",
@@ -288,10 +322,12 @@ class PublicGithub:
             with self.open(req, timeout=4) as reply:
                 need(reply.status == 200 and reply.geturl() == url and not reply.headers.get("Link"))
                 self._observe_lane(lane, reply.headers)
+                self._check_ordinary_budget()
                 raw = reply.read(limit+1)
         except HTTPError as exc:
             if missing and exc.code == 404 and exc.geturl() == url:
                 self._observe_lane(lane, exc.headers)
+                self._check_ordinary_budget()
                 return None
             if self._historical_allowed or self._historical_contents:
                 self._log_rate_failure(lane, exc)
@@ -593,7 +629,7 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
             with gallery_deadline_scope(monotonic()+40):
                 need(authorize_review(db_factory(), raw, value["source"], value["runId"]) is True)
             if isinstance(reader, PublicGithub):
-                reader.begin_historical_review(value, raw)
+                reader.begin_current_review(value, raw)
             number=create(lambda:observe(value,raw,native or read_native,reader),enabled=True)
             need(type(number) is int and number>0)
         except Exception:

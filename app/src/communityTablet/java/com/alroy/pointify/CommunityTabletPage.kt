@@ -10,7 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,11 +51,11 @@ internal fun CommunityTabletPage(
     if (host != null && !host.failed) {
         val gallery = host.controllers?.gallery
         val owner = host.owner
-        val account = owner?.account?.state?.collectAsState()?.value
+        val account = owner?.account?.state?.collectAsStateWithLifecycle()?.value
         val currentOwner = owner?.expertSubmissionOwner().takeIf { account?.busy == false }
         LaunchedEffect(gallery) {
             if (!openMyShapes && publication == null) {
-                gallery?.ensureLoaded(refreshOnEntry = true)
+                gallery?.ensureLoaded()
             }
         }
         LaunchedEffect(openMyShapes, gallery, currentOwner) {

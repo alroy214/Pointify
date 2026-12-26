@@ -188,7 +188,7 @@ internal class ExpertGuestFeed(
         val result = guestRead {
             if (active is FirestoreExpertGuestSource) active.recentIf(accept) else active.recent()
         }
-        if (accept() && result.isSuccess && result != recent) {
+        if (accept() && result != recent) {
             invalidAnimations = emptySet()
             recent = result
         }
@@ -471,7 +471,7 @@ private fun GuestPngCard(
         open = open,
         share = share,
         favorite = favorites.action(item, thumbnails),
-        star = { ExpertImageStarButton(item, stars, visible) }
+        star = { ExpertImageStarButton(item, stars, visible && thumbnail?.isSuccess == true) }
     )
 }
 

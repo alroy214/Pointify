@@ -7,6 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -547,6 +548,78 @@ class CommunityViewModelTest {
         assertNull(vm.state.value.social)
         assertNull(vm.state.value.gallery.selectedDesignId)
         vm.resetSession()
+    }
+
+    @Test
+    fun detailClearsPendingCardReadAndReopensFromCache() = runTest(dispatcher) {
+        val delayedCard = CompletableDeferred<DesignSocialState>()
+        var reads = 0
+        val repository = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String) = delayedCard.await()
+            override suspend fun loadSocial(designId: String): DesignSocialState {
+                reads++
+                return social.loadSocial(designId)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), repository)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true)
+        runCurrent()
+        assertTrue(design.id in vm.state.value.homeStarChecking)
+        vm.select(design.id)
+        runCurrent()
+        assertTrue(vm.state.value.homeStarChecking.isEmpty())
+        assertFalse(requireNotNull(vm.state.value.social).starred)
+        vm.back()
+        vm.select(design.id)
+        runCurrent()
+        assertEquals(1, reads)
+        assertNotNull(vm.state.value.social)
+        assertEquals(listOf(design), vm.state.value.gallery.designs)
+        vm.resetSession()
+        assertNull(vm.state.value.social)
+        assertTrue(vm.state.value.homeStarChecking.isEmpty())
+        vm.close()
+    }
+
+    @Test
+    fun unresolvedCardHydrationTimesOutWithoutInventingVoteAndCanReconcile() = runTest(dispatcher) {
+        val delayed = CompletableDeferred<DesignSocialState>()
+        var reads = 0
+        var writes = 0
+        val repository = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String): DesignSocialState {
+                reads++
+                return if (reads == 1) delayed.await() else social.loadSocial(designId)
+            }
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                writes++
+                return social.setStar(designId, starred)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), repository)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true)
+        runCurrent()
+        assertTrue(design.id in vm.state.value.homeStarChecking)
+        advanceTimeBy(10_001)
+        runCurrent()
+        assertTrue(vm.state.value.homeStarChecking.isEmpty())
+        assertTrue(design.id in vm.state.value.homeStarFailures)
+        assertEquals(1, vm.state.value.gallery.designs.single().rating)
+        assertEquals(0, writes)
+        vm.ensureCardStar(design.id, inGallery = true)
+        runCurrent()
+        assertEquals(1, reads)
+        vm.toggleGalleryStar(design.id)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(1, writes)
+        assertEquals(true, vm.state.value.homeStars[design.id])
+        assertTrue(vm.state.value.homeStarFailures.isEmpty())
+        vm.close()
     }
 
     @Test fun cardStarKeepsCountUntilStorageConfirmsAndFailureIsScoped() = runTest(dispatcher) {

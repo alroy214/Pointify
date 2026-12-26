@@ -1,4 +1,5 @@
 """Reviewed Preview Expert image repair; dry-run by default, no public route."""
+from datetime import datetime, timezone
 from hashlib import sha256
 
 from firebase_gallery_artifacts import _expert_png
@@ -77,6 +78,12 @@ def _current_owner(db, tx, publication, source):
     return uid, generation, dict(zip(('vector', 'owner', 'expert'), (row is not None for row in rows[5:]), strict=True))
 
 
+def _epoch_ms(value):
+    seconds, fraction = timestamp(value)
+    whole = datetime.strptime(seconds, '%Y-%m-%dT%H:%M:%S').replace(tzinfo=timezone.utc)
+    return int(whole.timestamp()) * 1000 + int(fraction[:3])
+
+
 def _source_asset(db, tx, publication, exact_doc, cutoff, allow_timestamp_repair):
     path = (SOURCE, publication)
     row, = db.read(tx, path, require_complete=True)
@@ -87,20 +94,20 @@ def _source_asset(db, tx, publication, exact_doc, cutoff, allow_timestamp_repair
             or data.get('mime') != 'image/png'):
         raise Unavailable()
     uid, generation, visibility = _current_owner(db, tx, publication, data)
+    created = exact_doc.get('createTime')
+    if (type(created) is not str or type(row.version) is not str
+            or timestamp(created) > timestamp(row.version) or _epoch_ms(created) < generation):
+        raise Unavailable()
     at = data.get('publishedAt')
     repair = None
     if 'publishedAt' not in data:
         if allow_timestamp_repair is not True:
             raise Unavailable()
-        created = exact_doc.get('createTime')
-        if type(created) is not str or type(row.version) is not str:
-            raise Unavailable()
-        if timestamp(created) > timestamp(row.version):
-            raise Unavailable()
         at = Timestamp(created)
         repair = db.write(path, {'publishedAt': at}, version=row.version)
         repair['updateMask'] = {'fieldPaths': ['publishedAt']}
-    if type(at) is not Timestamp or timestamp(at.value) > timestamp(cutoff):
+    if (type(at) is not Timestamp or timestamp(at.value) > timestamp(cutoff)
+            or _epoch_ms(at.value) < generation):
         raise Unavailable()
     x, y = data.get('hotspotX'), data.get('hotspotY')
     if not all(type(v) in (int, float) and 0 <= v <= .99 for v in (x, y)):
@@ -191,7 +198,8 @@ def reconcile_reviewed_expert_images(db, *, reviewed_digests, cutoff, apply=Fals
             page, receipt = db.read(tx, ('communityGalleryImagePages', page_key),
                                     ('communityGalleryImagePageReceipts', page_key), require_complete=True)
             if (page is None or receipt is None or receipt.fields != {'revision': old_revision, 'page': page.fields}
-                    or set(page.fields) != {'schema', 'ids', 'next'} or page.fields.get('schema') != 1):
+                    or set(page.fields) != {'schema', 'ids', 'next'} or type(page.fields.get('schema')) is not int
+                    or page.fields['schema'] != 1):
                 raise Unavailable()
             members, successor = page.fields['ids'], page.fields['next']
             if (type(members) is not list or len(members) > 25 or len(set(members)) != len(members)
@@ -206,8 +214,19 @@ def reconcile_reviewed_expert_images(db, *, reviewed_digests, cutoff, apply=Fals
             desired[('communityGalleryImagePages', key)] = page
             desired[('communityGalleryImagePageReceipts', key)] = {'revision': revision, 'page': page}
         writes = list(repairs)
+        # Refuse orphaned/partial assets rather than silently adopting them.
+        pair_rows = {}
+        for opaque in ids:
+            pair = (('communityGalleryExpertAssets', opaque), ('communityGalleryExpertAssetBindings', opaque))
+            records = db.read(tx, *pair, require_complete=True)
+            if (records[0] is None) != (records[1] is None):
+                raise Unavailable()
+            pair_rows.update(zip(pair, records, strict=True))
         for path, values in desired.items():
-            old, = db.read(tx, path, require_complete=True)
+            if path in pair_rows:
+                old = pair_rows[path]
+            else:
+                old, = db.read(tx, path, require_complete=True)
             if old is None:
                 writes.append(db.write(path, values, exists=False))
             elif old.fields != values:

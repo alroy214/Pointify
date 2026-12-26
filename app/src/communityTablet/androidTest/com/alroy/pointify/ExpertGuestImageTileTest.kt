@@ -202,7 +202,10 @@ class ExpertGuestImageTileTest {
         }
         compose.onNodeWithText("Fixture gallery").assertIsDisplayed()
         compose.runOnIdle { open.value = true }
-        compose.onNodeWithTag("community-expert-v2-media", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(
+            "community-expert-v2-media",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, reads.get()) }
     }
 
@@ -220,7 +223,8 @@ class ExpertGuestImageTileTest {
                 reads.incrementAndGet()
                 return png
             }
-            override fun publicMediaLink(record: ExpertGuestRecipe): String = error("No link expected")
+            override fun publicMediaLink(record: ExpertGuestRecipe): String =
+                error("No link expected")
         }
 
     // These synthetic IDs exercise loaded-search behavior without a network or production factory.

@@ -84,6 +84,7 @@ internal fun ExpertGuestImageTile(
     share: (() -> Unit)?,
     favorite: ExpertImageFavoriteAction? = null,
     creator: String? = null,
+    showAiBadge: Boolean = true,
     star: (@Composable () -> Unit)? = null
 ) {
     val verified = thumbnail?.isSuccess == true
@@ -97,7 +98,7 @@ internal fun ExpertGuestImageTile(
         preview = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ExpertThumbnail(thumbnail)
-                if (verified) {
+                if (verified && showAiBadge) {
                     Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { ExpertTrustedAiBadge() }
                 }
             }

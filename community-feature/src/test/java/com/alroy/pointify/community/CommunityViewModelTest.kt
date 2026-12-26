@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -266,6 +267,55 @@ class CommunityViewModelTest {
         vm.reconcileVisible()
         assertEquals(3, reads)
         assertEquals(CommunityUiState(), vm.state.value)
+    }
+
+    @Test fun quietReconciliationCannotReplaceAnExplicitPaginationWindow() = runTest(dispatcher) {
+        for (quietFinishesFirst in listOf(true, false)) {
+            val next = object : CatalogCursor {}
+            val third = object : CatalogCursor {}
+            val second = design.copy(id = "second")
+            val last = design.copy(id = "third")
+            val quiet = CompletableDeferred<CatalogPage>()
+            val paged = CompletableDeferred<CatalogPage>()
+            var firstPageReads = 0
+            val repo = object : CommunityCatalogRepository {
+                override suspend fun loadIgnoredCreators() = emptySet<String>()
+                override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
+                    when (cursor) {
+                        null -> if (++firstPageReads == 1) CatalogPage(listOf(design), next) else quiet.await()
+                        next -> paged.await()
+                        third -> CatalogPage(listOf(last), null)
+                        else -> error("Unexpected cursor")
+                    }
+            }
+            val vm = CommunityViewModel(repo, social)
+            vm.ensureLoaded(); runCurrent()
+            vm.setGalleryVisible(true)
+            val read = launch { vm.reconcileVisible() }
+            runCurrent()
+            assertEquals(2, firstPageReads)
+            vm.loadMore(); runCurrent()
+            assertTrue(vm.state.value.loadingMore)
+            val completeQuiet = { quiet.complete(CatalogPage(listOf(design.copy(title = "Stale")), null)) }
+            val completePage = { paged.complete(CatalogPage(listOf(second), third)) }
+            if (quietFinishesFirst) {
+                completeQuiet(); runCurrent()
+                assertEquals(listOf(design), vm.state.value.gallery.designs)
+                assertTrue(vm.state.value.loadingMore)
+                completePage(); runCurrent()
+            } else {
+                completePage(); runCurrent()
+                completeQuiet(); runCurrent()
+            }
+            read.join()
+            assertEquals(listOf(design, second), vm.state.value.gallery.designs)
+            assertFalse(vm.state.value.loadingMore)
+            assertTrue(vm.state.value.canLoadMore)
+            vm.loadMore(); runCurrent()
+            assertEquals(listOf(design, second, last), vm.state.value.gallery.designs)
+            assertFalse(vm.state.value.canLoadMore)
+            vm.close()
+        }
     }
 
     @Test fun absentExpertOptInDoesNotReadExpertCatalog() = runTest(dispatcher) {

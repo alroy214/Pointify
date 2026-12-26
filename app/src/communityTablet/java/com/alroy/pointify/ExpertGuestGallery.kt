@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -19,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -310,6 +312,7 @@ internal fun ExpertGuestGallery(
             feed.invalidAnimations,
             images,
             search,
+            scroll,
             { selected = it },
             retry = { ExpertGuestRetry(feed, images, revision) }
         )
@@ -326,6 +329,7 @@ private fun LazyGridScope.expertGalleryResults(
     invalidAnimations: Set<String>,
     images: ExpertImagePager?,
     search: ExpertLoadedSearch,
+    scroll: LazyGridState,
     onSelect: (ExpertGuestRecipe) -> Unit,
     retry: @Composable () -> Unit
 ) {
@@ -345,7 +349,7 @@ private fun LazyGridScope.expertGalleryResults(
                 motion.acceptsTrustedArt(it.mime) && it.id !in invalidAnimations
             }
             expertSearchResults(records, search, retry)?.let { matches ->
-                guestRecipeCards(matches, motion, thumbnails, favorites, stars, share, onSelect)
+                guestRecipeCards(matches, motion, thumbnails, favorites, stars, share, scroll, onSelect)
             }
             if (images != null && (images.hasOlder || images.olderLoading)) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {
@@ -363,6 +367,7 @@ private fun LazyGridScope.guestRecipeCards(
     favorites: ExpertImageFavoritesUi,
     stars: FirebaseExpertImageStars?,
     share: ((ExpertGuestRecipe) -> Unit)?,
+    scroll: LazyGridState,
     onSelect: (ExpertGuestRecipe) -> Unit
 ) {
     if (records.isEmpty()) {
@@ -378,12 +383,16 @@ private fun LazyGridScope.guestRecipeCards(
         if (item.mime == "image/png") {
             // A changed exact record discards only its own image/credit/star state.
             key(item, thumbnails) {
+                val visible by remember(item.id, scroll) {
+                    derivedStateOf { scroll.layoutInfo.visibleItemsInfo.any { it.key == item.id } }
+                }
                 GuestPngCard(
                     thumbnails,
                     index,
                     item,
                     favorites,
                     stars,
+                    visible,
                     { onSelect(item) },
                     share = share?.let { action -> { action(item) } }
                 )
@@ -437,6 +446,7 @@ private fun GuestPngCard(
     item: ExpertGuestRecipe,
     favorites: ExpertImageFavoritesUi,
     stars: FirebaseExpertImageStars?,
+    visible: Boolean,
     open: () -> Unit,
     share: (() -> Unit)?
 ) {
@@ -461,7 +471,7 @@ private fun GuestPngCard(
         open = open,
         share = share,
         favorite = favorites.action(item, thumbnails),
-        star = { ExpertImageStarButton(item, stars) }
+        star = { ExpertImageStarButton(item, stars, visible) }
     )
 }
 

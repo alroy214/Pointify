@@ -21,7 +21,7 @@ def make_client_config(
     value, spark_presets=None, publication_origin=None, recipe_queue=None,
     native_visibility_origin=None, named_cursor_profiles=None,
     firestore_expert_visibility=None, firestore_expert_image_paging=None,
-    regular_publication=None, regular_finalize=None,
+    regular_publication=None, regular_finalize=None, expert_creator_source_alias=None,
 ):
     if not value or len(value) > 4096:
         raise ValueError("Missing or oversized Preview Android client configuration")
@@ -102,6 +102,15 @@ def make_client_config(
         if regular_publication != "required" or publication_origin != NATIVE_VISIBILITY_ORIGIN:
             raise ValueError("Durable Regular wake requires the exact authorized combined Preview path")
         result["enableRegularDurableWakeReceipt"] = True
+    if expert_creator_source_alias not in (None, "", "false", "true"):
+        raise ValueError("Expected a boolean Preview Expert creator source alias flag")
+    if expert_creator_source_alias == "true":
+        if (publication_origin != NATIVE_VISIBILITY_ORIGIN
+                or result.get("enableExpertMedia") is not True
+                or result.get("enableFirestoreExpertVisibility") is not True
+                or result.get("enableFirestoreExpertImagePaging") is not True):
+            raise ValueError("Expert creator proof requires exact Preview origin and direct Expert catalog")
+        result["enableExpertCreatorSourceAlias"] = True
     return result
 
 
@@ -118,6 +127,7 @@ def main():
             os.environ.get("POINTIFY_PREVIEW_FIRESTORE_EXPERT_IMAGE_PAGING"),
             os.environ.get("POINTIFY_PREVIEW_REGULAR_PUBLICATION"),
             os.environ.get("POINTIFY_PREVIEW_REGULAR_FINALIZE"),
+            os.environ.get("POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS"),
         )
     except (ValueError, TypeError):
         raise SystemExit("Invalid Preview Firebase client configuration; nothing staged") from None

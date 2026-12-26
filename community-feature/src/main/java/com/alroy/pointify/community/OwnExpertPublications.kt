@@ -56,6 +56,46 @@ class OwnExpertCatalogController(
     private var closed = false
     private var loadedPages = 0
     private var refreshPending = false
+    private var generation = 0L
+
+    suspend fun reconcileVisible() {
+        val before = mutable.value
+        if (closed || before.busy || !before.loaded || before.failure != null) return
+        val expected = generation
+        val count = loadedPages.coerceAtLeast(1)
+        try {
+            val result = readWindow(null, count)
+            if (closed || expected != generation) return
+            cursor = result.next
+            loadedPages = result.pages
+            mutable.value = before.copy(items = result.items, canLoadMore = cursor != null)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (!closed && expected == generation && communityFailure(e) == CommunityFailure.ACCESS) {
+                mutable.value = OwnExpertCatalogState(failure = CommunityFailure.ACCESS)
+                cursor = null
+                loadedPages = 0
+            }
+        }
+    }
+
+    private data class Window(val items: List<GalleryDesign>, val next: CatalogCursor?, val pages: Int)
+
+    private suspend fun readWindow(start: CatalogCursor?, count: Int): Window {
+        var nextPage = start
+        var pages = 0
+        var received = emptyList<GalleryDesign>()
+        val cursors = mutableSetOf<CatalogCursor>()
+        do {
+            nextPage?.let { require(cursors.add(it)) }
+            val page = repository.loadOwnerExpertPage(owner, nextPage)
+            require(page.designs.all { it.creatorId == owner && !it.hasImage && it.expertMime != null })
+            received = mergeCatalog(received, page.designs)
+            pages++
+            nextPage = page.next
+        } while (pages < count && nextPage != null)
+        return Window(received, nextPage, pages)
+    }
 
     fun refresh() = loadPage(reset = true)
 
@@ -71,29 +111,17 @@ class OwnExpertCatalogController(
     private fun loadPage(reset: Boolean) {
         if (closed || mutable.value.busy) return
         val old = mutable.value
+        generation++
         val next = if (reset) null else cursor ?: return
         mutable.value = old.copy(busy = true, failure = null)
         pending = viewModelScope.launch {
             try {
                 val count = if (reset) loadedPages.coerceAtLeast(1) else 1
-                var nextPage = next
-                var pages = 0
-                var received = emptyList<GalleryDesign>()
-                val cursors = mutableSetOf<CatalogCursor>()
-                do {
-                    nextPage?.let { require(cursors.add(it)) }
-                    val page = repository.loadOwnerExpertPage(owner, nextPage)
-                    require(page.designs.all {
-                        it.creatorId == owner && !it.hasImage && it.expertMime != null
-                    })
-                    received = mergeCatalog(received, page.designs)
-                    pages++
-                    nextPage = page.next
-                } while (pages < count && nextPage != null)
+                val loaded = readWindow(next, count)
                 if (!closed) {
-                    cursor = nextPage
-                    loadedPages = if (reset) pages else loadedPages + pages
-                    val items = mergeCatalog(if (reset) emptyList() else old.items, received)
+                    cursor = loaded.next
+                    loadedPages = if (reset) loaded.pages else loadedPages + loaded.pages
+                    val items = mergeCatalog(if (reset) emptyList() else old.items, loaded.items)
                     mutable.value = OwnExpertCatalogState(
                         items, loaded = true, canLoadMore = cursor != null,
                     )
@@ -123,6 +151,7 @@ class OwnExpertCatalogController(
 
     fun close() {
         closed = true
+        generation++
         refreshPending = false
         loadedPages = 0
         pending?.cancel()

@@ -166,6 +166,31 @@ class ReviewTests(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(db.committed, [])
 
+    def test_plan_commitment_is_bound_to_review_run_environment_and_audience(self):
+        db = Fake()
+        token = self.authorization()
+        first = self.call(self.factory(db), token)[1]['planCommitment']
+        # One bearer may repeat the exact bounded read-only proof; never writes.
+        self.assertEqual(self.call(self.factory(db), token)[1]['planCommitment'], first)
+        other_run = '1235'
+        self.assertEqual(self.call(self.factory(db, approved_run_id=other_run), token)[0], '403 Forbidden')
+        second = self.call(self.factory(db, approved_run_id=other_run),
+                           self.authorization(run_id=other_run))[1]['planCommitment']
+        self.assertNotEqual(first, second)
+        # Simulate a separately configured future domain, not an accepted caller substitution.
+        other_environment = 'isolated-fixture-domain'
+        with patch('firebase_gallery_expert_operator_review.ENVIRONMENT', other_environment):
+            self.assertEqual(self.call(self.factory(db), token)[0], '403 Forbidden')
+            alternate = self.authorization(environment=other_environment,
+                sub='repo:' + REPOSITORY + ':environment:' + other_environment)
+            third = self.call(self.factory(db), alternate)[1]['planCommitment']
+        self.assertNotEqual(first, third)
+        with patch('firebase_gallery_expert_operator_review.AUDIENCE', 'isolated-other-audience'):
+            self.assertEqual(self.call(self.factory(db), token)[0], '403 Forbidden')
+            fourth = self.call(self.factory(db), self.authorization(aud='isolated-other-audience'))[1]['planCommitment']
+        self.assertNotEqual(first, fourth)
+        self.assertEqual(db.committed, [])
+
     def test_wrong_project_and_stale_source_fail_closed(self):
         db = Fake()
         db.prefix = 'other-project'
@@ -178,7 +203,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_adapter_rejects_write_transaction_and_arbitrary_query(self):
         db = Fake()
-        adapter = _DryRunDB(db, MANIFEST, KEY, CUTOFF, PIN)
+        adapter = _DryRunDB(db, MANIFEST, KEY, CUTOFF, PIN, RUN)
         with self.assertRaises(Unavailable):
             adapter.transact(lambda _: ({}, []), read_only=False)
         def invalid(tx):

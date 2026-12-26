@@ -167,29 +167,34 @@ internal fun OwnExpertPublicationsSection(
     expected: Boolean = true,
 ) {
     if (!expected) return
-    Text(
-        stringResource(R.string.community_own_expert_published),
-        style = MaterialTheme.typography.titleMedium,
-    )
     if (controller == null) {
         Text(stringResource(R.string.community_own_expert_unavailable))
         return
     }
     val state by controller.state.collectAsStateWithLifecycle()
     var selected by remember(controller) { mutableStateOf<String?>(null) }
-    if (state.items.isNotEmpty()) {
-        OwnExpertGrid(state.items, preview, !state.busy) { selected = it }
-    }
-    when {
-        state.busy && !state.loaded -> CircularProgressIndicator()
-        state.failure != null -> {
-            Text(stringResource(R.string.community_own_expert_unavailable))
+    if (state.failure != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.community_own_expert_unavailable), Modifier.weight(1f))
             TextButton(onClick = controller::refresh) {
                 Text(stringResource(R.string.community_retry))
             }
         }
-        state.loaded && state.items.isEmpty() -> Text(stringResource(R.string.community_no_results))
-        state.canLoadMore -> TextButton(onClick = controller::loadMore, enabled = !state.busy) {
+        return
+    }
+    if (!state.loaded) {
+        CircularProgressIndicator()
+        return
+    }
+    if (state.items.isNotEmpty()) {
+        Text(
+            stringResource(R.string.community_own_expert_published),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        OwnExpertGrid(state.items, preview, !state.busy) { selected = it }
+    }
+    if (state.canLoadMore) {
+        TextButton(onClick = controller::loadMore, enabled = !state.busy) {
             Text(stringResource(R.string.community_load_more))
         }
     }

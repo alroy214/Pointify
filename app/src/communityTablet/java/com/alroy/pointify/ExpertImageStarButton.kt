@@ -29,6 +29,80 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
+private class VisibleExpertStarState {
+    var status by mutableStateOf<ExpertImageStarState?>(null)
+    var busy by mutableStateOf(true)
+    var latestHint by mutableStateOf<ExpertImageStarState?>(null)
+
+    suspend fun read(item: ExpertGuestRecipe, stars: FirebaseExpertImageStars) {
+        busy = true
+        try {
+            status = stars.read(item)
+        } finally {
+            busy = false
+        }
+    }
+}
+
+@Composable
+private fun ObserveExpertStarHints(
+    item: ExpertGuestRecipe,
+    stars: FirebaseExpertImageStars?,
+    visible: Boolean,
+    state: VisibleExpertStarState
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(item, stars, lifecycle, visible) {
+        if (stars == null || !visible) {
+            if (state.status == null) state.busy = false
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                if (state.status == null) state.read(item, stars)
+                stars.observeHints(item).collect { hint ->
+                    state.latestHint = hint
+                    if (!state.busy && hint != state.status) state.read(item, stars)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                state.status = null
+                state.busy = false
+            }
+        }
+    }
+}
+
+private suspend fun commitExpertStar(
+    item: ExpertGuestRecipe,
+    gateway: FirebaseExpertImageStars,
+    shown: ExpertImageStarState,
+    state: VisibleExpertStarState
+) {
+    val beforeHint = state.latestHint
+    try {
+        val committed = gateway.set(item, !shown.starred)
+        state.status = committed
+        // A hint arriving during the write is not authoritative. Re-read once if needed.
+        if (state.latestHint != beforeHint && state.latestHint != committed) {
+            try {
+                state.status = gateway.read(item)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the acknowledged transaction.
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        state.status = null
+    } finally {
+        state.busy = false
+    }
+}
+
 @Composable
 internal fun ExpertImageStarButton(
     item: ExpertGuestRecipe,
@@ -36,36 +110,10 @@ internal fun ExpertImageStarButton(
     visible: Boolean = true
 ) {
     val scope = rememberCoroutineScope()
-    var status by remember(item, stars) { mutableStateOf<ExpertImageStarState?>(null) }
-    var busy by remember(item, stars) { mutableStateOf(true) }
-    var latestHint by remember(item, stars) { mutableStateOf<ExpertImageStarState?>(null) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(item, stars, lifecycle, visible) {
-        if (stars == null || !visible) {
-            if (status == null) busy = false
-            return@LaunchedEffect
-        }
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            try {
-                if (status == null) {
-                    busy = true
-                    try { status = stars.read(item) } finally { busy = false }
-                }
-                stars.observeHints(item).collect { hint ->
-                    latestHint = hint
-                    if (!busy && hint != status) {
-                        busy = true
-                        try { status = stars.read(item) } finally { busy = false }
-                    }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
-                status = null
-                busy = false
-            }
-        }
-    }
-    val shown = status
+    val state = remember(item, stars) { VisibleExpertStarState() }
+    ObserveExpertStarHints(item, stars, visible, state)
+    val shown = state.status
+    val busy = state.busy
     val label = when {
         busy -> stringResource(R.string.expert_image_star_checking)
         shown == null -> stringResource(R.string.expert_image_star_unavailable)
@@ -81,26 +129,9 @@ internal fun ExpertImageStarButton(
         },
         onClick = {
             if (canToggle) {
-                busy = true
+                state.busy = true
                 scope.launch {
-                    try {
-                        val beforeHint = latestHint
-                        val gateway = requireNotNull(stars)
-                        val committed = gateway.set(item, !requireNotNull(shown).starred)
-                        status = committed
-                        // A hint arriving during the write is not authoritative. Re-read once if needed.
-                        if (latestHint != beforeHint && latestHint != committed) {
-                            try { status = gateway.read(item) }
-                            catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { /* Keep the acknowledged transaction. */ }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        status = null
-                    } finally {
-                        busy = false
-                    }
+                    commitExpertStar(item, requireNotNull(stars), requireNotNull(shown), state)
                 }
             }
         }

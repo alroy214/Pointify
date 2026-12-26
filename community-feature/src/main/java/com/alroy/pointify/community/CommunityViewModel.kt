@@ -62,6 +62,74 @@ class CommunityViewModel(
     private var revision = 0L
     private var socialRevision = 0L
     private var closed = false
+    private var homeVisible = false
+    private var galleryVisible = false
+    private var quietReading = false
+
+    fun setHomeVisible(value: Boolean) { homeVisible = value }
+    fun setGalleryVisible(value: Boolean) { galleryVisible = value }
+
+    /** One bounded foreground reconciliation. No loading state is emitted for an existing snapshot. */
+    suspend fun reconcileVisible() {
+        if (closed || quietReading || galleryJob?.isActive == true || homeJob?.isActive == true) return
+        val before = mutable.value
+        if (before.homeStarBusy.isNotEmpty()) return
+        val query = before.catalogQuery()
+        val gallery = galleryVisible && loadedQuery == query && galleryInitialized &&
+            before.screen == CommunityScreen.GALLERY && before.gallery.loadState == GalleryLoadState.Ready
+        val home = !gallery && homeVisible && before.homeCatalog != null && before.homeFailure == null
+        if (!gallery && !home) return
+        val wanted = if (gallery) query else CatalogQuery()
+        val pages = if (gallery) loadedPages.coerceAtLeast(1) else 1
+        val generation = revision
+        val homeGeneration = homeReadRevision
+        val stars = cardStarVersions.toMap()
+        quietReading = true
+        try {
+            val ignored = catalog.loadIgnoredCreators()
+            val result = catalog.loadDiscoverPages(wanted, pages)
+            val public = catalog.isPublicCatalog()
+            val now = mutable.value
+            if (closed || generation != revision || homeGeneration != homeReadRevision ||
+                stars != cardStarVersions || now.homeStarBusy.isNotEmpty() ||
+                (gallery && (!galleryVisible || now.catalogQuery() != wanted ||
+                    now.screen != CommunityScreen.GALLERY)) || (home && !homeVisible)
+            ) return
+            val previous = (now.homeCatalog.orEmpty() + now.gallery.designs).associateBy { it.id }
+            val changed = result.designs.filter { previous[it.id]?.rating != it.rating }
+                .map { it.id }.toSet()
+            changed.forEach { id ->
+                homeStarJobs[id]?.cancel()
+                cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
+            }
+            val newGallery = now.gallery.copy(
+                filter = now.gallery.filter.copy(ignoredCreators = ignored),
+                designs = if (gallery) result.designs else now.gallery.designs,
+            )
+            recentPages[wanted] = result.firstPage
+            if (gallery) {
+                cursor = result.next
+                loadedPages = result.pages
+            }
+            val default = wanted == CatalogQuery()
+            if (default) homeLoadedAt = System.nanoTime()
+            // StateFlow performs equality conflation: unchanged data does not re-render.
+            mutable.value = now.copy(
+                gallery = newGallery,
+                canLoadMore = if (gallery) cursor != null else now.canLoadMore,
+                homeCatalog = if (default) result.firstPage else now.homeCatalog,
+                publicCatalog = if (default) public else now.publicCatalog,
+                homeStars = now.homeStars - changed,
+            )
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            // Never retain an owner-bound snapshot following an actual access failure.
+            if (!closed && generation == revision && homeGeneration == homeReadRevision &&
+                communityFailure(e) == CommunityFailure.ACCESS) resetSession()
+        } finally {
+            quietReading = false
+        }
+    }
 
     internal suspend fun detailCreator(design: GalleryDesign): CreatorProfile? {
         val current = mutable.value

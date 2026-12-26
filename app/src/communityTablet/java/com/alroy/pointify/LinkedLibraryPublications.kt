@@ -7,12 +7,12 @@ import android.net.NetworkCapabilities
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.OwnPublication
 import com.alroy.pointify.community.OwnPublicationsController
@@ -91,7 +91,11 @@ private fun LinkedLibraryLabelsForOwner(
     LaunchedEffect(uid, controller, reachable, links.isNotEmpty(), state.librarySurfaceVisible) {
         if (!reachable) wasReachable = false
         if (state.librarySurfaceVisible && reachable && links.isNotEmpty()) {
-            if (hasConnected && !wasReachable) controller.publicationsChanged() else controller.ensureLoaded()
+            if (hasConnected && !wasReachable) {
+                controller.publicationsChanged()
+            } else {
+                controller.ensureLoaded()
+            }
             hasConnected = true
             wasReachable = true
         }

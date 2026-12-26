@@ -39,9 +39,11 @@ class OwnPublicationsController(
     }
 
     fun refresh() {
-        launchAction { repository.loadOwnPublications() }
+        refreshRegular()
         expertCatalog?.refresh()
     }
+
+    private fun refreshRegular() = launchAction { repository.loadOwnPublications() }
 
     /** Explicit read for a revision-bound local label; never reads from a cached controller snapshot. */
     suspend fun readForLocalLink(id: String): OwnPublication? {
@@ -71,7 +73,8 @@ class OwnPublicationsController(
     /** Do not lose a confirmed publication update while another own-list operation is running. */
     fun publicationsChanged() {
         if (closed) return
-        if (mutable.value.busy) refreshPending = true else refresh()
+        expertCatalog?.publicationsChanged()
+        if (mutable.value.busy) refreshPending = true else refreshRegular()
     }
     fun hide(id: String) {
         if (mutable.value.items.none {
@@ -141,7 +144,7 @@ class OwnPublicationsController(
                 if (!closed && generation == revision) {
                     mutable.value = mutable.value.copy(busy = false,
                         galleryDelivery = OwnGalleryDeliveryFeedback(id, incarnation, status))
-                    if (refreshPending) { refreshPending = false; refresh() }
+                    if (refreshPending) { refreshPending = false; refreshRegular() }
                 }
             }
         }
@@ -175,7 +178,7 @@ class OwnPublicationsController(
             } finally {
                 if (!closed && generation == revision && refreshPending) {
                     refreshPending = false
-                    refresh()
+                    refreshRegular()
                 }
             }
         }

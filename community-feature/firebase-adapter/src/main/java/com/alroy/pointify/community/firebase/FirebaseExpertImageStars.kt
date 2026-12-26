@@ -104,7 +104,7 @@ data class ExpertImageStarState(val count: Int, val starred: Boolean)
 internal fun expertStarInvalidationHints(
     attachCount: ((Int) -> Unit, (Throwable) -> Unit) -> (() -> Unit),
     attachSelected: ((Boolean) -> Unit, (Throwable) -> Unit) -> (() -> Unit),
-): Flow<ExpertImageStarState> = callbackFlow {
+): Flow<ExpertImageStarState> = callbackFlow<ExpertImageStarState> {
     val lock = Any()
     var count: Int? = null
     var selected: Boolean? = null

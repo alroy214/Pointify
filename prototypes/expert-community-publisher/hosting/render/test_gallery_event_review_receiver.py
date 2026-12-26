@@ -20,6 +20,8 @@ from gallery_event_review_transport import PULLS, create_normal_review
 from regular_event_runtime import _result
 from regular_event_v2_adapter import PublicLocator, EventEnvelope, RegularEvent
 from regular_gallery_github_read import ISSUER
+from firestore_server import Firestore, FirestoreError, gallery_deadline_scope
+import regular_downstream_outcome as downstream
 
 
 class CurrentReviewTest(unittest.TestCase):
@@ -106,7 +108,7 @@ class CurrentReviewTest(unittest.TestCase):
         return response
 
     def request(self, *, override=None, enabled=True, mounted=True, record=None, authorize=None,
-                github=None, create_override=None):
+                github=None, create_override=None, db=None):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -114,7 +116,7 @@ class CurrentReviewTest(unittest.TestCase):
         env={"PATH_INFO":receiver.ROUTE,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json","CONTENT_LENGTH":str(len(raw)),"wsgi.input":BytesIO(raw),"HTTP_AUTHORIZATION":"Bearer "+token}
         def create(observe,*,enabled=False):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
-        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=github or self,native=self.native,create=create_override or create,
+        app=receiver.make_current_review_receiver(lambda:db,self.jwks,enabled=enabled,github=github or self,native=self.native,create=create_override or create,
             authorize_review=authorize or (lambda *args: True),
             **({"record":record} if record is not None else {}))
         self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
@@ -432,6 +434,68 @@ class CurrentReviewTest(unittest.TestCase):
         self.assertEqual(self.calls,[])  # no PR token mint or GitHub mutation
         self.value["phase"]="staged"
         self.assertEqual(self.request(record=record)[0],"400 Bad Request")
+
+    def test_mounted_phase_uses_real_firestore_write_transport_without_weakening_read_scope(self):
+        # Actual Firestore request admission and transaction/commit, all HTTP synthetic.
+        # Authority reads are already exercised by the independent downstream fixtures;
+        # keep that seam exact and exercise real record, transition and CAS transport here.
+        self.value={"wire":self.wire,"source":self.source,"runId":"123","phase":"begun"}
+        raw=receiver.canonical(self.wire)
+        key=downstream._key(raw)
+        db=Firestore("pointify-community-preview",oauth_token=lambda:"synthetic-fixture-token")
+        path=db.path((downstream.COLLECTION,key))
+        current=None
+        version="2026-01-01T00:00:01.000000000Z"
+        calls=[]
+        def transport(request,timeout):
+            nonlocal current
+            self.assertEqual(request.get_method(),"POST")
+            self.assertTrue(request.full_url.startswith(db.url+":"))
+            endpoint=request.full_url[len(db.url):]
+            body=json.loads(request.data)
+            calls.append(endpoint)
+            if endpoint==":beginTransaction":
+                self.assertEqual(body,{"options":{"readWrite":{}}})
+                result={"transaction":"fixture-transaction"}
+            elif endpoint==":batchGet":
+                self.assertEqual(body,{"documents":[path],"transaction":"fixture-transaction"})
+                record={"missing":path} if current is None else {"found":{"name":path,"updateTime":version,"fields":current}}
+                result=[record|{"readTime":version}]
+            elif endpoint==":commit":
+                self.assertEqual(body["transaction"],"fixture-transaction")
+                self.assertEqual(len(body["writes"]),1)
+                change=body["writes"][0]
+                self.assertEqual(change["update"]["name"],path)
+                expected=({"exists":False} if current is None else {"updateTime":version})
+                self.assertEqual(change["currentDocument"],expected)
+                current=change["update"]["fields"]
+                result={"writeResults":[{"updateTime":version}],"commitTime":version}
+            elif endpoint==":rollback":
+                self.assertEqual(body,{"transaction":"fixture-transaction"})
+                result={}
+            else:
+                self.fail("unexpected Firestore request")
+            return BytesIO(json.dumps(result).encode("ascii"))
+        def proof(actual,tx,wire):
+            self.assertIs(actual,db);self.assertEqual(tx,"fixture-transaction");self.assertEqual(wire,raw)
+        with patch("firestore_server.urlopen",side_effect=transport), patch.object(downstream,"_current",side_effect=proof):
+            self.assertEqual(self.request(db=db,override={"run_id":"124"})[0],"403 Forbidden")
+            self.assertEqual(calls,[])
+            # The real read-only scope may not become a write-capability shortcut.
+            with gallery_deadline_scope(receiver.monotonic()+40), self.assertRaises(FirestoreError):
+                db.transact(lambda tx:(True,[]))
+            self.assertEqual(calls,[])
+            self.assertEqual(self.request(db=db),("200 OK",{"status":"recorded"}))
+            self.assertEqual(calls,[":beginTransaction",":batchGet",":commit"])
+            self.assertEqual(current["phase"],{"stringValue":"begun"})
+            self.value["phase"]="mutation_started"
+            self.assertEqual(self.request(db=db),("200 OK",{"status":"recorded"}))
+            self.assertEqual(calls,[":beginTransaction",":batchGet",":commit"]*2)
+            self.assertEqual(current["phase"],{"stringValue":"mutation_started"})
+            self.assertEqual(self.request(db=db)[0],"503 Service Unavailable")
+            self.assertEqual(calls[-3:],[":beginTransaction",":batchGet",":rollback"])
+            self.assertEqual(calls.count(":commit"),2)
+        self.assertEqual(self.calls,[])
 
     def test_historical_proof_exact_terminal_run_and_no_public_mutation(self):
         raw = receiver.canonical(self.wire)

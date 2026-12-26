@@ -1,7 +1,10 @@
 package com.alroy.pointify
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -10,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.CommunityCursorActions
@@ -66,6 +70,14 @@ private fun ExpertGuestDetail(
             value = guestRead { thumbnails.credit(record) }.getOrNull()
         }
     }
+    val creatorProof by produceState<ExpertSourceCreator?>(null, thumbnails, record, mediaVerified) {
+        value = null
+        if (mediaVerified && record.mime == "image/png") {
+            value = guestRead { thumbnails.creatorProof(record) }.getOrNull()
+        }
+    }
+    val creator = creatorProof?.takeIf { it.matches(record.id, record.digest) }
+    val context = LocalContext.current
     val title = verifiedExpertPngTitle(
         record.mime,
         record.digest,
@@ -84,7 +96,14 @@ private fun ExpertGuestDetail(
         onBack = close,
         artwork = { ExpertDetailArtwork(record, label, result) },
         creator = if (mediaVerified) {
-            { CommunityDetailCreatorLine(verifiedExpertCreatorLabel(credit?.creator, true)) }
+            {
+                CommunityDetailCreatorLine(
+                    verifiedExpertCreatorLabel(creator?.name ?: credit?.creator, true),
+                    onOpen = creator?.let { proof ->
+                        { context.startActivity(expertSourceCreatorIntent(context, proof, record.id, record.digest)) }
+                    }
+                )
+            }
         } else {
             null
         },
@@ -93,6 +112,18 @@ private fun ExpertGuestDetail(
             if (mediaVerified) ExpertDetailActionRow(record, label, capabilities)
         }
     )
+}
+
+internal fun expertSourceCreatorIntent(
+    context: Context,
+    creator: ExpertSourceCreator,
+    publicationId: String,
+    digest: String,
+): Intent {
+    require(creator.matches(publicationId, digest))
+    return Intent(context, PublicCreatorLinkActivity::class.java)
+        .setAction(Intent.ACTION_VIEW)
+        .setData(Uri.parse(PublicCreatorLink.url(creator.alias)))
 }
 
 @Composable

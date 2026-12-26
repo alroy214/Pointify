@@ -187,3 +187,87 @@ def prepare_regular_event(stable_id, oidc_token_for_audience):
     if fresh != first or stored != fresh or type(png) is not bytes or type(profile) is not bytes:
         raise Unavailable()
     return RegularPreflight("current", png, profile)
+
+
+@dataclass(frozen=True, repr=False)
+class IncrementalRegularPlan:
+    """Pure asset intent only. No upload, deletion, attribution or page change."""
+    stem: str
+    revision: str
+    uploads: tuple
+    baseline: tuple
+
+
+def _incremental_snapshot(stable_id, value):
+    # The existing read-only asset response is authoritative only when obtained
+    # through its already verified OIDC transport, never from a wake payload.
+    fields = {"visibility", "pngSha256", "profileSha256", "pngBase64", "profileBase64", "descriptor"}
+    if not _hex(stable_id) or type(value) is not dict or set(value) != fields:
+        raise Unavailable()
+    proof = _proof({key: value[key] for key in ("visibility", "pngSha256", "profileSha256")})
+    descriptor = value["descriptor"]
+    _validate_public_descriptor(descriptor)
+    stem = "cursor-" + sha256(("pointify-regular-descriptor-stem-v1\n" + stable_id).encode("ascii")).hexdigest()
+    if proof.visibility != "current" or descriptor["stem"] != stem:
+        raise Unavailable()
+
+    payloads = []
+    for field, suffix, digest, limit in (
+        ("pngBase64", "png", proof.png_digest, PREVIEW_BYTES_CAP),
+        ("profileBase64", "pointify", proof.profile_digest, PROFILE_BYTES_CAP),
+    ):
+        encoded = value[field]
+        if type(encoded) is not str or not 1 <= len(encoded) <= ((limit + 2) // 3) * 4:
+            raise Unavailable()
+        try:
+            blob = b64decode(encoded, validate=True)
+        except (TypeError, ValueError):
+            raise Unavailable() from None
+        if not 1 <= len(blob) <= limit or sha256(blob).hexdigest() != digest:
+            raise Unavailable()
+        payloads.append((f"{stem}.{suffix}", blob, digest))
+    # Content commitment, NOT the Firestore updateTime or an event authorization.
+    # The sender must eventually provide this exact server-bound revision; the
+    # old wake-only input is not sufficient and intentionally cannot pass here.
+    commitment = {"descriptor": descriptor, "pngSha256": proof.png_digest,
+                  "profileSha256": proof.profile_digest}
+    revision = sha256(json.dumps(commitment, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    return stem, revision, tuple(payloads)
+
+
+def plan_incremental_regular(envelope, captured, fresh, inventory, ledger):
+    """Compare independently authenticated exact snapshots; plan create-only pair.
+
+    The caller must obtain captured/fresh through the existing exact read seam,
+    not request data. Later integration must recheck baseline and source again
+    immediately before a protected write. No page or creator link is modified.
+    """
+    if (type(envelope) is not dict or set(envelope) != {"schema", "kind", "wake", "revision"}
+            or type(envelope["schema"]) is not int or envelope["schema"] != 1
+            or envelope["kind"] != "regular" or not _hex(envelope["wake"]) or not _hex(envelope["revision"])):
+        raise Unavailable()
+    first = _incremental_snapshot(envelope["wake"], captured)
+    latest = _incremental_snapshot(envelope["wake"], fresh)
+    if first != latest or first[1] != envelope["revision"]:
+        raise Unavailable()
+    stem, revision, payloads = first
+    if type(inventory) is not dict or type(ledger) is not dict or len(inventory) > 512:
+        raise Unavailable()
+    names = re.compile(r"cursor-[a-f0-9]{64}\.(?:png|pointify)")
+    ids = set()
+    for name, row in inventory.items():
+        if (type(name) is not str or not names.fullmatch(name) or type(row) is not tuple or len(row) != 3
+                or type(row[0]) is not int or row[0] <= 0 or row[0] in ids
+                or type(row[1]) is not int or not 0 < row[1] <= 2_000_000 or not _hex(row[2])):
+            raise Unavailable()
+        ids.add(row[0])
+    if any(name not in inventory or inventory[name] != row for name, row in ledger.items()):
+        raise Unavailable()
+    uploads = []
+    for name, blob, digest in payloads:
+        if name in inventory:
+            if inventory[name][1:] != (len(blob), digest):
+                raise Unavailable()  # Exact-name conflict: never overwrite.
+        else:
+            uploads.append((name, blob))
+    return IncrementalRegularPlan(stem, revision, tuple(uploads), tuple(sorted(inventory.items())))

@@ -2,7 +2,7 @@
 <resources>
     <string name="editor_community_status_unknown">Estado desconocido</string>
     <string name="editor_community_raster_unavailable">Este cursor de imagen no se puede compartir.</string>
-    <string name="editor_community_original_required">Crea un diseño original para compartirlo en la comunidad.</string>
+    <string name="editor_community_original_required">Este cursor debe recrearse en Studio para compartirlo con la comunidad.</string>
     <string name="editor_community_account_unavailable">No se puede compartir con la comunidad. Revisa tu cuenta y la conexión.</string>
     <string name="editor_community_hide_confirm_title">¿Ocultar este cursor de la comunidad?</string>
     <string name="editor_community_cancel_upload_title">¿Cancelar la subida?</string>

@@ -127,7 +127,31 @@ class CommunityViewModel(
         catch (e: Exception) {
             // Never retain an owner-bound snapshot following an actual access failure.
             if (!closed && generation == revision && homeGeneration == homeReadRevision &&
-                communityFailure(e) == CommunityFailure.ACCESS) resetSession()
+                ((gallery && galleryVisible) || (home && homeVisible))
+            ) {
+                val failure = communityFailure(e)
+                if (failure == CommunityFailure.ACCESS) {
+                    resetSession()
+                } else if (failure != CommunityFailure.CONNECTION || !before.publicCatalog || wanted.creatorId != null) {
+                    val now = mutable.value
+                    recentPages.remove(wanted)
+                    if (gallery) {
+                        cursor = null
+                        loadedPages = 0
+                        loadedQuery = null
+                    }
+                    val default = wanted == CatalogQuery()
+                    if (default) homeLoadedAt = null
+                    mutable.value = now.copy(
+                        gallery = if (gallery) now.gallery.copy(designs = emptyList(),
+                            loadState = GalleryLoadState.Failed, failure = failure) else now.gallery,
+                        canLoadMore = if (gallery) false else now.canLoadMore,
+                        homeCatalog = if (default) null else now.homeCatalog,
+                        homeFailure = if (default) failure else now.homeFailure,
+                        publicCatalog = if (default) false else now.publicCatalog,
+                    )
+                }
+            }
         } finally {
             quietReading = false
         }

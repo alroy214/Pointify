@@ -151,6 +151,23 @@ class ExpertGuestImageTileTest {
     }
 
     @Test
+    fun failedExpertDecodeDoesNotPoisonTheVerifiedDetailCache() = runBlocking {
+        val item = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
+        val reads = AtomicInteger()
+        val thumbnails = ExpertGuestThumbnails(fixtureGuestSource(reads, fixturePng()))
+        val rejected = guestRead {
+            thumbnails.loadDetail(item) { throw IllegalArgumentException("invalid fixture") }
+        }
+        assertTrue(rejected.isFailure)
+        assertEquals(null, thumbnails.cachedDetail(item))
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .targetContext
+        thumbnails.loadDetail(item) { BitmapDrawable(context.resources, decodeGuestThumbnail(it)) }
+        assertTrue(thumbnails.cachedDetail(item) != null)
+        assertEquals(2, reads.get())
+    }
+
+    @Test
     fun openingSameExpertDetailTwiceKeepsArtworkAndDoesNotReadAgain() {
         val first = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
         val reads = AtomicInteger()

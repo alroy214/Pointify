@@ -83,7 +83,6 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
     private var active: Map<ExpertGuestRecipe, String> = emptyMap()
 
     override suspend fun recent(): List<ExpertGuestRecipe> = coroutineScope {
-        active = emptyMap()
         val candidates = readExpertGuestCandidates()
         val visible = candidates.chunked(4).flatMap { group ->
             group.map { opaqueId ->
@@ -114,6 +113,24 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             ExpertImagePage(records.map { it.first }, page.next)
         }
 
+    /** Stage the complete previously loaded window before replacing the active exact records. */
+    suspend fun refreshPages(count: Int): ExpertImageWindow {
+        val staged = FirestoreExpertGuestSource()
+        val usedCursors = mutableSetOf<String>()
+        val records = mutableListOf<ExpertGuestRecipe>()
+        var cursor: String? = null
+        var pages = 0
+        do {
+            cursor?.let { require(usedCursors.add(it)) }
+            val page = staged.page(cursor) { it !in usedCursors }
+            records += page.records
+            cursor = page.next
+            pages++
+        } while (cursor != null && pages < count)
+        active = staged.active
+        return ExpertImageWindow(records, cursor, pages, usedCursors)
+    }
+
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
 
@@ -132,6 +149,9 @@ internal class ExpertGuestFeed(
     private val scope: CoroutineScope,
     val images: ExpertImagePager? = null
 ) {
+    val thumbnails = client?.let(::ExpertGuestThumbnails)
+    var refreshing by mutableStateOf(false)
+        private set
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
         private set
     var invalidAnimations by mutableStateOf(setOf<String>())
@@ -141,12 +161,20 @@ internal class ExpertGuestFeed(
 
     fun load(wantedRevision: Int, force: Boolean = false) {
         val active = client ?: return
-        if (revision == wantedRevision && !force) return
-        pending?.cancel()
-        if (revision != wantedRevision) invalidAnimations = emptySet()
+        if (pending?.isActive == true || (revision == wantedRevision && !force)) return
         revision = wantedRevision
-        recent = null
-        pending = scope.launch { recent = guestRead { active.recent() } }
+        refreshing = true
+        pending = scope.launch {
+            try {
+                val loaded = guestRead { active.recent() }
+                if (loaded != recent) {
+                    invalidAnimations = emptySet()
+                    recent = loaded
+                }
+            } finally {
+                refreshing = false
+            }
+        }
     }
 
     fun markInvalidAnimation(id: String) {
@@ -193,12 +221,15 @@ internal fun ExpertGuestGallery(
     val favorites = rememberExpertImageFavorites()
     val client = images?.source ?: feed.client
     val recent = if (images != null) images.recent else feed.recent
-    val mediaRevision = images?.revision ?: recent
-    val thumbnails = remember(client, mediaRevision) { client?.let(::ExpertGuestThumbnails) }
+    val thumbnails = images?.thumbnails ?: feed.thumbnails
+    val refreshing = images?.refreshing ?: feed.refreshing
     val share = client?.let { rememberExpertImageShare(it) }.takeIf { client?.canShare == true }
     var query by remember(feed, motion) { mutableStateOf("") }
     val search = rememberExpertLoadedSearch(thumbnails, recent, feed.invalidAnimations, query)
-    var selected by remember(feed, motion, revision) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    var selected by remember(feed, motion) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    LaunchedEffect(recent, selected) {
+        if (selected != null && recent?.getOrNull()?.contains(selected) != true) selected = null
+    }
     val scroll = rememberLazyGridState()
     val open = selected
     if (open != null && client != null && thumbnails != null) {
@@ -225,7 +256,7 @@ internal fun ExpertGuestGallery(
                 query,
                 { query = it },
                 favorites,
-                canRefresh = recent != null,
+                canRefresh = recent != null && !refreshing,
                 onRefresh = { refreshExpertCatalog(feed, images, revision) }
             )
         }

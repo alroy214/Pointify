@@ -1,13 +1,15 @@
 name: Pointify gallery read deadline fixtures
 on:
   pull_request:
-    branches: [deploy/pointify-expert-render-v2-preview, review/protected-legacy-source-review, review/protected-legacy-create-only-plan, review/protected-legacy-signed-commitment]
+    branches: [deploy/pointify-expert-render-v2-preview, review/protected-legacy-source-review, review/protected-legacy-create-only-plan, review/protected-legacy-signed-commitment, review/current-expert-page-reconciliation]
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/gallery-read-deadline-fixtures.yml'
       - 'scripts/firebase_library_exact_top.py'
       - 'scripts/firebase_gallery_expert_image_reconcile.py'
       - 'scripts/test_firebase_gallery_expert_image_reconcile.py'
+      - 'scripts/firebase_gallery_expert_operator_review.py'
+      - 'scripts/test_firebase_gallery_expert_operator_review.py'
       - 'scripts/creator_portfolio_guest.py'
       - 'prototypes/expert-community-publisher/hosting/test_creator_portfolio_guest.py'
       - 'scripts/firebase_library_legacy_witness.py'
@@ -60,4 +62,4 @@ jobs:
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
             "$python_bin" -m unittest -v \
             test_firebase_library_exact_top test_firebase_library_legacy_witness test_firebase_library_legacy_review test_regular_gallery_github_library test_creator_portfolio_guest \
-            test_firebase_gallery_expert_image_reconcile test_creator_inventory_scope test_render_configured_gallery_runtime.ConfiguredRenderGalleryTest.test_creator_regular_inventory_gate_and_no_adc
+            test_firebase_gallery_expert_image_reconcile test_firebase_gallery_expert_operator_review test_creator_inventory_scope test_render_configured_gallery_runtime.ConfiguredRenderGalleryTest.test_creator_regular_inventory_gate_and_no_adc

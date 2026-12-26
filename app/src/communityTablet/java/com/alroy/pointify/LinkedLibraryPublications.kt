@@ -88,12 +88,13 @@ private fun LinkedLibraryLabelsForOwner(
     val links = verified.second
     var hasConnected by remember(uid, controller) { mutableStateOf(false) }
     var wasReachable by remember(uid, controller) { mutableStateOf(false) }
-    LaunchedEffect(uid, controller, reachable, links.isNotEmpty()) {
-        if (reachable && links.isNotEmpty()) {
+    LaunchedEffect(uid, controller, reachable, links.isNotEmpty(), state.librarySurfaceVisible) {
+        if (!reachable) wasReachable = false
+        if (state.librarySurfaceVisible && reachable && links.isNotEmpty()) {
             if (hasConnected && !wasReachable) controller.publicationsChanged() else controller.ensureLoaded()
             hasConnected = true
+            wasReachable = true
         }
-        wasReachable = reachable
     }
     // The existing exact publication callbacks reconcile the controller after a mutation.
     // Keep unchanged local labels while that read is pending; never show another owner or old revision.

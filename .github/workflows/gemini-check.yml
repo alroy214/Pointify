@@ -35,8 +35,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           set -eu
-          cd "$RUNNER_TEMP"
-          cli/node_modules/.bin/gemini -p "No tools. Return only the first 12 characters of this Pointify Git commit SHA $GITHUB_SHA" > answer
+          cd "$(mktemp -d)"
+          GEMINI_CLI_TRUST_WORKSPACE=true "$RUNNER_TEMP/cli/node_modules/.bin/gemini" -p "No tools. Return only the first 12 characters of this Pointify Git commit SHA $GITHUB_SHA" > answer
           grep -Fq "$(echo "$GITHUB_SHA" | cut -c1-12)" answer
       - name: Record and read back evidence on the same task
         env:

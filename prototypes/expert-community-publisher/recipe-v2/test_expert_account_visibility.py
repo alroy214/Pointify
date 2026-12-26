@@ -5,8 +5,8 @@ from io import BytesIO
 import json
 import unittest
 
-from firestore_server import Timestamp, decode_fields, fields
-from publication_gateway import BASE, make_publication_wsgi
+from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path
+from publication_gateway import BASE, Unavailable, _eligible_profile_avatar, _read_snapshot, make_publication_wsgi
 
 
 class MemoryFirestore:
@@ -112,6 +112,49 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
         self.assertEqual(response[0][0], 200)
         media = self.db.rows["expertV2PublicMedia/" + json.loads(response[1])["id"]]
         self.assertEqual(media["ownerKey"], self.owner)
+
+    def test_profile_avatar_requires_exact_owned_live_public_png(self):
+        publication_id = "a" * 64
+        path = "expertV2PublicMedia/" + publication_id
+        digest = self.record["sha256"]
+        self.db.rows[path] = self.record | {"ownerKey": self.owner}
+
+        def resolve(uid="local-owner", selected=digest):
+            return _read_snapshot(self.db, lambda tx: _eligible_profile_avatar(
+                self.db, tx, uid, publication_id, selected,
+            ))
+
+        self.assertEqual(resolve(), ("image/png", self.image))
+        for uid, selected in (("other-user", digest), ("local-owner", "0" * 64)):
+            with self.subTest(uid=uid, selected=selected), self.assertRaises(Unavailable):
+                resolve(uid, selected)
+        for override in (
+            {"ownerKey": self.other}, {"ownerKey": None}, {"status": "withdrawn"},
+            {"publicationVisibility": "hidden"}, {"publicationVisibility": "moderationHeld"},
+            {"mime": "image/gif"}, {"payload": b"corrupted"},
+        ):
+            with self.subTest(override=override), self.assertRaises(Unavailable):
+                self.db.rows[path] = self.record | {"ownerKey": self.owner} | override
+                resolve()
+        self.db.rows[path] = dict(self.record)
+        with self.assertRaises(Unavailable):
+            resolve()  # Legacy compatibility never applies to avatar eligibility.
+        self.db.rows[path] = self.record | {"ownerKey": self.owner}
+        marker = "communityAccountVisibility/" + self.owner
+        for state in ("hidden", "erasing", "unknown"):
+            with self.subTest(state=state), self.assertRaises(Unavailable):
+                self.db.rows[marker] = {"state": state}
+                resolve()
+        self.db.rows[marker] = {"state": "visible"}
+        operation = "/".join(native_erasure_operation_path("local-owner"))
+        self.db.rows[operation] = {"state": "erasing"}
+        with self.assertRaises(Unavailable):
+            resolve()
+        self.assertIn(operation, self.db.transaction_reads)
+        del self.db.rows[operation]
+        self.db.rows["config/community"]["publicReadEnabled"] = False
+        with self.assertRaises(Unavailable):
+            resolve()
 
 
 if __name__ == "__main__":

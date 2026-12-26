@@ -56,7 +56,7 @@ class _DryRunDB:
     """Expose only exact read/query operations. Planned writes exist only in memory."""
     prefix = PREFIX
 
-    def __init__(self, db, manifest, key, cutoff, source, *, clock=monotonic):
+    def __init__(self, db, manifest, key, cutoff, source, run_id, *, clock=monotonic):
         if getattr(db, 'prefix', None) != PREFIX:
             raise Unavailable()
         self._db = db
@@ -64,6 +64,7 @@ class _DryRunDB:
         self._key = key
         self._cutoff = cutoff
         self._source = source
+        self._run_id = run_id
         self._clock = clock
         self._deadline = clock() + SECONDS
         self._active = None
@@ -208,8 +209,9 @@ class _DryRunDB:
                 self._check(tx)
                 if writes != [] or type(outcome) is not dict or outcome.get('applied') is not False or outcome.get('wouldWrite') != len(self._plans):
                     raise Unavailable()
-                payload = [self._source, self._cutoff, list(self._manifest.values()), self._evidence, self._plans, outcome]
-                self._commitment = _hmac(self._key, 'pointify-expert-projection-plan-v1', payload)
+                payload = [AUDIENCE, ENVIRONMENT, self._run_id, self._source, self._cutoff,
+                           list(self._manifest.values()), self._evidence, self._plans, outcome]
+                self._commitment = _hmac(self._key, 'pointify-expert-projection-plan-v2', payload)
                 return outcome, []  # No underlying write can occur.
             finally:
                 self._active = None
@@ -236,6 +238,8 @@ def make_expert_projection_review(db_factory, jwks, *, enabled=False, approved_s
 
     All private inputs come from separately reviewed future server configuration.
     Nothing is mounted or provisioned by this module. Never accept apply.
+    Same valid bearer may repeat bounded read-only proof; no nonce or apply authority.
+    Any future apply requires separate review and durable one-time consumption.
     """
     manifest = None
     if (enabled is True and is_match(approved_source, SOURCE_SHA) and is_match(approved_run_id, RUN_ID)
@@ -265,7 +269,7 @@ def make_expert_projection_review(db_factory, jwks, *, enabled=False, approved_s
         except Exception:
             return _reply(start, '400 Bad Request', {'status': 'invalid_request'})
         try:
-            dry = _DryRunDB(db_factory(), manifest, commitment_key, cutoff, approved_source)
+            dry = _DryRunDB(db_factory(), manifest, commitment_key, cutoff, approved_source, approved_run_id)
             summary = reconcile_reviewed_expert_images(dry, reviewed_publications=list(manifest), cutoff=cutoff,
                                                        apply=False, allow_timestamp_repair=True)
             return _reply(start, '200 OK', {'schema': 1, 'status': 'reviewed', 'images': summary['images'],

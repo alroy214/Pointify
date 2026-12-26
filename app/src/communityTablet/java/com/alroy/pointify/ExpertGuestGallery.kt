@@ -161,7 +161,8 @@ internal class ExpertGuestFeed(
 
     fun load(wantedRevision: Int, force: Boolean = false) {
         val active = client ?: return
-        if (pending?.isActive == true || (revision == wantedRevision && !force)) return
+        if (revision == wantedRevision && (!force || refreshing)) return
+        pending?.cancel()
         revision = wantedRevision
         refreshing = true
         pending = scope.launch {
@@ -172,7 +173,7 @@ internal class ExpertGuestFeed(
                     recent = loaded
                 }
             } finally {
-                refreshing = false
+                if (revision == wantedRevision) refreshing = false
             }
         }
     }
@@ -228,7 +229,9 @@ internal fun ExpertGuestGallery(
     val search = rememberExpertLoadedSearch(thumbnails, recent, feed.invalidAnimations, query)
     var selected by remember(feed, motion) { mutableStateOf<ExpertGuestRecipe?>(null) }
     LaunchedEffect(recent, selected) {
-        if (selected != null && recent?.getOrNull()?.contains(selected) != true) selected = null
+        selected?.let { item ->
+            if (recent?.getOrNull()?.contains(item) != true) selected = null
+        }
     }
     val scroll = rememberLazyGridState()
     val open = selected

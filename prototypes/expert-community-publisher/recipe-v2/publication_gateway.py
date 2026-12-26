@@ -10,6 +10,9 @@ from firestore_server import Timestamp, decode_fields, fields, native_erasure_op
 from read_recipe_slot import read_owned_recipe_slot
 
 ID = r"[0-9a-f]{64}"
+PNG = "image/png"
+IMAGE_ORDER_RECEIPTS = "expertV2ImageOrderReceipts"
+ORDER_TIME = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\.(\d{6})Z")
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_BYTES = 262144
 BASE = "/v2/community/expert/"
@@ -151,7 +154,8 @@ def _status(db, uid, job, review, clock):
     if review:
         if state != "ready" or not item or item.get("ownerUid") != uid:
             raise Unavailable()
-        _recent_review(item, clock())
+        now = clock()
+        _recent_review(item, now)
         return {"status": "ready_for_review", **_wire_image(item)}
     if state == "published":
         return {"status": "published", "id": trusted["publicationId"]}
@@ -191,7 +195,29 @@ def _acceptance_receipt(db, uid, job):
             "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
-def _publish(db, uid, job, reviewed, clock):
+def _image_order_receipt(doc_id, image, now):
+    """Only public-safe order metadata; the existing private asset proof remains separate."""
+    from expert_media_ingest import Reject, _verify_actual
+
+    mime, raw = _wire_image(image, binary=True)
+    if mime != PNG or not re.fullmatch(ID, doc_id) or now.tzinfo is None:
+        raise Unavailable()
+    try:
+        _verify_actual(raw, PNG)
+    except Reject:
+        raise Unavailable() from None
+    at = now.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    match = ORDER_TIME.fullmatch(at)
+    if not match:
+        raise Unavailable()
+    seconds, fraction = match.groups()
+    # Same domain and canonical nine fractional digits as firebase_gallery_projection.token.
+    opaque = sha256(f"pointify-direct-gallery-v1\nexpert\n{doc_id}\n{seconds}.{fraction}000Z"
+                    .encode("ascii")).hexdigest()
+    return f"{IMAGE_ORDER_RECEIPTS}/{opaque}", {"schema": 1, "publishedAt": Timestamp(at)}
+
+
+def _publish(db, uid, job, reviewed, clock, *, order_receipts=False):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -233,11 +259,17 @@ def _publish(db, uid, job, reviewed, clock):
             if create:
                 result["currentDocument"] = {"exists": False}
             return result
+        receipt_writes = []
+        if order_receipts and reply["mime"] == PNG:
+            path, order = _image_order_receipt(doc_id, reply, now)
+            reply["publishedAt"] = order["publishedAt"]
+            receipt_writes.append(write(path, order, True))
         db.request("commit", {"transaction": txn, "writes": [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
             write(paths[4], reply, True),
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
+            *receipt_writes,
         ]})
         committed = True
         return doc_id
@@ -309,7 +341,7 @@ def _confirmation(env):
     return data["reviewedSha256"]
 
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc)):
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, order_receipts=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -330,7 +362,9 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 if owner[2] == "acceptance-receipt":
                     result = _acceptance_receipt(db, actor, owner[1])
                 elif method == "POST":
-                    result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                    result = {"status": "published", "id": _publish(
+                        db, actor, owner[1], _confirmation(env), clock, order_receipts=order_receipts
+                    )}
                 else:
                     result = _status(db, actor, owner[1], owner[2] == "review", clock)
                 body = json.dumps(result).encode()

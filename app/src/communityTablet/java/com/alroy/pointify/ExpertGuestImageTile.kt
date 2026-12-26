@@ -42,6 +42,10 @@ internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? =
         active.withPermit { client.credit(record) }
 
+    // No persistent creator cache: each visible composition, and the detail view, re-proves source identity.
+    suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
+        active.withPermit { client.creatorProof(record) }
+
     suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {
         require(record.mime == "image/png")
         return active.withPermit { client.guest(record) }

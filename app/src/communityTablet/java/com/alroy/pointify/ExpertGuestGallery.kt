@@ -41,7 +41,6 @@ import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
 import com.alroy.pointify.community.firebase.readExpertGuestCandidateKind
 import com.alroy.pointify.community.firebase.readExpertGuestCandidates
-import com.alroy.pointify.community.firebase.readExpertGuestCredit
 import com.alroy.pointify.community.firebase.readExpertGuestImagePage
 import com.alroy.pointify.community.firebase.readExpertGuestPng
 import com.alroy.pointify.community.firebase.readExpertGuestRecipe
@@ -51,6 +50,7 @@ import java.io.IOException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -58,6 +58,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONException
 
 internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (this) {
@@ -71,6 +72,7 @@ internal interface ExpertGuestSource {
     suspend fun recent(): List<ExpertGuestRecipe>
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
+    suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? = null
     fun publicMediaLink(record: ExpertGuestRecipe): String
 }
 
@@ -145,10 +147,15 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
 
-    override suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? {
-        val opaqueId = active[record] ?: return null
-        return readExpertGuestCredit(opaqueId, record)
-    }
+    override suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
+        exactActiveExpertCreator(
+            record.mime,
+            record.id,
+            record.digest,
+            { active[record] }
+        ) { id, digest ->
+            withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
+        }
 
     override fun publicMediaLink(record: ExpertGuestRecipe): String =
         error("A Firestore asset is not a public share link.")
@@ -471,6 +478,24 @@ private fun GuestPngCard(
             value = guestRead { thumbnails.credit(item) }.getOrNull()
         }
     }
+    val context = LocalContext.current
+    val proofEnabled = remember(context) {
+        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
+    }
+    val creatorProof by produceState<ExpertSourceCreator?>(
+        null,
+        thumbnails,
+        item,
+        thumbnail?.isSuccess,
+        visible,
+        proofEnabled
+    ) {
+        value = null
+        if (proofEnabled && visible && thumbnail?.isSuccess == true) {
+            value = guestRead { thumbnails.creatorProof(item) }.getOrNull()
+        }
+    }
+    val creatorName = creatorProof?.takeIf { it.matches(item.id, item.digest) }?.name
     ExpertGuestImageTile(
         label = verifiedExpertPngTitle(
             item.mime,
@@ -478,7 +503,7 @@ private fun GuestPngCard(
             thumbnail?.isSuccess == true,
             credit?.title ?: item.publicTitle
         ) ?: stringResource(R.string.expert_v2_card_png, index + 1),
-        creator = credit?.creator,
+        creator = creatorName ?: credit?.creator,
         thumbnail = thumbnail,
         open = open,
         share = share,

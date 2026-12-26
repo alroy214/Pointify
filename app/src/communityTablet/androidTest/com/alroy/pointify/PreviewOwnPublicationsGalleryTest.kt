@@ -13,6 +13,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.community.CatalogCursor
+import com.alroy.pointify.community.CatalogPage
+import com.alroy.pointify.community.CommunityCatalogRepository
+import com.alroy.pointify.community.CommunityCategory
+import com.alroy.pointify.community.GalleryDesign
+import com.alroy.pointify.community.InMemoryGalleryRepository
+import com.alroy.pointify.community.OwnExpertCatalogController
 import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.OwnGalleryDelivery
 import com.alroy.pointify.community.OwnPublication
@@ -32,6 +39,53 @@ private val menuHitTarget = 48.dp
 class PreviewOwnPublicationsGalleryTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun expertHeadingAppearsOnlyWhenTheOwnerHasDesigns() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val heading = context.getString(CommunityR.string.community_own_expert_published)
+        val unavailable = context.getString(CommunityR.string.community_own_expert_unavailable)
+        val firstPage = CompletableDeferred<Unit>()
+        val attempts = AtomicInteger()
+        val expertFixture = object : CommunityCatalogRepository by InMemoryGalleryRepository(emptyList()) {
+            override suspend fun loadOwnerExpertPage(owner: String, cursor: CatalogCursor?): CatalogPage {
+                return when (attempts.incrementAndGet()) {
+                    1 -> { firstPage.await(); CatalogPage(emptyList(), null) }
+                    2 -> error("synthetic Expert catalog failure")
+                    else -> CatalogPage(
+                        listOf(GalleryDesign(
+                            "expert-fixture", owner, "Fixture creator", "Synthetic Expert", "",
+                            CommunityCategory.CLASSIC, 0, null, expertMime = "image/gif",
+                        )),
+                        null,
+                    )
+                }
+            }
+        }
+        val expert = OwnExpertCatalogController(expertFixture, "fixture-owner")
+        val controller = OwnPublicationsController(PublicationFixture(), expertCatalog = expert,
+            expertCatalogExpected = true)
+        try {
+            compose.setContent { MaterialTheme { OwnPublicationsPanel(controller, onBack = {}) } }
+            compose.waitUntil(5_000) { expert.state.value.busy }
+            compose.onNodeWithText(heading).assertDoesNotExist()
+            compose.onNodeWithText(unavailable).assertDoesNotExist()
+            firstPage.complete(Unit)
+            compose.waitUntil(5_000) { expert.state.value.loaded }
+            compose.onNodeWithText(heading).assertDoesNotExist()
+            compose.onNodeWithText(unavailable).assertDoesNotExist()
+            compose.runOnIdle { expert.refresh() }
+            compose.waitUntil(5_000) { expert.state.value.failure != null }
+            compose.onNodeWithText(heading).assertDoesNotExist()
+            compose.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_retry)).performClick()
+            compose.waitUntil(5_000) { expert.state.value.items.isNotEmpty() }
+            compose.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(unavailable).assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { controller.close() }
+        }
+    }
 
     @Test
     fun ownerGalleryShowsAvailableThumbnailsAndHideStillRequiresConfirmation() {

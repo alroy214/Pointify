@@ -4,7 +4,6 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
-import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -23,53 +22,44 @@ class FirebaseExpertImageStars internal constructor(
         state(item, starred)
 
     /** Visible-card invalidation only. The caller must re-read through the existing transaction. */
-    fun observeHints(item: ExpertGuestRecipe): Flow<ExpertImageStarState> = callbackFlow {
+    fun observeHints(item: ExpertGuestRecipe): Flow<ExpertImageStarState> {
         require(item.mime == "image/png")
         require(knownHash.matches(item.id) && knownHash.matches(item.digest))
         check(current())
         val aggregate = db.collection("expertV2Ratings").document(item.id)
         val star = aggregate.collection("stars").document(uid)
-        var count: Int? = null
-        var selected: Boolean? = null
-        fun emitHint() {
-            val observedCount = count ?: return
-            val observedStar = selected ?: return
-            // The two listener notifications can arrive separately. Never display the pair as proof.
-            if (observedCount == 0 && observedStar) return
-            check(current())
-            trySend(ExpertImageStarState(observedCount, observedStar))
-        }
-        val aggregateListener = aggregate.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
-            if (error != null) { close(error); return@addSnapshotListener }
-            if (doc == null || doc.metadata.isFromCache || doc.metadata.hasPendingWrites()) return@addSnapshotListener
-            try {
-                check(current())
-                count = doc.countFor(item.digest)
-                emitHint()
-            } catch (e: Exception) { close(e) }
-        }
-        var starListener: ListenerRegistration? = null
-        try {
-            starListener = star.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
-                if (doc == null || doc.metadata.isFromCache || doc.metadata.hasPendingWrites()) {
-                    return@addSnapshotListener
-                }
-                try {
-                    check(current())
-                    if (doc.exists()) {
-                        check(doc.getString("actorUid") == uid && doc.getString("mediaSha256") == item.digest)
+        return expertStarInvalidationHints(
+            attachCount = { changed, failed ->
+                val listener = aggregate.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+                    if (error != null) { failed(error); return@addSnapshotListener }
+                    if (doc == null || doc.metadata.isFromCache || doc.metadata.hasPendingWrites()) {
+                        return@addSnapshotListener
                     }
-                    selected = doc.exists()
-                    emitHint()
-                } catch (e: Exception) { close(e) }
+                    try {
+                        check(current())
+                        changed(doc.countFor(item.digest))
+                    } catch (e: Exception) { failed(e) }
+                }
+                listener::remove
+            },
+            attachSelected = { changed, failed ->
+                val listener = star.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+                    if (error != null) { failed(error); return@addSnapshotListener }
+                    if (doc == null || doc.metadata.isFromCache || doc.metadata.hasPendingWrites()) {
+                        return@addSnapshotListener
+                    }
+                    try {
+                        check(current())
+                        if (doc.exists()) {
+                            check(doc.getString("actorUid") == uid && doc.getString("mediaSha256") == item.digest)
+                        }
+                        changed(doc.exists())
+                    } catch (e: Exception) { failed(e) }
+                }
+                listener::remove
             }
-            awaitClose { }
-        } finally {
-            aggregateListener.remove()
-            starListener?.remove()
-        }
-    }.distinctUntilChanged()
+        )
+    }
 
     private suspend fun state(item: ExpertGuestRecipe, desired: Boolean?): ExpertImageStarState {
         require(item.mime == "image/png")
@@ -109,6 +99,32 @@ class FirebaseExpertImageStars internal constructor(
 }
 
 data class ExpertImageStarState(val count: Int, val starred: Boolean)
+
+/** Two bounded exact-document listeners produce invalidation hints, never presentation authority. */
+internal fun expertStarInvalidationHints(
+    attachCount: ((Int) -> Unit, (Throwable) -> Unit) -> (() -> Unit),
+    attachSelected: ((Boolean) -> Unit, (Throwable) -> Unit) -> (() -> Unit),
+): Flow<ExpertImageStarState> = callbackFlow {
+    val lock = Any()
+    var count: Int? = null
+    var selected: Boolean? = null
+    fun emitHint() {
+        val observedCount = count ?: return
+        val observedStar = selected ?: return
+        if (observedCount < 0 || (observedCount == 0 && observedStar)) return
+        trySend(ExpertImageStarState(observedCount, observedStar))
+    }
+    val failed: (Throwable) -> Unit = { close(it) }
+    val removeCount = attachCount({ value -> synchronized(lock) { count = value; emitHint() } }, failed)
+    var removeSelected: (() -> Unit)? = null
+    try {
+        removeSelected = attachSelected({ value -> synchronized(lock) { selected = value; emitHint() } }, failed)
+        awaitClose { }
+    } finally {
+        removeCount()
+        removeSelected?.invoke()
+    }
+}.distinctUntilChanged()
 
 private val knownHash = Regex("[0-9a-f]{64}")
 

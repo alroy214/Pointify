@@ -72,22 +72,7 @@ private fun ExpertGuestDetail(
         }
     }
     val context = LocalContext.current
-    val proofEnabled = remember(context) {
-        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
-    }
-    val creatorProof by produceState<ExpertSourceCreator?>(
-        null,
-        thumbnails,
-        record,
-        mediaVerified,
-        proofEnabled
-    ) {
-        value = null
-        if (proofEnabled && mediaVerified && record.mime == "image/png") {
-            value = guestRead { thumbnails.creatorProof(record) }.getOrNull()
-        }
-    }
-    val creator = creatorProof?.takeIf { it.matches(record.id, record.digest) }
+    val creator = rememberVerifiedExpertCreator(thumbnails, record, mediaVerified)
     val title = verifiedExpertPngTitle(
         record.mime,
         record.digest,
@@ -126,6 +111,31 @@ private fun ExpertGuestDetail(
             if (mediaVerified) ExpertDetailActionRow(record, label, capabilities)
         }
     )
+}
+
+@Composable
+private fun rememberVerifiedExpertCreator(
+    thumbnails: ExpertGuestThumbnails,
+    record: ExpertGuestRecipe,
+    mediaVerified: Boolean
+): ExpertSourceCreator? {
+    val context = LocalContext.current
+    val proofEnabled = remember(context) {
+        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
+    }
+    val creatorProof by produceState<ExpertSourceCreator?>(
+        null,
+        thumbnails,
+        record,
+        mediaVerified,
+        proofEnabled
+    ) {
+        value = null
+        if (proofEnabled && mediaVerified && record.mime == "image/png") {
+            value = guestRead { thumbnails.creatorProof(record) }.getOrNull()
+        }
+    }
+    return creatorProof?.takeIf { it.matches(record.id, record.digest) }
 }
 
 internal fun expertSourceCreatorIntent(

@@ -622,7 +622,8 @@ class CommunityViewModel(
             try {
                 val result = boundedSocial { action(id) }
                 require(result.designId == id) { "Mismatched social response" }
-                if (generation == socialRevision) {
+                if (!closed && generation == socialRevision) {
+                    homeStarRetryTargets.remove(id)
                     val now = mutable.value
                     val committed = now.withCardStar(id, result.starred, result.rating)
                     val detail = if (refreshAfterCommit) committed.social ?: result else result
@@ -649,19 +650,21 @@ class CommunityViewModel(
         viewModelScope.launch {
             try {
                 val detail = boundedSocial { socialRepository.loadSocial(id) }
-                if (generation == socialRevision && detail.designId == id) {
+                if (!closed && generation == socialRevision && detail.designId == id) {
                     val now = mutable.value
                     val confirmed = now.social ?: return@launch
                     if (confirmed.designId != id || confirmed.viewerId != detail.viewerId ||
                         confirmed.creatorId != detail.creatorId) return@launch
                     // The post-commit read is for reactions/comments only. A stale response must
                     // not replace the atomic star state from setStar or mark another request idle.
-                    mutable.value = now.copy(social = confirmed.copy(
+                    val merged = confirmed.copy(
                         comments = detail.comments,
                         reaction = detail.reaction,
                         reactionCounts = detail.reactionCounts,
                         reactionsAvailable = detail.reactionsAvailable,
-                    ))
+                    )
+                    mutable.value = now.copy(social = merged)
+                    cacheDetail(merged)
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { /* The successful star is independent of this presentation refresh. */ }

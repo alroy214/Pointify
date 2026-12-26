@@ -109,7 +109,9 @@ private fun ExpertGuestDetail(
         },
         metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
         actions = {
-            if (mediaVerified) ExpertDetailActionRow(record, label, capabilities)
+            if (mediaVerified) {
+                ExpertDetailActionRow(record, label, capabilities, thumbnails.starSnapshots)
+            }
         }
     )
 }
@@ -227,7 +229,8 @@ private fun ExpertDetailArtwork(
 private fun ExpertDetailActionRow(
     record: ExpertGuestRecipe,
     label: String,
-    capabilities: ExpertDetailCapabilities
+    capabilities: ExpertDetailCapabilities,
+    snapshots: ExpertStarSnapshots
 ) {
     if (capabilities.favorite == null && capabilities.share == null && capabilities.stars == null) {
         return
@@ -253,7 +256,7 @@ private fun ExpertDetailActionRow(
             null
         },
         star = capabilities.stars?.let { stars ->
-            { ExpertImageStarButton(record, stars) }
+            { ExpertImageStarButton(record, stars, snapshots = snapshots) }
         }
     )
 }

@@ -99,6 +99,10 @@ internal fun CommunityStudioScope(
             state.firestoreExpertImagePagingEnabled
         )
     }
+    val savedState by store.states.collectAsStateWithLifecycle(initialValue = null)
+    val savedProfiles = savedState?.saved.orEmpty()
+    val libraryLabels = linkedLibraryLabels(state, savedProfiles)
+    val currentProfiles = savedProfiles.associateBy { it.id }
     val canShareRecipe = config?.expertRecipeQueueEnabled == true &&
         state.recipePublicationOrigin != null && owner != null
     val recipeShare = if (canShareRecipe) state::openExpertShare else null
@@ -115,7 +119,10 @@ internal fun CommunityStudioScope(
             editorVectorCommunityState(state, profile, exact)
                 ?: editorExpertCommunityState(state, profile, exact)
         },
-        LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
+        LocalPublishedLibraryResolver provides { profiles ->
+            val exactIds = profiles.filter { currentProfiles[it.id] == it }.map { it.id }.toSet()
+            libraryLabels.filterKeys { it in exactIds }
+        },
         LocalExpertDraftPublication provides state::draftPublication,
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {

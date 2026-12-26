@@ -473,9 +473,11 @@ private fun GuestPngCard(
             value = guestRead { thumbnails.credit(item) }.getOrNull()
         }
     }
-    val creatorProof by produceState<ExpertSourceCreator?>(null, thumbnails, item, thumbnail?.isSuccess, visible) {
+    val context = LocalContext.current
+    val proofEnabled = remember(context) { loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true }
+    val creatorProof by produceState<ExpertSourceCreator?>(null, thumbnails, item, thumbnail?.isSuccess, visible, proofEnabled) {
         value = null
-        if (visible && thumbnail?.isSuccess == true) {
+        if (proofEnabled && visible && thumbnail?.isSuccess == true) {
             value = guestRead { thumbnails.creatorProof(item) }.getOrNull()
         }
     }

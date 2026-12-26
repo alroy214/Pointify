@@ -946,6 +946,62 @@ class SharedCreatorPublicationTest(unittest.TestCase):
                     invoke(db, callback, "finalize", body_override=body, render=renderer)
                     self.assertEqual(exact.call_count, 2 if mode == "success" else 1)
 
+    def test_separate_exact_run7_triangle_owner_redrive_preserves_source_and_consumes_once(self):
+        from hashlib import sha256
+        from regular_event_runtime import _typed_post_commit
+        import regular_downstream_outcome as outcome
+        for mode in ("disabled", "wrong-source", "wrong-target", "proof-fails", "post-claim-fails", "success"):
+            with self.subTest(mode=mode):
+                db = self.new_fixture()
+                exact, retirement = Mock(return_value=True), Mock(return_value=True)
+                writer = lambda _: db
+                ordinary = _typed_post_commit(db, exact, retirement, write_db_factory=writer)
+                renderer = Mock(side_effect=fixture_render)
+                self.assertEqual(invoke(db, ordinary, "finalize", creator_enrollment=True,
+                                        finalize_receipt=True, render=renderer)[1]["delivery"], "accepted")
+                event = exact.call_args.args[0]
+                raw = event.dispatch_inputs()["event"]
+                original = dict(db.rows)
+                source = None if mode == "disabled" else ("a"*40 if mode == "wrong-source" else outcome.TRIANGLE_SOURCE)
+                postcheck = Mock(return_value=True)
+                proof = Mock(return_value=postcheck)
+                if mode == "proof-fails": proof.side_effect = ValueError("unverified exact old run")
+                if mode == "post-claim-fails": postcheck.side_effect = ValueError("ambiguous post-claim source")
+                body = {"incarnation": INCARNATION, "deliveryReceipt": 1}
+                with (patch.object(outcome,"TRIANGLE_STEM", "cursor-"+"f"*64 if mode == "wrong-target" else event.metadata["stem"]),
+                      patch.object(outcome,"TRIANGLE_ALIAS", event.metadata["creatorAlias"]),
+                      patch.object(outcome,"TRIANGLE_PNG",sha256(event.png).hexdigest()),
+                      patch.object(outcome,"TRIANGLE_PROFILE",sha256(event.profile).hexdigest())):
+                    with self.assertRaises(ValueError):
+                        outcome.verify_review_mutation_grant(db,raw,outcome.TRIANGLE_SOURCE,outcome.TRIANGLE_RUN_ID)
+                    callback = _typed_post_commit(db, exact, retirement, write_db_factory=writer,
+                        triangle_source=source, triangle_preflight=proof)
+                    self.assertEqual(invoke(db,callback,"finalize",body_override={"incarnation":"1797724801:0","deliveryReceipt":1})[0],"409 Conflict")
+                    proof.assert_not_called()
+                    result = invoke(db, callback, "finalize", body_override=body, render=renderer)
+                    rows = [v.fields for k,v in db.rows.items() if k[0] == outcome.COLLECTION]
+                    self.assertEqual({k:v for k,v in db.rows.items() if k[0] != outcome.COLLECTION}, original)
+                    self.assertEqual(renderer.call_count,1);retirement.assert_not_called()
+                    if mode not in ("post-claim-fails","success"):
+                        self.assertEqual(rows,[]);exact.assert_called_once()
+                        self.assertEqual(proof.call_count,1 if mode == "proof-fails" else 0)
+                        continue
+                    self.assertEqual(len(rows),1)
+                    self.assertEqual((rows[0]["phase"],rows[0]["firstRunId"],rows[0]["triangleNextSource"]),
+                                     ("redrive_claimed",outcome.TRIANGLE_RUN_ID,outcome.TRIANGLE_SOURCE))
+                    self.assertNotIn("historicalNextSource",rows[0]);proof.assert_called_once();postcheck.assert_called_once()
+                    self.assertEqual(exact.call_count,2 if mode == "success" else 1)
+                    self.assertEqual(result[1]["delivery"],"accepted" if mode == "success" else "pending")
+                    if mode == "success":
+                        newer = str(int(outcome.TRIANGLE_RUN_ID)+1)
+                        with self.assertRaises(ValueError):
+                            outcome.record_verified_workflow_phase(db,raw,"b"*40,newer,"begun")
+                        self.assertTrue(outcome.record_verified_workflow_phase(db,raw,outcome.TRIANGLE_SOURCE,newer,"begun"))
+                        self.assertTrue(outcome.record_verified_workflow_phase(db,raw,outcome.TRIANGLE_SOURCE,newer,"mutation_started"))
+                        self.assertTrue(outcome.verify_review_mutation_grant(db,raw,outcome.TRIANGLE_SOURCE,newer))
+                    invoke(db,callback,"finalize",body_override=body,render=renderer)
+                    self.assertEqual(exact.call_count,2 if mode == "success" else 1)
+
     def test_review_mutation_grant_checks_current_exact_phase_without_blocking_legacy(self):
         from hashlib import sha256
         from regular_event_runtime import _typed_post_commit

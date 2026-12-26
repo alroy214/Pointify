@@ -24,7 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,7 +96,7 @@ internal fun CommunityFavoriteAction(
     useVisibleVector: Boolean = false
 ) {
     val localId = remember(design.id) { communityLocalId(design.id) }
-    val local by host.store.states.collectAsState(initial = null)
+    val local by host.store.states.collectAsStateWithLifecycle(initialValue = null)
     val isSaved = local?.saved?.any { it.id == localId } == true
     val favorite = localId in local?.favorites.orEmpty()
     var pending by remember(design.id) { mutableStateOf<Boolean?>(null) }
@@ -290,11 +290,13 @@ private fun ShowcaseStar(
     available: Boolean,
     inGallery: Boolean
 ) {
+    val known = ui?.homeStars?.containsKey(design.id) == true
     val starred = ui?.homeStars?.get(design.id) == true
+    val checking = design.id in ui?.homeStarChecking.orEmpty()
     val pending = design.id in ui?.homeStarBusy.orEmpty()
     val failed = design.id in ui?.homeStarFailures.orEmpty()
     val stamp = ui?.homeStarCommits?.get(design.id) ?: 0
-    LaunchedEffect(controller, design.id, starred, available, inGallery) {
+    LaunchedEffect(controller, design.id, known, available, inGallery) {
         if (available) controller.ensureCardStar(design.id, inGallery)
     }
     val toggle = {
@@ -311,6 +313,7 @@ private fun ShowcaseStar(
             design,
             starred,
             pending,
+            checking,
             stamp,
             enabled = controller.canInteract && available,
             toggle = toggle
@@ -331,6 +334,7 @@ private fun StarButton(
     design: GalleryDesign,
     starred: Boolean,
     pending: Boolean,
+    checking: Boolean,
     stamp: Int,
     enabled: Boolean,
     toggle: () -> Unit
@@ -341,6 +345,7 @@ private fun StarButton(
     val stateLabel = stringResource(
         when {
             pending -> R.string.community_card_star_saving
+            checking -> R.string.expert_image_star_checking
             starred -> R.string.community_card_star_saved
             else -> R.string.community_card_star_not_selected
         }
@@ -354,7 +359,7 @@ private fun StarButton(
     val savedScale = confirmedStarScale(design.id, stamp, starred)
     TextButton(
         onClick = toggle,
-        enabled = enabled && !pending,
+        enabled = enabled && !pending && !checking,
         interactionSource = interaction,
         contentPadding = PaddingValues(horizontal = 2.dp),
         modifier = Modifier.testTag("community-card-star-${design.id}").semantics {
@@ -371,7 +376,7 @@ private fun StarButton(
                     scaleY = scaleX
                 }
             ) {
-                StarGlyph(starred, pending, enabled)
+                StarGlyph(starred, pending || checking, enabled)
                 Text(design.rating.toString())
             }
             CommunityActionCaption(R.string.community_card_star_label)

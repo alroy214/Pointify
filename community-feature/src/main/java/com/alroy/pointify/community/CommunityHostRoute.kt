@@ -114,6 +114,18 @@ fun CommunityHostRoute(
                 } else if (showAccountEntry) {
                     CommunityAccountEntry(account, googleAvailable, Modifier.align(Alignment.End))
                 }
+                if (session != null && !state.busy && !openFailed &&
+                    state.status == CommunityAccountStatus.VERIFIED && session.gallery.canInteract
+                ) {
+                    val galleryUi by session.gallery.state.collectAsStateWithLifecycle()
+                    if (galleryUi.screen == CommunityScreen.GALLERY) {
+                        androidx.compose.material3.TextButton(
+                            onClick = session.moderation::openHiddenCreators,
+                            modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp)
+                                .testTag("community-gallery-hidden-creators"),
+                        ) { Text(stringResource(R.string.community_hidden_creators)) }
+                    }
+                }
                 when {
                     session != null -> galleryState.SaveableStateProvider("discover") {
                         CommunityGalleryRoute(

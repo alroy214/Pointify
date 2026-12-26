@@ -685,6 +685,75 @@ class CurrentReviewTest(unittest.TestCase):
                 receiver.prove_historical_prewrite_absence(raw + " ", self.source, self.native, self)
         self.assertEqual(self.calls, [])  # no token mint, PR or asset mutation
 
+    def test_triangle_exact_terminal_proof_and_distinct_readonly_actions_scope(self):
+        raw=receiver.canonical(self.wire)
+        path="/actions/runs/"+receiver.TRIANGLE_RUN_ID
+        ring="/actions/runs/"+receiver.HISTORICAL_RUN_ID
+        run={"id":int(receiver.TRIANGLE_RUN_ID),"run_number":7,"run_attempt":1,"event":"workflow_dispatch",
+             "status":"completed","conclusion":"failure","head_branch":"main","head_sha":self.source,
+             "path":".github/workflows/community-cursor-library-event.yml",
+             "actor":{"id":int(ACTOR_ID),"login":"pointify-gallery-events[bot]"},
+             "triggering_actor":{"id":int(ACTOR_ID)},"repository":{"id":REPO_ID},"head_repository":{"id":REPO_ID}}
+        expected={"prove-dispatch":(160443212786,"success"),"stage-and-review-current-regular":(160443569066,"failure"),
+                  "stage-public-gallery":(160443569788,"skipped"),"plan-typed-regular-candidate":(160443570899,"skipped")}
+        jobs=[{"name":name,"id":ident,"run_id":int(receiver.TRIANGLE_RUN_ID),"status":"completed","conclusion":conclusion}
+              for name,(ident,conclusion) in expected.items()]
+        env=receiver.SCOPE|{receiver.TRIANGLE_REDRIVE_SOURCE:self.source,receiver.CURRENT_CONTENTS_READ_V1:"1"}
+        seen=[]
+        token="ghs_"+"Q"*40
+        def fake(req,timeout):
+            seen.append((req.get_method(),req.full_url))
+            if req.full_url==INSTALL:
+                self.assertEqual(json.loads(req.data),{"repository_ids":[REPO_ID],"permissions":{"actions":"read","contents":"read"}})
+                answer={"token":token,"permissions":{"actions":"read","contents":"read","metadata":"read"},
+                        "repositories":[{"id":REPO_ID,"full_name":REPOSITORY}]};status=201
+            else:
+                self.assertIn(req.full_url,(receiver.REPO+path,receiver.REPO+path+"/attempts/1/jobs?per_page=100"))
+                self.assertEqual(req.get_header("Authorization"),"Bearer "+token)
+                answer={"observed":len(seen)};status=200
+            reply=BytesIO(json.dumps(answer).encode("ascii"));reply.status=status
+            reply.geturl=lambda:req.full_url
+            reply.headers={"X-RateLimit-Resource":"core","X-RateLimit-Limit":"5000","X-RateLimit-Remaining":"100"}
+            return reply
+        def reader(e=env): return receiver.PublicGithub(request=fake,historical_env=e,load_key=lambda:b"synthetic",clock=lambda:1000)
+        original_get=self.get
+        def get(p,*,missing=False):
+            if p==path:return run
+            if p==path+"/attempts/1/jobs?per_page=100":return {"total_count":len(jobs),"jobs":jobs}
+            return original_get(p,missing=missing)
+        def begin(wire,source,receipt):
+            self.assertEqual((wire,source,receipt),(raw,self.source,self.receipt))
+        with (patch.object(receiver,"TRIANGLE_SOURCE",self.source),patch.object(receiver,"TRIANGLE_ALIAS",self.alias),
+              patch.object(receiver,"TRIANGLE_STEM",self.stem),patch.object(receiver,"TRIANGLE_PNG",sha256(self.png).hexdigest()),
+              patch.object(receiver,"TRIANGLE_PROFILE",sha256(self.profile).hexdigest()),patch.object(receiver.jwt,"encode",return_value="synthetic-assertion")):
+            for bad in ({},env|{receiver.TRIANGLE_REDRIVE_SOURCE:"f"*40},env|{receiver.CURRENT_CONTENTS_READ_V1:"0"},env|{"RENDER_SERVICE_ID":"wrong"}):
+                with self.assertRaises(ValueError):reader(bad).begin_triangle_actions(raw,self.source,self.receipt)
+            wrong=dict(self.receipt, pngSha256="f"*64)
+            with self.assertRaises(ValueError):reader().begin_triangle_actions(raw,self.source,wrong)
+            actual=reader();actual.begin_triangle_actions(raw,self.source,self.receipt)
+            for denied in (ring,path+"/attempts/2/jobs?per_page=100","/actions/runs/0"):
+                with self.assertRaises(ValueError):actual.get(denied)
+            self.assertEqual(seen,[])
+            actual.get(path);actual.get(path+"/attempts/1/jobs?per_page=100")
+            self.assertEqual(sum(url==INSTALL for _,url in seen),1)
+            with patch.object(self,"get",side_effect=get), patch.object(self,"begin_triangle_actions",side_effect=begin,create=True):
+                with self.assertRaises(ValueError):receiver.prove_triangle_begin_failure_absence(raw,self.source,self.native,self)
+                self.assets_rows=[]
+                postcheck=receiver.prove_triangle_begin_failure_absence(raw,self.source,self.native,self)
+                self.assertTrue(postcheck());self.assertEqual(len(self.rate_checks),1)
+                for field,bad in (("status","in_progress"),("run_attempt",2),("head_sha","f"*40),("actor",{"id":0,"login":"other"})):
+                    old=run[field];run[field]=bad
+                    with self.assertRaises(ValueError):receiver.prove_triangle_begin_failure_absence(raw,self.source,self.native,self)
+                    run[field]=old
+                jobs[1]["id"]=0
+                with self.assertRaises(ValueError):postcheck()
+                jobs[1]["id"]=160443569066
+                self.branch_exists=True
+                with self.assertRaises(ValueError):postcheck()
+                self.branch_exists=False;self.main="f"*40
+                with self.assertRaises(ValueError):postcheck()
+        self.assertEqual(self.calls,[])
+
     def test_normal_review_does_not_mint_until_exact_review_grant(self):
         seen = []
         def deny(db, raw, source, run_id):

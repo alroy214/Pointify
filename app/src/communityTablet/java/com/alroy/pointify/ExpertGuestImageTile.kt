@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Drawable
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 private const val THUMBNAIL_CACHE_SIZE = 8
+private const val DETAIL_CACHE_SIZE = 4
 private const val THUMBNAIL_MAX_SOURCE_SIDE = 512
 private const val THUMBNAIL_TARGET_SIDE = 128
 
@@ -38,6 +40,20 @@ private const val THUMBNAIL_TARGET_SIDE = 128
 internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     private val cache = LruCache<ExpertGuestRecipe, Bitmap>(THUMBNAIL_CACHE_SIZE)
     private val active = Semaphore(2)
+    private val detailCache = LruCache<ExpertGuestRecipe, Drawable.ConstantState>(DETAIL_CACHE_SIZE)
+
+    fun cachedThumbnail(record: ExpertGuestRecipe): Bitmap? = cache.get(record)
+
+    fun cachedDetail(record: ExpertGuestRecipe): Drawable? = detailCache.get(record)?.newDrawable()
+
+    suspend fun loadDetail(
+        record: ExpertGuestRecipe,
+        decode: suspend (ByteArray) -> Drawable
+    ): Drawable = active.withPermit {
+        cachedDetail(record) ?: decode(client.guest(record)).also { drawable ->
+            drawable.constantState?.let { detailCache.put(record, it) }
+        }
+    }
 
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? =
         active.withPermit { client.credit(record) }

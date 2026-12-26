@@ -15,7 +15,8 @@ from firestore_server import gallery_deadline_scope
 from gallery_event_app_sender import ACTOR_ID, FLAG as SENDER_FLAG, SCOPE, make_gallery_event_sender
 from regular_event_v2_adapter import _decode, prepare_from_committed, receive_current
 from regular_downstream_outcome import (HISTORICAL_WIRE_SHA256, HISTORICAL_SOURCE,
-    claim_verified_owner_redrive, claim_verified_historical_owner_redrive)
+    claim_verified_owner_redrive, claim_verified_historical_owner_redrive,
+    TRIANGLE_SOURCE, triangle_exact_event, claim_verified_triangle_owner_redrive)
 from regular_firestore_contract import (MAX_REGULAR_PROFILE_BYTES, CommittedRegularChoice,
     CommittedRegularDispatch, _hex, _observe_regular_delivery)
 from regular_gallery_github_library import verify_library_event_writer
@@ -25,6 +26,7 @@ ROUTE = "/api/expert/v2/gallery/library-current-regular-event"
 FLAG = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2"
 TYPED_SENDER_FLAG = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2_TYPED_SENDER"
 HISTORICAL_REVIEWED_SOURCE = "POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_REDRIVE_SOURCE"
+TRIANGLE_REVIEWED_SOURCE = "POINTIFY_RENDER_GALLERY_TRIANGLE_BEGIN_FAILURE_REDRIVE_SOURCE"
 _READ_SECONDS = 40
 _MAX_REQUEST = 768
 
@@ -60,7 +62,8 @@ def configured_exact_regular_sender(db, env=None, *, preview_enabled=False):
 
 
 def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=None,
-                       historical_source=None, historical_preflight=None, write_db_factory=None):
+                       historical_source=None, historical_preflight=None, write_db_factory=None,
+                       triangle_source=None, triangle_preflight=None):
     """Route only the private chosen pending revision, no exception fallback."""
     def proof_db():
         return db if proof_db_factory is None else proof_db_factory()
@@ -100,11 +103,14 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
                 raw = candidate.dispatch_inputs()["event"]
                 historic = (historical_source is not None and type(raw) is str and raw.isascii()
                             and sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256)
-                if historic:
-                    if not callable(historical_preflight):
+                triangle = (not historic and triangle_source == TRIANGLE_SOURCE and triangle_exact_event(candidate))
+                if historic or triangle:
+                    preflight = historical_preflight if historic else triangle_preflight
+                    source = historical_source if historic else triangle_source
+                    if not callable(preflight):
                         return None
                     # External terminal-run and absence proof occurs BEFORE the one-use CAS.
-                    recheck_after_claim = historical_preflight(raw, historical_source, proof_db)
+                    recheck_after_claim = preflight(raw, source, proof_db)
                     if not callable(recheck_after_claim):
                         return None
             # The proof scope is strictly read-only. A separate exact bounded
@@ -112,6 +118,8 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
             writer = write_db_factory(raw)
             if historic:
                 claimed = claim_verified_historical_owner_redrive(writer, stable, raw, historical_source)
+            elif triangle:
+                claimed = claim_verified_triangle_owner_redrive(writer, stable, raw, triangle_source)
             else:
                 claimed = claim_verified_owner_redrive(writer, stable, raw)
         except Exception:
@@ -124,7 +132,7 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
             # Full absence was double-bracketed before claim. Fresh exact source
             # above plus terminal old-run/current-ref recheck protects dispatch;
             # the protected workflow independently rechecks live target writes.
-            if historic and recheck_after_claim() is not True:
+            if (historic or triangle) and recheck_after_claim() is not True:
                 return "pending"
             # One outbound attempt only. Unknown/rejected outcomes remain consumed.
             accepted = exact_sender(fresh) is True
@@ -150,6 +158,9 @@ def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_
     historical_source = (approved if type(approved) is str and re.fullmatch(r"[a-f0-9]{40}", approved)
                          and approved != HISTORICAL_SOURCE
                          and env.get("POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1") == "1" else None)
+    triangle_source = (TRIANGLE_SOURCE if env.get(TRIANGLE_REVIEWED_SOURCE) == TRIANGLE_SOURCE
+                       and env.get("POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1") == "1"
+                       and env.get("POINTIFY_RENDER_GALLERY_CURRENT_CONTENTS_READ_V1") == "1" else None)
     def historical_preflight(raw, source, open_db):
         # Lazy import avoids the existing receiver -> runtime dependency cycle.
         from gallery_event_review_receiver import PublicGithub, prove_historical_prewrite_absence
@@ -157,10 +168,17 @@ def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_
             with gallery_deadline_scope(monotonic() + _READ_SECONDS):
                 return _result(receive_current(open_db(), wire, enabled=True))
         return prove_historical_prewrite_absence(raw, source, native, PublicGithub())
+    def triangle_preflight(raw, source, open_db):
+        from gallery_event_review_receiver import PublicGithub, prove_triangle_begin_failure_absence
+        def native(wire):
+            with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                return _result(receive_current(open_db(), wire, enabled=True))
+        return prove_triangle_begin_failure_absence(raw, source, native, PublicGithub())
     return _typed_post_commit(db, make_gallery_event_sender(exact_regular=True), retirement_sender,
                               proof_db_factory=proof_db_factory, historical_source=historical_source,
                               historical_preflight=historical_preflight if historical_source else None,
-                              write_db_factory=write_db_factory)
+                              write_db_factory=write_db_factory, triangle_source=triangle_source,
+                              triangle_preflight=triangle_preflight if triangle_source else None)
 
 
 def _request(env):

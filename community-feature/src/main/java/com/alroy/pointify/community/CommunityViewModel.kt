@@ -161,6 +161,17 @@ class CommunityViewModel(
                         val changed = now.homeStarCommits[item.id] != commitsAtStart[item.id]
                         if (changed) ratings[item.id]?.let { item.copy(rating = it.rating) } ?: item else item
                     }
+                    val changedStars = page.designs.filter { item ->
+                        val previous = ratings[item.id]
+                        previous != null && previous.rating != item.rating &&
+                            item.id !in now.homeStarBusy &&
+                            now.homeStarCommits[item.id] == commitsAtStart[item.id]
+                    }.map { it.id }.toSet()
+                    // Only changed ratings need exact viewer-state hydration; stable cards keep their state.
+                    changedStars.forEach { id ->
+                        homeStarJobs[id]?.cancel()
+                        cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
+                    }
                     val firstPage = committedRatings(page.firstPage)
                     recentPages[query] = firstPage
                     if (defaultQuery) homeLoadedAt = System.nanoTime()
@@ -169,6 +180,7 @@ class CommunityViewModel(
                         designs = mergeCatalog(emptyList(), committedRatings(page.designs)), loadState = GalleryLoadState.Ready,
                         refreshing = false),
                         canLoadMore = cursor != null,
+                        homeStars = now.homeStars - changedStars,
                         homeCatalog = if (defaultQuery) firstPage else now.homeCatalog,
                         homeFailure = if (defaultQuery) null else now.homeFailure,
                         publicCatalog = if (defaultQuery) publicCatalog else now.publicCatalog)

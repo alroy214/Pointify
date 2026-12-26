@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -85,7 +86,9 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
     override val canShare = false
     private var active: Map<ExpertGuestRecipe, String> = emptyMap()
 
-    override suspend fun recent(): List<ExpertGuestRecipe> = coroutineScope {
+    override suspend fun recent(): List<ExpertGuestRecipe> = recentIf { true }
+
+    suspend fun recentIf(accept: () -> Boolean): List<ExpertGuestRecipe> = coroutineScope {
         val candidates = readExpertGuestCandidates()
         val visible = candidates.chunked(4).flatMap { group ->
             group.map { opaqueId ->
@@ -102,6 +105,7 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         check(experts.isEmpty() || records.isNotEmpty())
         check(records.map { it.first.id }.toSet().size == records.size)
         currentCoroutineContext().ensureActive()
+        check(accept())
         active = records.toMap()
         records.map { it.first }
     }
@@ -119,7 +123,7 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         }
 
     /** Stage the complete previously loaded window before replacing the active exact records. */
-    suspend fun refreshPages(count: Int): ExpertImageWindow {
+    suspend fun refreshPages(count: Int, accept: () -> Boolean = { true }): ExpertImageWindow {
         val staged = FirestoreExpertGuestSource()
         val usedCursors = mutableSetOf<String>()
         val records = mutableListOf<ExpertGuestRecipe>()
@@ -133,6 +137,7 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             pages++
         } while (cursor != null && pages < count)
         currentCoroutineContext().ensureActive()
+        check(accept())
         active = staged.active
         return ExpertImageWindow(records, cursor, pages, usedCursors)
     }
@@ -164,6 +169,28 @@ internal class ExpertGuestFeed(
         private set
     private var revision: Int? = null
     private var pending: Job? = null
+    private var visibleMotion: CommunityMotion? = null
+
+    fun setVisibleMotion(motion: CommunityMotion?) { visibleMotion = motion }
+
+    suspend fun reconcileVisible() {
+        val motion = visibleMotion ?: return
+        if (motion == CommunityMotion.IMAGES && images != null) {
+            images.reconcileQuiet { visibleMotion == motion }
+            return
+        }
+        val active = client ?: return
+        if (refreshing || recent?.isSuccess != true) return
+        val expected = revision
+        val accept = { visibleMotion == motion && revision == expected && !refreshing }
+        val result = guestRead {
+            if (active is FirestoreExpertGuestSource) active.recentIf(accept) else active.recent()
+        }
+        if (accept() && result.isSuccess && result != recent) {
+            invalidAnimations = emptySet()
+            recent = result
+        }
+    }
 
     fun load(wantedRevision: Int, force: Boolean = false) {
         val active = client ?: return
@@ -221,6 +248,10 @@ internal fun ExpertGuestGallery(
     motion: CommunityMotion,
     stars: FirebaseExpertImageStars? = null
 ) {
+    DisposableEffect(feed, motion) {
+        feed.setVisibleMotion(motion)
+        onDispose { feed.setVisibleMotion(null) }
+    }
     val images = feed.images.takeIf { motion == CommunityMotion.IMAGES }
     LaunchedEffect(feed, images, revision) {
         if (images != null) images.refresh(revision) else feed.load(revision)

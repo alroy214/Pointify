@@ -7,12 +7,16 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 
+private const val NAVIGATION_PRESS_TINT = .10f
+private const val NAVIGATION_FOCUS_TINT = .08f
+private const val NAVIGATION_HOVER_TINT = .04f
+
 // Only the selected capsule travels. Press/hover/focus use a local, static tint.
 internal fun navigationFeedbackAlpha(pressed: Boolean, hovered: Boolean, focused: Boolean): Float =
     when {
-        pressed -> .10f
-        focused -> .08f
-        hovered -> .04f
+        pressed -> NAVIGATION_PRESS_TINT
+        focused -> NAVIGATION_FOCUS_TINT
+        hovered -> NAVIGATION_HOVER_TINT
         else -> 0f
     }
 

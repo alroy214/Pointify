@@ -160,7 +160,7 @@ internal data class ExpertSourceCreator(
     val name: String
 ) {
     fun matches(id: String, sha256: String): Boolean = publicationId == id && digest == sha256 &&
-            PublicCreatorLink.validOpaqueId(alias) && expertCreatorName.matches(name)
+        PublicCreatorLink.validOpaqueId(alias) && expertCreatorName.matches(name)
 }
 
 // Match the finite canonical enrollment handle grammar, not an arbitrary display title.

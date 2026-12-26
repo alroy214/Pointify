@@ -82,6 +82,7 @@ internal class NativeHostState(
     }
     var pendingVectorShare by mutableStateOf<NativeVectorShare?>(null)
     var libraryLinkRevision by mutableIntStateOf(0)
+    var librarySurfaceVisible by mutableStateOf(false)
     fun retryPublication(profile: SavedPointer): (() -> Unit)? =
         owner?.expertSubmissionOwner()?.let { studioShares.retry(it, profile) }
 

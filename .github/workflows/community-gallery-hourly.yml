@@ -7,9 +7,9 @@ on:
         required: false
         default: expert
         type: choice
-        options: [expert, regular, catalog-proof]
+        options: [expert, regular, expert-event, catalog-proof]
       gallery_operation:
-        description: Opaque Regular stable selector (leave blank for an ordinary refresh)
+        description: Opaque committed wake selector (leave blank for an ordinary refresh)
         required: false
         type: string
   push:
@@ -106,7 +106,10 @@ jobs:
     needs: prepare-regular-event
     if: >-
       github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'regular' &&
+      always() && !cancelled() &&
+      github.event_name == 'workflow_dispatch' && inputs.gallery_operation != '' &&
+      ((inputs.gallery_kind == 'regular' && needs.prepare-regular-event.result == 'success') ||
+       inputs.gallery_kind == 'expert-event') &&
       vars.POINTIFY_TOP_THREE_GALLERY_EVENT_ACTIVE == '1'
     environment: pointify-preview-gallery-top-three-readonly
     permissions:
@@ -121,14 +124,20 @@ jobs:
       - name: Recheck the complete snapshot and stage the managed Gallery candidate
         env:
           GH_TOKEN: ${{ github.token }}
+          GALLERY_WAKE: ${{ inputs.gallery_operation }}
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: |
           python3 - <<'PY'
           import os
+          import re
           from firebase_gallery_catalog import Unavailable
           from prepare_top_three_gallery_review import publish_current_catalog
           from publish_github_gallery import GitHub
 
+          # A wake selector is never data authority. Request the same complete,
+          # independently current authoritative snapshot for both kinds.
+          if re.fullmatch(r"[a-f0-9]{64}", os.environ.get("GALLERY_WAKE", "")) is None:
+              raise SystemExit("Invalid Gallery wake selector.")
           try:
               github = GitHub(os.environ["GH_TOKEN"], os.environ["GITHUB_SHA"])
               readme, _ = github.readme()

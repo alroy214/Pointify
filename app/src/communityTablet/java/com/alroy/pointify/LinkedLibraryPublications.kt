@@ -7,7 +7,7 @@ import android.net.NetworkCapabilities
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +50,7 @@ internal fun linkedLibraryLabels(
     profiles: List<SavedPointer>
 ): Map<String, Int> {
     val owner = state.owner
-    val account = owner?.account?.state?.collectAsState()?.value
+    val account = owner?.account?.state?.collectAsStateWithLifecycle()?.value
     val uid = if (account != null && !account.busy) owner?.expertSubmissionOwner() else null
     val controller = state.controllers?.ownPublications
     val labels = if (uid != null && controller != null) {
@@ -75,24 +75,27 @@ private fun LinkedLibraryLabelsForOwner(
     reachable: Boolean
 ): Map<String, Int> {
     val context = LocalContext.current
-    var links by remember(context, uid, profiles) {
+    var links by remember(context, uid) {
         mutableStateOf<Map<String, LocalPublicationLink>>(emptyMap())
     }
     val linkRevision = state.libraryLinkRevision
     LaunchedEffect(context, uid, profiles, linkRevision) {
         links = withContext(Dispatchers.IO) { readLinks(context, uid, profiles, state.bridge) }
     }
-    val snapshot by controller.state.collectAsState()
-    var refreshed by remember(uid, controller, reachable, links) { mutableStateOf(false) }
-    LaunchedEffect(uid, controller, reachable, links) {
-        if (reachable && links.isNotEmpty()) {
-            controller.publicationsChanged()
-            refreshed = true
-        }
+    val snapshot by controller.state.collectAsStateWithLifecycle()
+    LaunchedEffect(uid, controller, reachable, links.isNotEmpty()) {
+        if (reachable && links.isNotEmpty()) controller.ensureLoaded()
     }
-    val confirmed = refreshed && reachable && snapshot.loaded
-    val ready = confirmed && !snapshot.busy && snapshot.failure == null
-    return if (ready) publicationLabels(links, snapshot.items) else emptyMap()
+    // The existing exact publication callbacks reconcile the controller after a mutation.
+    // Keep unchanged local labels while that read is pending; never show another owner or old revision.
+    val currentProfiles = profiles.associateBy { it.id }
+    val matching = links.filter { (localId, link) ->
+        val profile = currentProfiles[localId]
+        profile != null && profile.canPublishFromStudio &&
+            link.revision == "studio:" + state.bridge.sourceRevision(profile)
+    }
+    val ready = reachable && snapshot.loaded && snapshot.failure == null
+    return if (ready) publicationLabels(matching, snapshot.items) else emptyMap()
 }
 
 private fun publicationLabels(

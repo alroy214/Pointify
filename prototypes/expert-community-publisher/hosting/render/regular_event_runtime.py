@@ -60,7 +60,7 @@ def configured_exact_regular_sender(db, env=None, *, preview_enabled=False):
 
 
 def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=None,
-                       historical_source=None, historical_preflight=None):
+                       historical_source=None, historical_preflight=None, write_db_factory=None):
     """Route only the private chosen pending revision, no exception fallback."""
     def proof_db():
         return db if proof_db_factory is None else proof_db_factory()
@@ -91,7 +91,7 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
     def owner_redrive(stable):
         # Only the authenticated existing-incarnation owner finalize calls this.
         # No mutation or dispatch occurs before a single durable claim is consumed.
-        if not _hex(stable) or not callable(exact_sender):
+        if not _hex(stable) or not callable(exact_sender) or (write_db_factory is None and db is None):
             return None
         try:
             with gallery_deadline_scope(monotonic() + _READ_SECONDS):
@@ -107,9 +107,13 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
                     recheck_after_claim = historical_preflight(raw, historical_source, proof_db)
                     if not callable(recheck_after_claim):
                         return None
-                    claimed = claim_verified_historical_owner_redrive(scoped, stable, raw, historical_source)
-                else:
-                    claimed = claim_verified_owner_redrive(scoped, stable, raw)
+            # The proof scope is strictly read-only. A separate exact bounded
+            # writer rechecks the same current source and atomically consumes the CAS.
+            writer = db if write_db_factory is None else write_db_factory(raw)
+            if historic:
+                claimed = claim_verified_historical_owner_redrive(writer, stable, raw, historical_source)
+            else:
+                claimed = claim_verified_owner_redrive(writer, stable, raw)
         except Exception:
             return None  # no confirmed grant; existing accepted/pending logic remains
         try:
@@ -132,13 +136,14 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
     return CommittedRegularDispatch(dispatch, owner_redrive)
 
 
-def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_enabled=False, proof_db_factory=None):
+def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_enabled=False, proof_db_factory=None, write_db_factory=None):
     """Separate gated typed sender; the proof factory opens only inside its read scope."""
     env = os.environ if env is None else env
     if (not _enabled(env, preview_enabled) or env.get(TYPED_SENDER_FLAG) != "1"
             or env.get("POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1") != "1"
             or env.get("POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1") != "1"
             or not callable(retirement_sender) or (proof_db_factory is not None and not callable(proof_db_factory))
+            or (write_db_factory is not None and not callable(write_db_factory))
             or (db is None and proof_db_factory is None)):
         return None
     approved = env.get(HISTORICAL_REVIEWED_SOURCE)
@@ -154,7 +159,8 @@ def configured_typed_regular_sender(db, retirement_sender, env=None, *, preview_
         return prove_historical_prewrite_absence(raw, source, native, PublicGithub())
     return _typed_post_commit(db, make_gallery_event_sender(exact_regular=True), retirement_sender,
                               proof_db_factory=proof_db_factory, historical_source=historical_source,
-                              historical_preflight=historical_preflight if historical_source else None)
+                              historical_preflight=historical_preflight if historical_source else None,
+                              write_db_factory=write_db_factory)
 
 
 def _request(env):

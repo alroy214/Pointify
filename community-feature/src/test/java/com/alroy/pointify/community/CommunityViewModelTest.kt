@@ -235,6 +235,39 @@ class CommunityViewModelTest {
         assertEquals(CommunityUiState(), vm.state.value)
     }
 
+    @Test fun liveVisibleReconciliationConflatesUnchangedAndAppliesExternalChanges() = runTest(dispatcher) {
+        var reads = 0
+        var remote = design
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                reads++
+                return CatalogPage(listOf(remote), null)
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded(); runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true); runCurrent()
+        val initial = vm.state.value
+        vm.setGalleryVisible(true)
+        vm.reconcileVisible()
+        assertSame(initial, vm.state.value)
+        remote = design.copy(rating = 9)
+        vm.reconcileVisible()
+        assertEquals(listOf(remote), vm.state.value.gallery.designs)
+        assertEquals(GalleryLoadState.Ready, vm.state.value.gallery.loadState)
+        assertFalse(vm.state.value.gallery.refreshing)
+        assertFalse(vm.state.value.homeStars.containsKey(design.id))
+        vm.setGalleryVisible(false)
+        vm.reconcileVisible()
+        assertEquals(3, reads)
+        vm.close()
+        vm.setGalleryVisible(true)
+        vm.reconcileVisible()
+        assertEquals(3, reads)
+        assertEquals(CommunityUiState(), vm.state.value)
+    }
+
     @Test fun absentExpertOptInDoesNotReadExpertCatalog() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
         vm.collection(CatalogCollection.EXPERT)

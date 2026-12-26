@@ -603,7 +603,7 @@ def prove_historical_prewrite_absence(raw, approved_source, read_native, github,
 
 def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None,
                                  create=create_normal_review, record=record_verified_workflow_phase,
-                                 authorize_review=verify_review_mutation_grant):
+                                 authorize_review=verify_review_mutation_grant, write_db_factory=None):
     def app(env,start):
         if enabled is not True or env.get("PATH_INFO")!=ROUTE:
             return _reply(start,"404 Not Found",{"status":"not_found"})
@@ -626,7 +626,8 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
                 # The authorized phase recorder performs its own exact CAS write.
                 # gallery_deadline_scope admits only read-only transactions;
                 # applying it here prevents even readWrite beginTransaction.
-                need(record(db_factory(), raw, value["source"], value["runId"], phase) is True)
+                need(callable(write_db_factory))
+                need(record(write_db_factory(raw), raw, value["source"], value["runId"], phase) is True)
                 return _reply(start,"200 OK",{"status":"recorded"})
             with gallery_deadline_scope(monotonic()+40):
                 need(authorize_review(db_factory(), raw, value["source"], value["runId"]) is True)

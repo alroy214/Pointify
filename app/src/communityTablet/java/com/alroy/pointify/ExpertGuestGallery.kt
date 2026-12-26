@@ -49,6 +49,8 @@ import com.alroy.pointify.community.firebase.readExpertGuestPng
 import com.alroy.pointify.community.firebase.readExpertGuestRecipe
 import com.alroy.pointify.community.firebase.resolveExpertGuestPageAssets
 import com.alroy.pointify.engine.CursorGif
+import java.io.IOException
+import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -59,8 +61,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONException
-import java.io.IOException
-import java.net.URI
 
 internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (this) {
     CommunityMotion.SHAPES -> false

@@ -3,4 +3,5 @@
     <string name="expert_recipe_send_gif">Preview GIF post</string>
     <string name="expert_recipe_queued">Your cursor is in the queue. It won’t be published until you review it.</string>
     <string name="expert_recipe_check">Check queued cursor</string>
+    <string name="expert_artwork_title_public">Artwork title (public, optional)</string>
 </resources>

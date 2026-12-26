@@ -5,4 +5,8 @@
     <string name="active_pointer_animation_notification">הנפשת סמן העכבר</string>
     <string name="still_image_animate_system_hint">הסמן יונפש לאחר החלת העיצוב.</string>
     <string name="still_image_animate_preview_hint">הנפשה בתצוגה בלבד</string>
+    <string name="cursor_motion_slider_off">כבוי</string>
+    <string name="cursor_motion_slider_while_moving">מונפש בתזוזה</string>
+    <string name="cursor_motion_slider_always">מונפש תמיד</string>
+    <string name="cursor_motion_control_title">הנפשה</string>
 </resources>

@@ -1,8 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -14,8 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.GalleryDesign
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.engine.encodeStudioAnimation
 import com.alroy.pointify.engine.stillImagePointerFrames
@@ -29,7 +28,7 @@ internal fun CommunityVectorMotionPreview(
 ) {
     val pointer = item.pointer
     if (item.hasImage || item.expertMime != null || pointer == null) {
-        preview(Modifier.fillMaxWidth().height(200.dp))
+        preview(Modifier.fillMaxSize())
         return
     }
     val context = LocalContext.current
@@ -37,7 +36,8 @@ internal fun CommunityVectorMotionPreview(
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
     }
     val design = remember(pointer) { pointer.toNativePointer() }
-    var enabled by remember(item.id, pointer) { mutableStateOf(false) }
+    var mode by remember(item.id, pointer) { mutableStateOf(CursorMotionMode.Off) }
+    val enabled = mode != CursorMotionMode.Off
     var gif by remember(item.id, pointer, enabled) { mutableStateOf<ByteArray?>(null) }
     LaunchedEffect(item.id, pointer, enabled) {
         if (enabled) {
@@ -49,13 +49,16 @@ internal fun CommunityVectorMotionPreview(
         }
     }
     Column {
-        StillImageAnimation(
-            imageKey = item.id,
-            checked = enabled,
-            onCheckedChange = { enabled = it },
+        StudioCursorMotionPreviews(
+            designKey = item.id,
+            selected = mode,
+            onSelected = { mode = it },
+            appliesToCursor = false,
             hotspotX = design.hotspotX,
-            hotspotY = design.hotspotY
-        ) { motion -> preview(Modifier.fillMaxWidth().height(128.dp).then(motion)) }
+            hotspotY = design.hotspotY,
+            compactCard = true,
+            cycleLabel = true
+        ) { motion -> preview(Modifier.fillMaxSize().then(motion)) }
         gif?.let { bytes ->
             TextButton(onClick = { launchGif(bytes) }) {
                 Text(stringResource(R.string.editor_export_animation))

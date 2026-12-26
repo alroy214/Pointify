@@ -54,17 +54,18 @@ fun CommunityGallery(
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
     onPublishEmpty: (() -> Unit)? = null,
     vectorSection: Boolean = false,
+    showCategories: Boolean = true,
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
         modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap),
     ) {
         LazyVerticalGrid(
             modifier = Modifier.weight(1f),
-            columns = GridCells.Adaptive(174.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            columns = GridCells.Adaptive(CommunityGalleryTileWidth),
+            verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap),
+            horizontalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap),
         ) {
             if (header != null) item(span = { GridItemSpan(maxLineSpan) }, key = "discover-header") { header() }
             if (vectorSection) item(span = { GridItemSpan(maxLineSpan) }, key = "editor-section-title") {
@@ -72,7 +73,7 @@ fun CommunityGallery(
                     style = MaterialTheme.typography.titleMedium)
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "discover-filters") {
-                GalleryFilters(state, onSearchChange, onCategoryChange, vectorSection)
+                GalleryFilters(state, onSearchChange, onCategoryChange, vectorSection, showCategories)
             }
             when (state.loadState) {
                 GalleryLoadState.Loading -> items(4) { GalleryPlaceholder() }
@@ -85,8 +86,7 @@ fun CommunityGallery(
                     )
                 }
                 GalleryLoadState.Ready -> {
-                    if (state.refreshing && visible.isEmpty()) items(4) { GalleryPlaceholder() }
-                    if (!state.refreshing && visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.extraLarge,
@@ -117,7 +117,7 @@ fun CommunityGallery(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 if (emptyCatalog && onPublishEmpty != null) {
-                                    FilledTonalButton(onClick = onPublishEmpty) {
+                                    FilledTonalButton(onClick = onPublishEmpty, enabled = !state.refreshing) {
                                         Text(stringResource(R.string.community_publish_title))
                                     }
                                 }
@@ -137,14 +137,14 @@ fun CommunityGallery(
                 }
             }
             if (footer != null) item(span = { GridItemSpan(maxLineSpan) }, key = "community-footer") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { footer() }
+                Column(verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap)) { footer() }
             }
         }
     }
 }
 
 @Composable
-private fun GalleryPlaceholder() {
+internal fun GalleryPlaceholder() {
     Surface(
         Modifier.fillMaxWidth().height(164.dp),
         shape = MaterialTheme.shapes.large,
@@ -158,17 +158,11 @@ private fun GalleryFilters(
     onSearchChange: (String) -> Unit,
     onCategoryChange: (CommunityCategory?) -> Unit,
     vectorSection: Boolean,
+    showCategories: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = state.filter.search,
-            onValueChange = onSearchChange,
-            label = { Text(stringResource(if (vectorSection) R.string.community_motion_editor_search else R.string.community_search_loaded)) },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(
+        CommunityDiscoverySearchField(state.filter.search, onSearchChange, vectorSection)
+        if (showCategories) Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -194,6 +188,30 @@ private fun GalleryFilters(
 }
 
 @Composable
+fun CommunityDiscoverySearchField(
+    query: String,
+    onSearchChange: (String) -> Unit,
+    vectorSection: Boolean = false,
+) {
+    val searchLabel = if (vectorSection) {
+        R.string.community_motion_editor_search
+    } else {
+        R.string.community_search_loaded
+    }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onSearchChange,
+        label = { Text(stringResource(searchLabel)) },
+        singleLine = true,
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+val CommunityGalleryTileWidth = 174.dp
+val CommunityGalleryTileGap = 12.dp
+
+@Composable
 private fun CommunityDesignCard(
     design: GalleryDesign,
     onClick: () -> Unit,
@@ -202,41 +220,76 @@ private fun CommunityDesignCard(
     enabled: Boolean = true,
     actions: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
+    CommunityGalleryTile(
+        title = communityDesignTitle(design),
+        creator = communityCreatorDescription(design),
+        onClick = onClick,
+        preview = { preview(design, Modifier.fillMaxSize()) },
+        modifier = modifier,
+        enabled = enabled,
+        details = if (design.expertMime != null) {
+            {
+                Text(
+                    stringResource(R.string.community_catalog_expert),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        } else if (actions == null) {
+            {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(design.category.labelResource()), modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating),
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        } else null,
+        actions = actions?.let { action -> { action(design) } },
+    )
+}
+
+@Composable
+fun CommunityGalleryTile(
+    title: String,
+    creator: String?,
+    onClick: () -> Unit,
+    preview: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    clickModifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    details: (@Composable () -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
+) {
     Card(
         modifier = modifier.fillMaxWidth().animateContentSize(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
+        Column(Modifier.fillMaxWidth().then(clickModifier).clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(8.dp).height(132.dp),
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    preview(design, Modifier.fillMaxSize())
-                }
+                Box(contentAlignment = Alignment.Center) { preview() }
             }
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(communityDesignTitle(design), style = MaterialTheme.typography.titleMedium,
+            Column(
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(communityCreatorDescription(design),
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (actions == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(design.category.labelResource()), modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating),
-                            style = MaterialTheme.typography.labelSmall)
-                    }
+                if (creator != null) {
+                    Text(creator, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                details?.invoke()
             }
         }
         if (actions != null) {
-            // Independent targets: clicking a favorite or star must not open the design.
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { actions(design) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { actions() }
         }
     }
 }
@@ -250,7 +303,7 @@ internal fun CommunityStatusCard(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(message, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

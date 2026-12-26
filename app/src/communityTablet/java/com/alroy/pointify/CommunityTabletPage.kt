@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alroy.pointify.community.CommunityCategory
 import com.alroy.pointify.community.CommunityGallery
 import com.alroy.pointify.community.CommunityPointer
@@ -42,11 +43,28 @@ internal val communityPublishShortcutAvailable: Boolean
 internal fun CommunityTabletPage(
     onExit: () -> Unit,
     publication: SavedPointer?,
-    onPublicationHandled: () -> Unit
+    onPublicationHandled: () -> Unit,
+    openMyShapes: Boolean,
+    onMyShapesHandled: () -> Unit
 ) {
     val host = LocalNativeCommunityHost.current
     if (host != null && !host.failed) {
         val gallery = host.controllers?.gallery
+        val owner = host.owner
+        val account = owner?.account?.state?.collectAsStateWithLifecycle()?.value
+        val currentOwner = owner?.expertSubmissionOwner().takeIf { account?.busy == false }
+        LaunchedEffect(gallery) {
+            if (!openMyShapes && publication == null) {
+                gallery?.ensureLoaded()
+            }
+        }
+        LaunchedEffect(openMyShapes, gallery, currentOwner) {
+            if (openMyShapes && currentOwner != null &&
+                gallery?.openMyPublishedShapes(currentOwner) == true
+            ) {
+                onMyShapesHandled()
+            }
+        }
         LaunchedEffect(publication, gallery) {
             if (publication != null && gallery?.canInteract == true) {
                 host.bridge.reviewStudioVector(publication)?.let { source ->

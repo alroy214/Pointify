@@ -122,7 +122,8 @@
     <string name="factory_reset_explanation">This permanently deletes Pointify\'s saved designs, imported images, favorites, custom colors and preferences. It does not reset your device. Exported files outside Pointify are not deleted.</string>
     <string name="ui_transparency">Transparency</string>
     <string name="ui_unknown">Unknown</string>
-    <string name="editor_discard_explanation">Unsaved editor changes will be discarded. Save a design to keep it in your library, or Apply to change the Home pointer.</string>
+    <string name="editor_discard_explanation">Save your changes before leaving, or leave without saving.</string>
+    <string name="ui_save_and_leave">Save and leave</string>
     <string name="ui_use_default">Use default</string>
     <string name="ui_use_rounded_surfaces">Use rounded surfaces</string>
     <string name="ui_use_the_bottom_bar_on_wide_screens_too">Use the bottom bar on wide screens too</string>
@@ -394,9 +395,10 @@
     <string name="backup_named_pending_conflict">A design was also changed in your account. Your device copy has not been replaced.</string>
     <string name="backup_named_start">Turn on profile sync</string>
     <string name="backup_named_retry">Retry profile sync</string>
+    <string name="backup_named_details">Sync details</string>
     <string name="ui_generated_size_summary">AI-generated image · Size %1$d</string>
     <string name="ui_image_size_summary">Image · Size %1$d</string>
-    <string name="editor_community_imported_unavailable">Imported images can\'t be published to Community.</string>
-    <string name="editor_community_generated_unavailable">Generate the image again in AI Designer and share it from there.</string>
-    <string name="studio_community_not_verified">Publication could not be confirmed.</string>
+    <string name="editor_community_imported_unavailable">An imported-image cursor cannot be shared.</string>
+    <string name="editor_community_generated_unavailable">To share this cursor, recreate it using the Studio.</string>
+    <string name="studio_community_not_verified">Refresh status</string>
 </resources>

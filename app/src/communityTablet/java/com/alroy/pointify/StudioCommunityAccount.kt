@@ -13,7 +13,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alroy.pointify.community.CommunityAccountDestination
 import com.alroy.pointify.community.CommunityAccountDialog
 import com.alroy.pointify.community.CommunityAccountStatus
@@ -34,7 +34,8 @@ internal fun studioCommunityAccountAvailable(): Boolean = LocalNativeCommunityHo
 @Composable
 internal fun studioCommunityAccountNeedsSignIn(): Boolean {
     val account = LocalNativeCommunityHost.current?.owner?.account ?: return false
-    return account.state.collectAsState().value.status == CommunityAccountStatus.SIGNED_OUT
+    return account.state.collectAsStateWithLifecycle().value.status ==
+        CommunityAccountStatus.SIGNED_OUT
 }
 
 @Composable
@@ -56,7 +57,8 @@ internal fun StudioCommunityAccountAvatar() {
 internal fun StudioCommunityAccountPage(
     close: () -> Unit,
     openSettings: () -> Unit,
-    accountBackup: @Composable () -> Unit
+    accountBackup: @Composable () -> Unit,
+    openMyShapes: () -> Unit
 ) {
     val state = LocalNativeCommunityHost.current
     val owner = state?.owner
@@ -65,7 +67,7 @@ internal fun StudioCommunityAccountPage(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.community_host_unavailable))
         }
-    } else if (owner.deletionInProcess.collectAsState().value) {
+    } else if (owner.deletionInProcess.collectAsStateWithLifecycle().value) {
         BackHandler(onBack = close)
         NativePendingDeletionPanel(owner, close)
     } else {
@@ -77,24 +79,32 @@ internal fun StudioCommunityAccountPage(
             close = close,
             settingsLabel = stringResource(R.string.ui_settings),
             onSettings = openSettings,
-            privacy = owner.accountVisibility.collectAsState().value,
+            privacy = owner.accountVisibility.collectAsStateWithLifecycle().value,
             retryProfile = state::openGallery,
             expandableDesigns = true,
-            accountBackup = accountBackup
+            accountBackup = accountBackup,
+            onDiscoverMyShapes = openMyShapes.takeIf {
+                state.controllers?.gallery?.canBrowseOwnDesigns == true &&
+                    owner.expertSubmissionOwner() != null
+            }
         )
     }
 }
 
 @Composable
-internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () -> Unit) {
+internal fun StudioCommunityHomeProfile(
+    nearProfile: Boolean,
+    openAccount: () -> Unit,
+    openMyShapes: () -> Unit
+) {
     val host = LocalNativeCommunityHost.current
     val owner = host?.owner
-    val status = owner?.account?.state?.collectAsState()?.value?.status
+    val status = owner?.account?.state?.collectAsStateWithLifecycle()?.value?.status
     var opened by remember(owner, status) { mutableStateOf(false) }
     LaunchedEffect(nearProfile, owner, status) {
         if (nearProfile) opened = true
     }
-    val deleting = owner?.deletionInProcess?.collectAsState()?.value == true
+    val deleting = owner?.deletionInProcess?.collectAsStateWithLifecycle()?.value == true
     val showProfile = opened && status != CommunityAccountStatus.SIGNED_OUT && !deleting
     if (host != null && owner != null && showProfile) {
         Box(
@@ -114,9 +124,13 @@ internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () ->
                 close = {},
                 settingsLabel = null,
                 onSettings = {},
-                privacy = owner.accountVisibility.collectAsState().value,
+                privacy = owner.accountVisibility.collectAsStateWithLifecycle().value,
                 embedded = true,
-                retryProfile = host::openGallery
+                retryProfile = host::openGallery,
+                onDiscoverMyShapes = openMyShapes.takeIf {
+                    host.controllers?.gallery?.canBrowseOwnDesigns == true &&
+                        owner.expertSubmissionOwner() != null
+                }
             )
         }
     } else {

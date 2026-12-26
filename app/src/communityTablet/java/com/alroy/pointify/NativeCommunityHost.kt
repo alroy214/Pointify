@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -13,8 +12,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +27,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alroy.pointify.community.CommunityGallerySkeleton
 import com.alroy.pointify.community.CommunityHostRoute
 import com.alroy.pointify.community.CommunityOwnDesignBadge
 import com.alroy.pointify.community.GalleryDesign
@@ -41,11 +40,13 @@ import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.LocalExpertDraftPublication
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
+private val LocalNativeExpertGuestFeed = compositionLocalOf<ExpertGuestFeed?> { null }
 
 /** Keep one opt-in session for Home and Community; close it with the Studio. */
 @Composable
@@ -61,53 +62,70 @@ internal fun CommunityStudioScope(
         NativeHostState(
             store,
             images,
-            if (config?.expertMediaEnabled ==
-                true
-            ) {
-                ExpertCommunityShelf()
-            } else {
-                null
-            },
+            config?.takeIf { it.expertMediaEnabled }?.let { ExpertCommunityShelf() },
             config?.expertPublicationOrigin?.takeIf { config.expertRecipeQueueEnabled },
             firestoreExpertVisibilityEnabled = config?.firestoreExpertVisibilityEnabled == true,
             firestoreExpertImagePagingEnabled = config?.firestoreExpertImagePagingEnabled == true
         )
     }
     MountNativeCommunitySession(activity, config, state)
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val owner = state.owner
-    val account = owner?.account?.state?.collectAsState()?.value
-    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
-    MountCommunityHostLifecycle(lifecycle, lifecycleState, state)
-    LaunchedEffect(
-        owner,
-        account?.status,
-        account?.busy,
-        state.controllers,
-        lifecycleState
-    ) {
-        val accountReady = account != null && !account.busy
-        val hostReady = state.controllers == null && !state.failed &&
-            lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-        if (owner != null && accountReady && hostReady) {
-            state.openGallery()
-        }
-    }
+    MountCommunityAccountSession(state)
+    val expertFeed = rememberCommunitySessionFeed(state)
+    MountCommunityForegroundReconciliation(state, expertFeed)
     val canShareRecipe = config?.expertRecipeQueueEnabled == true &&
-        state.recipePublicationOrigin != null && owner != null
+        state.recipePublicationOrigin != null && state.owner != null
+    ProvideCommunityStudioLocals(
+        state,
+        expertFeed,
+        available = config != null && activity != null,
+        canShareRecipe = canShareRecipe,
+        content = content
+    )
+}
+
+@Composable
+private fun ProvideCommunityStudioLocals(
+    state: NativeHostState,
+    expertFeed: ExpertGuestFeed,
+    available: Boolean,
+    canShareRecipe: Boolean,
+    content: @Composable () -> Unit
+) {
+    val savedState by state.store.states.collectAsStateWithLifecycle(initialValue = null)
+    val savedProfiles = savedState?.saved.orEmpty()
+    val libraryLabels = linkedLibraryLabels(state, savedProfiles)
+    val currentProfiles = savedProfiles.associateBy { it.id }
     val recipeShare = if (canShareRecipe) state::openExpertShare else null
     CompositionLocalProvider(
-        LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
+        LocalNativeCommunityHost provides state.takeIf { available },
+        LocalNativeExpertGuestFeed provides expertFeed,
         LocalBeginStudioVectorShare provides state::beginVectorShare,
         LocalRetryStudioPublication provides state::retryPublication,
         LocalStudioExpertReceipt provides
             { profile -> rememberExactExpertStudioReceipt(state, profile) },
         LocalStudioCommunityStatus provides
             { profile, expert -> StudioCommunityStatus(state, profile, expert) },
-        LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
+        LocalStudioEditorCommunityState provides { profile, exact ->
+            editorVectorCommunityState(state, profile, exact)
+                ?: editorExpertCommunityState(state, profile, exact)
+        },
+        LocalPublishedLibraryResolver provides { profiles ->
+            val controller = state.controllers?.ownPublications
+            DisposableEffect(controller) {
+                state.librarySurfaceVisible = true
+                controller?.setLibraryVisible(true)
+                onDispose {
+                    state.librarySurfaceVisible = false
+                    controller?.setLibraryVisible(false)
+                }
+            }
+            val exactIds = profiles.filter { currentProfiles[it.id] == it }.map { it.id }.toSet()
+            libraryLabels.filterKeys { it in exactIds }
+        },
+        LocalExpertDraftPublication provides state::draftPublication,
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
-            PreviewStudioBackupTree(images, content)
+            PreviewStudioBackupTree(state.images, content)
             MountOwnerStudioShares(state)
         }
     )
@@ -116,7 +134,7 @@ internal fun CommunityStudioScope(
 @Composable
 private fun MountOwnerStudioShares(state: NativeHostState) {
     val owner = state.owner ?: return
-    if (!owner.deletionInProcess.collectAsState().value) {
+    if (!owner.deletionInProcess.collectAsStateWithLifecycle().value) {
         MountBackgroundStudioShares(state, owner)
     }
 }
@@ -129,28 +147,6 @@ private fun PreviewStudioBackupTree(images: LocalImages, content: @Composable ()
         NamedCursorSyncHost(images, online = connected) {
             PrivateCursorAutomaticRestore(content)
         }
-    }
-}
-
-@Composable
-private fun MountCommunityHostLifecycle(
-    lifecycle: Lifecycle,
-    lifecycleState: Lifecycle.State,
-    state: NativeHostState
-) {
-    val owner = state.owner
-    DisposableEffect(lifecycle, state) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                state.owner?.setAccountVisibilityForeground(false)
-                state.owner?.closeGallery()
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(owner, lifecycleState) {
-        owner?.setAccountVisibilityForeground(lifecycleState.isAtLeast(Lifecycle.State.STARTED))
     }
 }
 
@@ -180,6 +176,10 @@ private fun MountNativeCommunitySession(
                     }.orEmpty(),
                     nativeSparkApplication = previewApplication?.nativeSparkErasure,
                     regularPublicationOrigin = config.regularPublicationOrigin,
+                    enableRegularDurableWake = config.regularDurableWakeEnabled,
+                    enableOwnerExpertCatalog = config.ownerExpertCatalogEnabled,
+                    ownerExpertReadOrigin = config.ownerExpertReadOrigin,
+                    enablePublicExpertAvatar = config.publicExpertAvatarEnabled,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
@@ -219,28 +219,24 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
     Surface(Modifier.fillMaxSize()) {
         val owner = state.owner
         if (owner == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (state.failed) {
+            if (state.failed) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     TextButton(onClick = onExit) {
                         Text(stringResource(R.string.community_host_unavailable))
                     }
-                } else {
-                    CircularProgressIndicator()
                 }
+            } else {
+                CommunityGallerySkeleton()
             }
         } else {
-            val deletionInProcess by owner.deletionInProcess.collectAsState()
+            val deletionInProcess by owner.deletionInProcess.collectAsStateWithLifecycle()
             if (deletionInProcess) {
                 NativePendingDeletionPanel(owner, onExit)
                 return@Surface
             }
             Column(Modifier.fillMaxSize()) {
-                val feed = rememberExpertGuestFeed(
-                    state.recipePublicationOrigin,
-                    state.firestoreExpertVisibilityEnabled,
-                    state.firestoreExpertImagePagingEnabled
-                )
-                val account by owner.account.state.collectAsState()
+                val feed = LocalNativeExpertGuestFeed.current ?: return@Column
+                val account by owner.account.state.collectAsStateWithLifecycle()
                 val uid = owner.expertSubmissionOwner()
                 val stars =
                     remember(owner, uid, account.status) { uid?.let(owner::expertImageStars) }
@@ -251,7 +247,9 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
                     onOpenGallery = state::openGallery,
                     onExit = onExit,
                     useStudioBack = true,
-                    preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
+                    preview = { design, modifier ->
+                        MixedCommunityCatalogPreview(owner, design, modifier)
+                    },
                     modifier = Modifier.weight(1f),
                     openFailed = state.failed,
                     showAccountEntry = false,
@@ -269,7 +267,7 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
 
 @Composable
 internal fun NativePendingDeletionPanel(owner: FirebaseCommunityHostSession, onExit: () -> Unit) {
-    val needsConfirmation by owner.deletionNeedsReauthentication.collectAsState()
+    val needsConfirmation by owner.deletionNeedsReauthentication.collectAsStateWithLifecycle()
     val askPassword = needsConfirmation && owner.pendingDeletionRequiresPassword()
     val scope = rememberCoroutineScope()
     var password by remember(owner, needsConfirmation) { mutableStateOf("") }
@@ -328,8 +326,9 @@ private fun NativeCommunityCardActions(
     state: NativeHostState,
     design: GalleryDesign
 ) {
+    if (design.expertMime != null) return
     val gallery = state.controllers?.gallery ?: return
-    val ui by gallery.state.collectAsState()
+    val ui by gallery.state.collectAsStateWithLifecycle()
     if (owner.verifiedViewerOwns(design.creatorId)) CommunityOwnDesignBadge()
     ShowcaseActions(design, state, gallery, ui, inGallery = true) {
         CommunityPublicVectorShare(design, state, enabled = !ui.gallery.refreshing)
@@ -339,7 +338,7 @@ private fun NativeCommunityCardActions(
 @Composable
 private fun NativeCommunityDetailFavorite(state: NativeHostState, design: GalleryDesign) {
     val gallery = state.controllers?.gallery ?: return
-    val ui by gallery.state.collectAsState()
+    val ui by gallery.state.collectAsStateWithLifecycle()
     CommunityFavoriteAction(
         design,
         state,

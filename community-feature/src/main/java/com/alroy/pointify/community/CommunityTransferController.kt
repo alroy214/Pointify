@@ -184,7 +184,7 @@ class CommunityTransferController(
     /** Only the explicit Studio Share action enters here. Never retry an ambiguous write. */
     suspend fun publishExplicitOwnedShape(
         source: LocalPublicationSource,
-        beforeWrite: () -> Unit = {}
+        beforeWrite: suspend () -> Unit = {}
     ): PublicationOutcome.Published {
         check(!closed && !mutable.value.busy && gallery.canInteract)
         require(source.id.startsWith("studio:") && source.expertReview == null)
@@ -218,6 +218,21 @@ class CommunityTransferController(
         } finally {
             if (!closed) mutable.value = mutable.value.copy(busy = false)
         }
+    }
+
+    /** Acknowledged create-only Studio upload, never a generic owner hide. */
+    suspend fun cancelConfirmedPublication(
+        publication: PublicationOutcome.Published,
+        generationMs: Long
+    ): Boolean {
+        check(!closed && gallery.canInteract)
+        val incarnation = publication.incarnation ?: return false
+        if (!remote.hideNewPublication(publication.id, incarnation, generationMs)) return false
+        check(!closed)
+        onPublicationsChanged()
+        gallery.refresh()
+        mutable.value = mutable.value.copy(publications = null)
+        return true
     }
 
     fun refreshPublications() = action {

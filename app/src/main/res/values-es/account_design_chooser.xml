@@ -1,0 +1,18 @@
+<resources>
+    <string name="account_design_download_selected">Descargar selección</string>
+    <string name="account_design_remove_selected">Quitar</string>
+    <string name="account_design_on_device">En el dispositivo</string>
+    <string name="account_design_close">Cerrar</string>
+    <string name="account_design_remove_device">Respaldar y quitar de este dispositivo</string>
+    <string name="account_design_remove_device_confirm">Copias en el dispositivo: %1$d. No se quitan hasta confirmar la copia en la cuenta.</string>
+    <string name="account_design_server_unavailable">Eliminar de la cuenta (no disponible)</string>
+    <string name="account_design_select">Seleccionar %1$s</string>
+    <string name="account_design_presence">En la cuenta · %1$s</string>
+    <string name="account_design_not_on_device">No está en este dispositivo</string>
+    <string name="account_design_device_unknown">Estado en el dispositivo sin verificar</string>
+    <string name="account_design_device_changed">En el dispositivo · modificado</string>
+    <string name="account_design_remove_account">Quitar de la cuenta</string>
+    <string name="account_design_remove_account_confirm">¿Quitar los diseños seleccionados de tu cuenta? Los diseños del dispositivo se conservarán.</string>
+    <string name="account_design_remove_unavailable">No se puede quitar hasta verificar la cuenta y el dispositivo.</string>
+    <string name="account_design_remove_failed">La cuenta cambió o no se pudo verificar la eliminación. Actualiza e inténtalo de nuevo.</string>
+</resources>

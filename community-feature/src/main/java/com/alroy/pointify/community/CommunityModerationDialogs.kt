@@ -2,6 +2,8 @@ package com.alroy.pointify.community
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -18,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -26,6 +29,8 @@ import androidx.compose.ui.window.DialogProperties
 fun CommunityModerationDialogs(
     controller: CommunityModerationController,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)? = null,
+    detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     val state by controller.state.collectAsState()
     when {
@@ -50,8 +55,11 @@ fun CommunityModerationDialogs(
                 Text(stringResource(R.string.community_close))
             } },
         )
+        state.hiddenCreators != null -> HiddenCreatorsDialog(
+            requireNotNull(state.hiddenCreators), controller,
+        )
         state.report != null -> ReportDialog(requireNotNull(state.report), controller)
-        state.creator != null -> CommunityCreatorCreations(state, controller, preview)
+        state.creator != null -> CommunityCreatorCreations(state, controller, preview, detailFavorite, detailShare)
     }
 }
 
@@ -95,4 +103,38 @@ private fun ReportReason.label(): Int = when (this) {
     ReportReason.COPYRIGHT -> R.string.community_report_copyright
     ReportReason.UNSAFE_DESIGN -> R.string.community_report_unsafe
     ReportReason.OTHER -> R.string.community_category_other
+}
+
+@Composable
+private fun HiddenCreatorsDialog(
+    creators: List<HiddenCommunityCreator>,
+    controller: CommunityModerationController,
+) {
+    AlertDialog(
+        onDismissRequest = controller::dismiss,
+        title = { Text(stringResource(R.string.community_hidden_creators)) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())
+                    .testTag("community-hidden-creators-list"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (creators.isEmpty()) Text(stringResource(R.string.community_hidden_creators_empty))
+                creators.forEach { creator ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            creator.displayName ?: stringResource(R.string.community_hidden_creator_unknown),
+                            Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { controller.restoreHiddenCreator(creator.id) }) {
+                            Text(stringResource(R.string.community_hidden_creator_restore))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = controller::dismiss) { Text(stringResource(R.string.community_close)) }
+        },
+    )
 }

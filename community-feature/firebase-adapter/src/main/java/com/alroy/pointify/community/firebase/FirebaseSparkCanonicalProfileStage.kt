@@ -34,10 +34,23 @@ internal class FirebaseSparkCanonicalProfileStage(
         if (!proof.exists() || proof.metadata.isFromCache || !proofMatches(lease, proof.data, handle, proofRevision)) return false
         requireCurrent(lease)
         val profileRef = store.collection("profiles").document(lease.uid)
+        val avatarRef = store.collection("expertPublicProfileAvatars").document(lease.uid)
         if (handle == null) {
+            val accepted = readOnly || store.runTransaction { tx ->
+                requireCurrent(lease)
+                if (!proofMatches(lease, tx.get(proofRef).data, null, proofRevision)) return@runTransaction false
+                val profile = tx.get(profileRef)
+                val avatar = tx.get(avatarRef)
+                if (profile.exists()) return@runTransaction false
+                if (avatar.exists()) tx.delete(avatarRef)
+                true
+            }.await()
+            if (!accepted) return false
+            val avatar = avatarRef.get(Source.SERVER).await()
             val profile = profileRef.get(Source.SERVER).await()
             val sameProof = proofRef.get(Source.SERVER).await()
-            return !profile.metadata.isFromCache && !profile.exists() && !sameProof.metadata.isFromCache &&
+            return !avatar.metadata.isFromCache && !avatar.exists() &&
+                !profile.metadata.isFromCache && !profile.exists() && !sameProof.metadata.isFromCache &&
                 proofMatches(lease, sameProof.data, null, proofRevision) &&
                 readFenceFromServer() == lease && requireCurrent(lease)
         }
@@ -48,11 +61,16 @@ internal class FirebaseSparkCanonicalProfileStage(
             if (!proofMatches(lease, tx.get(proofRef).data, handle, proofRevision)) return@runTransaction false
             val profile = tx.get(profileRef)
             val claim = tx.get(handleRef)
-            if (!profile.exists() && !claim.exists()) return@runTransaction true
+            val avatar = tx.get(avatarRef)
+            if (!profile.exists() && !claim.exists()) {
+                if (avatar.exists()) tx.delete(avatarRef)
+                return@runTransaction true
+            }
             if (!profile.exists() || !claim.exists() ||
                 profile.getString("handle") != handle || profile.getString("displayName") != handle ||
                 claim.data != mapOf("uid" to lease.uid)
             ) return@runTransaction false
+            if (avatar.exists()) tx.delete(avatarRef)
             tx.delete(handleRef)
             tx.delete(profileRef)
             true
@@ -60,10 +78,12 @@ internal class FirebaseSparkCanonicalProfileStage(
         if (!accepted) return false
         requireCurrent(lease)
         // Use fresh online reads, never cache, tombstones, or local Auth state.
+        val remainingAvatar = avatarRef.get(Source.SERVER).await()
         val remainingProfile = profileRef.get(Source.SERVER).await()
         val remainingClaim = handleRef.get(Source.SERVER).await()
         val currentProof = proofRef.get(Source.SERVER).await()
-        return !remainingProfile.metadata.isFromCache && !remainingClaim.metadata.isFromCache &&
+        return !remainingAvatar.metadata.isFromCache && !remainingAvatar.exists() &&
+            !remainingProfile.metadata.isFromCache && !remainingClaim.metadata.isFromCache &&
             !currentProof.metadata.isFromCache &&
             !remainingProfile.exists() && !remainingClaim.exists() &&
             proofMatches(lease, currentProof.data, handle, proofRevision) &&

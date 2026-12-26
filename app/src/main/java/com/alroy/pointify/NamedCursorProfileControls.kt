@@ -119,6 +119,15 @@ private fun NamedCursorQueueStatus(sync: NamedCursorSync) {
         else -> null
     }
     if (error != null) Text(stringResource(error))
+    val detail = sync.failureDetails
+    var expanded by remember(sync, detail) { mutableStateOf(false) }
+    if (sync.failed && detail != null) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.testTag("named-cursor-sync-details")
+        ) { Text(stringResource(R.string.backup_named_details)) }
+        if (expanded) Text(detail)
+    }
 }
 
 @Composable
@@ -208,7 +217,11 @@ private fun NamedAccountLibrary(
         restored = withContext(Dispatchers.IO) {
             recoverOperation(onFailure = { null }) {
                 if (sync.allows(active.id)) {
-                    PrivateCursorAutoRestore(active.archive()) { sync.allows(active.id) }
+                    PrivateCursorAutoRestore(
+                        active.archive(),
+                        sync.copyScope(active.id),
+                        backUpForRemoval = { copy -> sync.backUpDeviceCopy(active.id, copy) }
+                    ) { sync.allows(active.id) }
                 } else {
                     null
                 }

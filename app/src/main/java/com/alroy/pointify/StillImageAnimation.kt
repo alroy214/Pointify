@@ -3,23 +3,27 @@ package com.alroy.pointify
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,17 +36,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.engine.STILL_IMAGE_FRAME_MS
 import com.alroy.pointify.engine.StudioMouseMotion
 import com.alroy.pointify.engine.stillImageScales
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** The preview reacts immediately. An editor can also retain this choice for Apply. */
@@ -144,6 +162,8 @@ internal fun StudioCursorMotionPreviews(
     appliesToCursor: Boolean,
     hotspotX: Float,
     hotspotY: Float,
+    compactCard: Boolean = false,
+    cycleLabel: Boolean = true,
     content: @Composable (Modifier) -> Unit
 ) {
     var localMode by remember(designKey) { mutableStateOf(CursorMotionMode.Off) }
@@ -156,58 +176,173 @@ internal fun StudioCursorMotionPreviews(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         content(stillImageMotion(previewMotion, hotspotX, hotspotY))
+        val colors = MaterialTheme.colorScheme
+        val enabled = mode != CursorMotionMode.Off
+        val background by animateColorAsState(
+            if (enabled) colors.primaryContainer else colors.surfaceContainerHigh,
+            label = "motion control"
+        )
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            color = background,
+            contentColor = if (enabled) colors.onPrimaryContainer else colors.onSurface
         ) {
-            Column(Modifier.selectableGroup().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(
-                    stringResource(R.string.still_image_animate_locally),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                CursorMotionMode.entries.forEach { option ->
-                    CursorMotionModeOption(option, option == mode, change)
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_action_motion), contentDescription = null)
                 }
-                if (mode == CursorMotionMode.WhileMoving) {
-                    Text(
-                        stringResource(R.string.cursor_motion_window_hint),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                val help = if (appliesToCursor) {
-                    R.string.still_image_animate_system_hint
+                val labelAction = if (cycleLabel) {
+                    Modifier.clickable(role = Role.Button) {
+                        val modes = CursorMotionMode.entries
+                        change(modes[(mode.ordinal + 1) % modes.size])
+                    }
                 } else {
-                    R.string.still_image_animate_preview_hint
+                    Modifier
                 }
-                Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
+                CursorMotionLabels(
+                    mode,
+                    appliesToCursor,
+                    compactCard,
+                    Modifier.weight(1f),
+                    labelAction
+                )
+                CursorMotionModeSlider(mode, change, compactCard)
             }
         }
     }
 }
 
 @Composable
-private fun CursorMotionModeOption(
-    option: CursorMotionMode,
-    selected: Boolean,
-    change: (CursorMotionMode) -> Unit
+private fun CursorMotionLabels(
+    mode: CursorMotionMode,
+    appliesToCursor: Boolean,
+    compactCard: Boolean,
+    modifier: Modifier,
+    labelAction: Modifier
 ) {
-    val label = when (option) {
-        CursorMotionMode.Off -> R.string.cursor_motion_off
-        CursorMotionMode.WhileMoving -> R.string.cursor_motion_while_moving
-        CursorMotionMode.AlsoAtRest -> R.string.cursor_motion_also_at_rest
+    Column(modifier) {
+        Text(
+            stringResource(cursorMotionTitle(compactCard)),
+            modifier = Modifier.testTag("studio-cursor-motion-label").then(labelAction),
+            style = MaterialTheme.typography.labelLarge
+        )
+        if (compactCard) {
+            Text(
+                stringResource(cursorMotionModeLabel(mode)),
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else {
+            if (mode == CursorMotionMode.WhileMoving) {
+                Text(
+                    stringResource(R.string.cursor_motion_window_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            val help = if (appliesToCursor) {
+                R.string.still_image_animate_system_hint
+            } else {
+                R.string.still_image_animate_preview_hint
+            }
+            Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
+        }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .testTag("studio-cursor-motion-${option.name}")
-            .selectable(selected = selected, onClick = { change(option) }, role = Role.RadioButton)
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+}
+
+@Composable
+private fun CursorMotionModeSlider(
+    mode: CursorMotionMode,
+    change: (CursorMotionMode) -> Unit,
+    compactCard: Boolean
+) {
+    val options = CursorMotionMode.entries
+    val currentLabel = stringResource(cursorMotionModeLabel(mode))
+    val controlLabel = stringResource(cursorMotionTitle(compactCard))
+    val direction = LocalLayoutDirection.current
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(width = 80.dp, height = 48.dp).clipToBounds()
+            .testTag("studio-cursor-motion-control"),
+        contentAlignment = Alignment.Center
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+        CursorMotionPill(mode, focused)
+        Box(
+            Modifier.fillMaxSize()
+                .testTag("studio-cursor-motion-slider")
+                .semantics {
+                    contentDescription = controlLabel
+                    stateDescription = currentLabel
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        mode.ordinal.toFloat(),
+                        0f..options.lastIndex.toFloat(),
+                        options.size - 2
+                    )
+                    setProgress { raw ->
+                        val next = options[raw.roundToInt().coerceIn(options.indices)]
+                        if (next == mode) {
+                            false
+                        } else {
+                            change(next)
+                            true
+                        }
+                    }
+                }
+                .onFocusChanged { focused = it.isFocused }
+                .onMotionSelectorKey(mode, change, direction)
+                .focusable()
+                .motionSelectorTouch(mode, change, direction)
+        )
     }
+}
+
+/** Flat tonal track; the visible thumb follows the original three discrete slider positions. */
+@Composable
+private fun CursorMotionPill(mode: CursorMotionMode, focused: Boolean) {
+    val options = CursorMotionMode.entries
+    val colors = MaterialTheme.colorScheme
+    val position by animateFloatAsState(
+        mode.ordinal.toFloat(),
+        animationSpec = tween(durationMillis = 160),
+        label = "motion selector position"
+    )
+    Surface(
+        shape = RoundedCornerShape(percent = 50),
+        color = colors.surfaceContainerHighest,
+        border = BorderStroke(1.dp, if (focused) colors.primary else colors.outlineVariant)
+    ) {
+        Canvas(Modifier.size(width = 72.dp, height = 28.dp)) {
+            fun physicalIndex(logical: Float): Float =
+                if (layoutDirection == LayoutDirection.Rtl) options.lastIndex - logical else logical
+            val thumbCenter = 12.dp.toPx() + physicalIndex(position) * 24.dp.toPx()
+            val radius = 11.dp.toPx()
+            val thumbOrigin = Offset(thumbCenter - radius, center.y - radius)
+            val thumbSize = Size(radius * 2, radius * 2)
+            val thumbCorner = CornerRadius(radius)
+            drawRoundRect(colors.surface, thumbOrigin, thumbSize, thumbCorner)
+            options.forEach { option ->
+                val x = 12.dp.toPx() + physicalIndex(option.ordinal.toFloat()) * 24.dp.toPx()
+                val selected = option == mode
+                drawCircle(
+                    color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                    radius = if (selected) 4.5.dp.toPx() else 3.dp.toPx(),
+                    center = Offset(x, center.y)
+                )
+            }
+        }
+    }
+}
+
+private fun cursorMotionTitle(compactCard: Boolean): Int =
+    if (compactCard) R.string.cursor_motion_control_title else R.string.still_image_animate_locally
+
+private fun cursorMotionModeLabel(mode: CursorMotionMode): Int = when (mode) {
+    CursorMotionMode.Off -> R.string.cursor_motion_slider_off
+    CursorMotionMode.WhileMoving -> R.string.cursor_motion_slider_while_moving
+    CursorMotionMode.AlsoAtRest -> R.string.cursor_motion_slider_always
 }
 
 @Composable

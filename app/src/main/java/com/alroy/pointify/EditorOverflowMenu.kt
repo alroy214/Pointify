@@ -119,7 +119,10 @@ internal fun EditorShareMenu(
     shareImage: () -> Unit,
     shareToCommunity: (() -> Unit)? = null,
     @StringRes communityBlocker: Int? = null,
-    @StringRes communityStatus: Int? = null
+    @StringRes communityStatus: Int? = null,
+    @StringRes communityActionLabel: Int? = null,
+    @StringRes secondaryCommunityActionLabel: Int? = null,
+    secondaryCommunityAction: (() -> Unit)? = null
 ) {
     EditorTransferMenu(
         R.string.ui_share,
@@ -150,9 +153,18 @@ internal fun EditorShareMenu(
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(stringResource(R.string.editor_share_to_community))
+                        Text(
+                            stringResource(
+                                communityActionLabel ?: R.string.editor_share_to_community
+                            )
+                        )
                         (communityStatus ?: communityBlocker)?.let {
-                            Text(stringResource(it), style = MaterialTheme.typography.labelSmall)
+                            val label = when (it) {
+                                R.string.library_community_share_verify ->
+                                    R.string.editor_community_hint_unknown
+                                else -> it
+                            }
+                            Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 },
@@ -164,6 +176,17 @@ internal fun EditorShareMenu(
                 leadingIcon = { ActionGlyph(StudioGlyph.Community) },
                 modifier = Modifier.testTag("publish-saved-design")
             )
+        }
+        SecondaryCommunityMenuItem(secondaryCommunityActionLabel, secondaryCommunityAction, close)
+    }
+}
+
+@Composable
+private fun SecondaryCommunityMenuItem(label: Int?, action: (() -> Unit)?, close: () -> Unit) {
+    if (action != null && label != null) {
+        EditorMenuItem(label, StudioGlyph.Community.drawable, "editor-secondary-community-action") {
+            close()
+            action()
         }
     }
 }

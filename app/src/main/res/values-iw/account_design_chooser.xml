@@ -1,0 +1,18 @@
+<resources>
+    <string name="account_design_download_selected">הורד נבחרים</string>
+    <string name="account_design_remove_selected">הסר</string>
+    <string name="account_design_on_device">במכשיר</string>
+    <string name="account_design_close">סגור</string>
+    <string name="account_design_remove_device">גבה והסר מהמכשיר</string>
+    <string name="account_design_remove_device_confirm">עותקים במכשיר: %1$d. ההסרה תתבצע רק אחרי שהגיבוי יאושר.</string>
+    <string name="account_design_server_unavailable">מחק מהחשבון (לא זמין)</string>
+    <string name="account_design_select">בחירת %1$s</string>
+    <string name="account_design_presence">בחשבון · %1$s</string>
+    <string name="account_design_not_on_device">לא במכשיר</string>
+    <string name="account_design_device_unknown">מצב במכשיר לא אומת</string>
+    <string name="account_design_device_changed">במכשיר · שונה</string>
+    <string name="account_design_remove_account">הסר מהחשבון</string>
+    <string name="account_design_remove_account_confirm">להסיר את העיצובים שנבחרו מהחשבון? העיצובים שבמכשיר יישארו.</string>
+    <string name="account_design_remove_unavailable">לא ניתן להסיר לפני אימות מצב החשבון והמכשיר.</string>
+    <string name="account_design_remove_failed">החשבון השתנה או שההסרה לא אומתה. יש לרענן ולנסות שוב.</string>
+</resources>

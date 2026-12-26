@@ -3,4 +3,5 @@
     <string name="expert_recipe_send_gif">תצוגה מקדימה של פוסט GIF</string>
     <string name="expert_recipe_queued">הסמן שלך בתור. הוא לא יפורסם לפני שתאשר אותו.</string>
     <string name="expert_recipe_check">בדיקת סמן בתור</string>
+    <string name="expert_artwork_title_public">שם היצירה (ציבורי, לא חובה)</string>
 </resources>

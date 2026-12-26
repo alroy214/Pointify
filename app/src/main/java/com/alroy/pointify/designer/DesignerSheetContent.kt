@@ -1,10 +1,11 @@
 package com.alroy.pointify.designer
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -199,40 +200,53 @@ internal fun DesignerSuggestions(
     changeDescription: (String) -> Unit,
     enabled: Boolean = true
 ) {
-    var start by remember { mutableIntStateOf(0) }
-    val suggestions = listOf(
-        R.string.designer_suggestion_minimal,
-        R.string.designer_suggestion_glass,
-        R.string.designer_suggestion_retro,
-        R.string.designer_suggestion_cute,
-        R.string.designer_suggestion_dex
-    )
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.designer_suggestions),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall
-        )
-        TextButton(
-            onClick = { start = (start + SUGGESTION_BATCH_SIZE) % suggestions.size },
-            enabled = enabled,
-            modifier = Modifier.testTag("designer-refresh-suggestions")
-        ) { Text(stringResource(R.string.designer_refresh_suggestions)) }
-    }
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        List(SUGGESTION_BATCH_SIZE) {
-            suggestions[(start + it) % suggestions.size]
-        }.forEach { label ->
-            val value = stringResource(label)
-            FilterChip(
-                selected = description == value,
-                onClick = { changeDescription(value) },
-                enabled = enabled,
-                label = { Text(value) }
+    val labels = stringArrayResource(R.array.regular_inspiration_labels).toList()
+    val suggestions = remember(labels) { verifiedRegularInspiration(labels) }
+    DesignerSuggestionChips(description, changeDescription, enabled, suggestions)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DesignerSuggestionChips(
+    description: String,
+    changeDescription: (String) -> Unit,
+    enabled: Boolean,
+    suggestions: List<DesignerSuggestion>
+) {
+    if (suggestions.isEmpty()) return
+    var start by remember(suggestions) { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().testTag("designer-inspiration-header"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stringResource(R.string.designer_suggestions),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall
             )
+            if (suggestions.size > SUGGESTION_BATCH_SIZE) {
+                TextButton(
+                    onClick = { start = (start + SUGGESTION_BATCH_SIZE) % suggestions.size },
+                    enabled = enabled,
+                    modifier = Modifier.testTag("designer-refresh-suggestions")
+                ) { Text(stringResource(R.string.designer_refresh_suggestions)) }
+            }
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().testTag("designer-inspiration-chips"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            List(minOf(SUGGESTION_BATCH_SIZE, suggestions.size)) {
+                suggestions[(start + it) % suggestions.size]
+            }.forEach { suggestion ->
+                FilterChip(
+                    selected = description == suggestion.value,
+                    onClick = { changeDescription(suggestion.value) },
+                    enabled = enabled,
+                    label = { Text(suggestion.label) }
+                )
+            }
         }
     }
 }

@@ -125,7 +125,8 @@
     <string name="factory_reset_explanation">הפעולה תמחק לצמיתות עיצובים שמורים, תמונות שיובאו, מועדפים, צבעים מותאמים והעדפות של Pointify. המכשיר לא יאופס וקבצים שיוצאו מחוץ לאפליקציה לא יימחקו.</string>
     <string name="ui_transparency">שקיפות</string>
     <string name="ui_unknown">לא ידוע</string>
-    <string name="editor_discard_explanation">שינויים שלא נשמרו יימחקו. אפשר לשמור את העיצוב בספרייה, או להחיל אותו על הסמן במסך הבית.</string>
+    <string name="editor_discard_explanation">אפשר לשמור את השינויים לפני היציאה, או לצאת בלי לשמור.</string>
+    <string name="ui_save_and_leave">שמור וצא</string>
     <string name="ui_use_default">שימוש בברירת המחדל</string>
     <string name="ui_use_rounded_surfaces">שימוש במשטחים מעוגלים</string>
     <string name="ui_use_the_bottom_bar_on_wide_screens_too">הצגת סרגל הניווט התחתון גם במסכים רחבים</string>
@@ -399,9 +400,10 @@
     <string name="backup_named_pending_conflict">אחד העיצובים השתנה גם בחשבון שלך. העותק במכשיר לא הוחלף.</string>
     <string name="backup_named_start">הפעל סנכרון פרופילים</string>
     <string name="backup_named_retry">נסה שוב לסנכרן פרופילים</string>
+    <string name="backup_named_details">פרטי סנכרון</string>
     <string name="ui_generated_size_summary">תמונה שנוצרה ב־AI · גודל %1$d</string>
     <string name="ui_image_size_summary">תמונה · גודל %1$d</string>
-    <string name="editor_community_imported_unavailable">אי אפשר לפרסם תמונות מיובאות בקהילה</string>
-    <string name="editor_community_generated_unavailable">כדי לפרסם, יש ליצור את התמונה מחדש ולשתף אותה ממעצב ה־AI.</string>
-    <string name="studio_community_not_verified">לא נמצא אישור לפרסום.</string>
+    <string name="editor_community_imported_unavailable">סמן מיבוא תמונה אינו ניתן לשיתוף</string>
+    <string name="editor_community_generated_unavailable">כדי לשתף את הסמן, יש ליצור אותו מחדש באמצעות הסטודיו.</string>
+    <string name="studio_community_not_verified">רענן מצב</string>
 </resources>

@@ -45,9 +45,10 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
+import com.alroy.pointify.designer.LocalAdoptSavedExpertDesign
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
-import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
+import com.alroy.pointify.designer.adopt
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
@@ -80,10 +81,21 @@ internal fun Studio(
     engine: PointerEngine,
     backupRequested: Boolean = false,
     overlay: @Composable () -> Unit = {},
+    updatesRequested: Boolean = false,
+    onUpdatesRequestHandled: () -> Unit = {},
     onBackupRequestHandled: () -> Unit = {}
 ) {
     CommunityStudioScope(store, images) {
-        StudioSessionContent(state, store, images, engine, backupRequested, onBackupRequestHandled)
+        StudioSessionContent(
+            state,
+            store,
+            images,
+            engine,
+            backupRequested,
+            onBackupRequestHandled,
+            updatesRequested,
+            onUpdatesRequestHandled
+        )
         overlay()
     }
 }
@@ -96,7 +108,9 @@ private fun StudioSessionContent(
     images: LocalImages,
     engine: PointerEngine,
     backupRequested: Boolean,
-    onBackupRequestHandled: () -> Unit
+    onBackupRequestHandled: () -> Unit,
+    updatesRequested: Boolean,
+    onUpdatesRequestHandled: () -> Unit
 ) {
     val bindings = rememberStudioBindings(state, store, images, engine)
     val actions = rememberStudioActions(bindings)
@@ -113,6 +127,7 @@ private fun StudioSessionContent(
         account::close,
         onBackupRequestHandled
     )
+    bindings.OpenUpdates(updatesRequested, canNavigate, account::close, onUpdatesRequestHandled)
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
     val keyboard = bindings.EditorKeyboard(!account.showing, actions.editorActions::saveCurrent)
@@ -147,9 +162,7 @@ private fun StudioSessionContent(
                 settings = { anchor ->
                     content.Settings(anchor) { if (!account.showing) backup() }
                 },
-                community = {
-                    CommunityTabletPage(navigation::back, publication.design, publication::clear)
-                }
+                community = { StudioFilteredCommunityPage(navigation, publication) }
             )
         }
     }
@@ -201,6 +214,22 @@ private class StudioBindings(
                 beforeOpen()
                 navigation.expand(Screen.Settings, DetailAnchor.Backup)
                 onHandled()
+            }
+        }
+    }
+
+    @Composable
+    fun OpenUpdates(
+        updatesRequested: Boolean,
+        canNavigate: Boolean,
+        closeAccount: () -> Unit,
+        onUpdatesRequestHandled: () -> Unit
+    ) {
+        LaunchedEffect(updatesRequested, canNavigate) {
+            if (updatesRequested && canNavigate) {
+                closeAccount()
+                navigation.expand(Screen.Settings, DetailAnchor.Updates)
+                onUpdatesRequestHandled()
             }
         }
     }
@@ -466,27 +495,20 @@ private class StudioContent(
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
         val editor = bindings.editor
-        val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
-            runtime.status = it
-        }
+        val gifExport = rememberStudioGifExport(draft, images, runtime.idle) { runtime.status = it }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
-        val matchedProfile = savedProfile?.takeIf { it.design == draft }
-        val communityStatus = libraryCommunityStatus(matchedProfile)
-        val expertReceipt = matchedProfile?.let {
-            LocalStudioExpertReceipt.current?.invoke(it)
-        } == true
+        val matched = savedProfile?.takeIf { it.design == draft }
+        val vectorStatus = editorVectorAction(savedProfile, matched != null)
+        val status = vectorStatus?.label ?: libraryCommunityStatus(matched)
+        val receipt = hasEditorExpertReceipt(matched)
         val publishDraft = rememberVectorPublicationAction()
-        var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
-        val stageExpert = LocalStageCommunityExpertRecipe.current
-        val generated = expertPublication?.takeIf { it.design == draft }?.candidate
-        val shareExpert: (() -> Unit)? = if (generated != null && stageExpert != null) {
-            { stageExpert(generated.copy(publishRequested = true)) }
-        } else {
-            null
-        }
-        val share = shareExpert ?: publishDraft
+        var proposal by remember { mutableStateOf<ExpertEditorPublication?>(null) }
+        val (isAi, expert) = editorExpertReview(matched, draft, images, receipt, status, proposal)
+        val share = expert.share ?: publishDraft
         CompositionLocalProvider(
-            LocalRememberExpertEditorPublication provides { expertPublication = it },
+            LocalAdoptSavedExpertDesign provides
+                adopt(editorActions::adoptSavedExpert) { proposal = null },
+            LocalRememberExpertEditorPublication provides { proposal = it },
             LocalMicroPointerProfiles provides state.saved
         ) {
             StudioCustomizeScreen(
@@ -510,14 +532,20 @@ private class StudioContent(
                 importDesign = { fileActions.importDesign() },
                 shareImage = { fileActions.shareImage(draft) },
                 exportImage = { fileActions.exportImage(draft) },
-                exportAnimation = exportAnimation,
+                exportAnimation = gifExport,
                 publishDraft = share,
-                communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
-                communityStatus = communityStatus,
-                verifiedGenerated = expertReceipt,
-                historyActions = {
-                    StudioEditorHistory(matchedProfile, expertReceipt, editor, runtime.idle)
-                }
+                communityBlocker = editorCommunityBlocker(share, matched, isAi),
+                communityStatus = status,
+                vectorCommunityState = vectorStatus,
+                verifiedGenerated = isAi,
+                historyActions = studioStatusHistory(
+                    matched,
+                    receipt,
+                    EditorCommunityIconContext(status, share, vectorStatus, expert.review),
+                    editor,
+                    runtime.idle,
+                    images
+                )
             ) {
                 Scaling(anchor)
             }
@@ -613,10 +641,11 @@ private class StudioContent(
     @Composable
     fun Dialogs() {
         StudioDialogs(
-            showExit = navigation.showExit,
+            showExit = navigation.showExit && !dialogs.save,
             pageTitle = stringResource(navigation.page.titleRes),
             dismissExit = navigation::dismissExit,
             confirmExit = navigation::confirmExit,
+            saveAndExit = editorActions::saveAndExit,
             removeDesign = state.saved.firstOrNull { it.id == dialogs.removeId },
             dismissRemove = { dialogs.removeId = null },
             confirmRemove = { p ->
@@ -625,7 +654,10 @@ private class StudioContent(
             },
             saveDialog = dialogs.save,
             savedNames = state.saved.map { it.name },
-            dismissSave = { dialogs.save = false },
+            dismissSave = {
+                dialogs.save = false
+                if (navigation.showExit) navigation.dismissExit()
+            },
             save = editorActions::saveNew,
             resetOptions = dialogs.resetOptions,
             dismissResetOptions = { dialogs.resetOptions = false },
@@ -853,6 +885,7 @@ internal class StudioNavigationState(
     private val screenName: MutableState<String>,
     private val detailAnchor: MutableState<String?>,
     private val sectionName: MutableState<String?>,
+    private val pendingExitState: MutableState<String?>,
     snapHome: MutableState<Boolean>,
     homeScroll: ScrollState,
     editorScroll: ScrollState,
@@ -871,7 +904,28 @@ internal class StudioNavigationState(
         libraryScroll,
         settingsScroll
     )
-    private var pendingExit by mutableStateOf<StudioDestination?>(null)
+    private var pendingExit: StudioDestination?
+        get() {
+            val parts = pendingExitState.value?.split('|') ?: return null
+            val screen = glassNavigationOrder().firstOrNull { it.name == parts.getOrNull(1) }
+            return when (parts.firstOrNull()) {
+                "new" -> StudioDestination.NewEditor
+                "home" -> StudioDestination.Home(screen)
+                "detail" -> screen?.let {
+                    StudioDestination.Detail(it, DetailAnchor.fromKey(parts.getOrNull(2)))
+                }
+                else -> null
+            }
+        }
+        set(destination) {
+            pendingExitState.value = when (destination) {
+                StudioDestination.NewEditor -> "new"
+                is StudioDestination.Home -> "home|${destination.section?.name.orEmpty()}"
+                is StudioDestination.Detail ->
+                    "detail|${destination.screen.name}|${destination.anchor?.key.orEmpty()}"
+                null -> null
+            }
+        }
 
     val page: Screen get() = glassNavigationOrder().firstOrNull { it.name == screenName.value }
         ?: Screen.Home
@@ -903,10 +957,12 @@ internal class StudioNavigationState(
     }
 
     fun expand(section: Screen, anchor: DetailAnchor? = null) {
-        if (section == Screen.Home) {
-            select(section)
-        } else if (section != page || anchor != null) {
-            requestExit(StudioDestination.Detail(section, anchor))
+        when {
+            section == Screen.Home -> select(section)
+            section == Screen.Community && !COMMUNITY_TABLET_ENABLED -> Unit
+            page == Screen.Home && section == Screen.Community -> openDetail(section, anchor)
+            section != page || anchor != null ->
+                requestExit(StudioDestination.Detail(section, anchor))
         }
     }
 
@@ -1060,6 +1116,7 @@ private fun rememberStudioNavigation(
     val screen = rememberSaveable { mutableStateOf(Screen.Home.name) }
     val detail = rememberSaveable { mutableStateOf<String?>(null) }
     val section = rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingExit = rememberSaveable { mutableStateOf<String?>(null) }
     val snapHome = rememberSaveable { mutableStateOf(false) }
     val homeScroll = rememberScrollState()
     val editorScroll = rememberScrollState()
@@ -1072,6 +1129,7 @@ private fun rememberStudioNavigation(
                 screen,
                 detail,
                 section,
+                pendingExit,
                 snapHome,
                 homeScroll,
                 editorScroll,
@@ -1142,6 +1200,14 @@ private class StudioEditorActions(
         editor.select(profile.design.validated(), id, id != null && profile.canPublishFromStudio)
     }
 
+    fun adoptSavedExpert(profile: SavedPointer): Boolean {
+        val current = profiles().firstOrNull {
+            it.id == profile.id && it.design.imageId == profile.design.imageId
+        }?.takeIf { enabled() && profile.design.imageId != null } ?: return false
+        select(current)
+        return true
+    }
+
     fun importImage(id: String) {
         // Import completion is delivered while file operations still own the busy flag.
         navigation.openDetail(Screen.Editor, DetailAnchor.Top)
@@ -1183,8 +1249,18 @@ private class StudioEditorActions(
         if (enabled()) showSaveDialog(true)
     }
 
+    fun saveAndExit() {
+        if (!enabled() || !navigation.showExit) return
+        val id = editor.activeProfileId.value
+        if (id == null) {
+            showSaveDialog(true)
+        } else {
+            persist(id, null, exitAfterSave = true)
+        }
+    }
+
     fun saveNew(name: String) {
-        if (enabled()) persist(UUID.randomUUID().toString(), name)
+        if (enabled()) persist(UUID.randomUUID().toString(), name, navigation.showExit)
     }
 
     fun remove(id: String) {
@@ -1192,11 +1268,12 @@ private class StudioEditorActions(
         transactions.removeDesign(id, onSaving) { editor.removeProfile(id) }
     }
 
-    private fun persist(id: String, name: String?) {
+    private fun persist(id: String, name: String?, exitAfterSave: Boolean = false) {
         val snapshot = editor.draft.value
         transactions.saveDesign(id, name, snapshot, editor.localAuthoring, onSaving) { committed ->
             editor.markSaved(committed.design, committed.id)
             showSaveDialog(false)
+            if (exitAfterSave) navigation.confirmExit()
         }
     }
 }

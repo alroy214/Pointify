@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_hidden_creators">Creadores ocultos de la comunidad</string>
+    <string name="community_hidden_creators_empty">No hay creadores ocultos</string>
+    <string name="community_hidden_creator_unknown">Creador no disponible</string>
+    <string name="community_hidden_creator_restore">Restaurar</string>
+</resources>

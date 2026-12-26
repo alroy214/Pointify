@@ -39,6 +39,10 @@ class FirebaseCommunityHostSession(
     private val nativeSparkErasure: ((FirebaseAuth, String) -> NativeSparkErasureSession?)? = null,
     private val nativeSparkApplication: FirebaseSparkApplicationErasure? = null,
     regularPublicationOrigin: String? = null,
+    enableRegularDurableWake: Boolean = false,
+    enableOwnerExpertCatalog: Boolean = false,
+    ownerExpertReadOrigin: String? = null,
+    enablePublicExpertAvatar: Boolean = false,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -52,8 +56,26 @@ class FirebaseCommunityHostSession(
     private val regularFinalizer = regularPublicationOrigin?.let { origin ->
         ExpertRecipePublicationClient(URI(origin), ::publicationSession)
     }
+    private val regularHandoff = if (enableRegularDurableWake) {
+        val origin = requireNotNull(regularPublicationOrigin)
+        require(origin == "https://pointify-expert-preview-backup.onrender.com")
+        val client = ExpertRecipePublicationClient(URI(origin)) {
+            publicationSession().also { check(verifiedViewerOwns(it.first)) }
+        }
+        RegularPublicationHandoff(appContext.noBackupFilesDir, cleanupScope, ::verifiedViewerOwns) { uid, slot, nonce ->
+            client.finalizeRegularReceipt(uid, slot, nonce)
+        }
+    } else null
+    private val ownerExpertSources = ownerExpertReadOrigin?.takeIf { enableOwnerExpertCatalog }?.let { origin ->
+        require(origin == "https://pointify-expert-preview-backup.onrender.com")
+        val uri = URI(origin)
+        CanonicalExpertPublication(uri, ::publicationSession) to
+            ExpertRecipePublicationClient(uri, ::publicationSession)
+    }
     private val session = FirebaseCommunitySession(
-        app, environment, expertCatalogSource, sparkAssetIds, regularFinalizer,
+        app, environment, expertCatalogSource, sparkAssetIds, regularFinalizer, regularHandoff,
+        ownerExpertSources?.first, ownerExpertSources?.second,
+        publicExpertAvatarEnabled = enablePublicExpertAvatar && ownerExpertSources != null,
     )
     private val recipeQueue by lazy {
         FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app))
@@ -82,7 +104,7 @@ class FirebaseCommunityHostSession(
         val receipt = foregroundDeletionReceipt ?: return false
         return nativeSparkApplication?.resumePendingDeletion(receipt, password) == true
     }
-    private var accountFencedForErasure: String? = null
+    @Volatile private var accountFencedForErasure: String? = null
     private var foregroundDeletionReceipt: String? = null
     private var checkedPendingUid: String? = null
     private var privacyForeground = false
@@ -228,6 +250,15 @@ class FirebaseCommunityHostSession(
         return session.openHost(studio)
     }
 
+    suspend fun nativeOwnerCatalogMedia(design: com.alroy.pointify.community.GalleryDesign): ByteArray {
+        check(verifiedViewerOwns(design.creatorId))
+        val bytes = checkNotNull(ownerExpertSources).second.guestCatalogMedia(
+            design.id, requireNotNull(design.expertMime), requireNotNull(design.nativeExpertDigest),
+        )
+        check(verifiedViewerOwns(design.creatorId))
+        return bytes
+    }
+
     fun expertPreviewPublisher(): ExpertPreviewPublisher? {
         if (closed || observedIdentity?.verified != true) return null
         return expertService?.let { session.expertPreviewPublisher(it) }
@@ -273,7 +304,20 @@ class FirebaseCommunityHostSession(
             null
         }
 
+    /** Exact owner-bound gallery wake status; not proof that the public image is visible. */
+    suspend fun regularGalleryDeliveryStatus(slot: Int, incarnation: String): RegularGalleryDelivery {
+        val uid = observedIdentity?.uid?.takeIf(::verifiedViewerOwns) ?: return RegularGalleryDelivery.Unknown
+        val status = regularHandoff?.deliveryStatus(uid, slot, incarnation) ?: RegularGalleryDelivery.Unknown
+        return if (verifiedViewerOwns(uid)) status else RegularGalleryDelivery.Unknown
+    }
+
+    fun regularReplacementClient(uid: String): ExpertRecipePublicationClient? =
+        regularFinalizer.takeIf { verifiedViewerOwns(uid) }
+
     fun ownsExpertSlot(uid: String): Boolean = verifiedViewerOwns(uid)
+
+    fun shareOwnerGeneration(uid: String): Long? = auth.currentUser?.metadata?.creationTimestamp
+        ?.takeIf { it > 0 && verifiedViewerOwns(uid) }
 
     fun verifiedViewerOwns(uid: String): Boolean =
         accountFencedForErasure != uid && !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&

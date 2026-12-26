@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="expert_inspiration_labels">
+        <item>Red fire</item>
+        <item>Blue ice</item>
+        <item>Green leaf</item>
+        <item>White star</item>
+        <item>Black cat</item>
+        <item>Pink flower</item>
+    </string-array>
+    <string-array name="regular_inspiration_labels">
+        <item>Red arrow</item>
+        <item>Blue diamond</item>
+        <item>Green ring</item>
+        <item>White cross</item>
+        <item>Purple triangle</item>
+        <item>Red dot</item>
+    </string-array>
+</resources>

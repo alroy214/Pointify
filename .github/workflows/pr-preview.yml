@@ -294,13 +294,31 @@ jobs:
           (github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')) ||
           (github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && github.event.pull_request.number == 453) ||
           (github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.number == 587 && github.event.pull_request.head.ref == 'integration/pointify-expert-creator-gallery-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview')
+          || (github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery'))
+        env:
+          POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE: ${{ github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') }}
         run: |
-          python3 - <<'PY'
+          python3 - "$POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE" <<'PY'
+          import json
+          import sys
           from zipfile import ZipFile
           with ZipFile("ci-apks/preview-release.apk") as apk:
               entry = apk.getinfo("assets/pointify-community-preview.json")
               if not 0 < entry.file_size <= 32768:
                   raise SystemExit("Invalid Preview Community configuration asset")
+              if sys.argv[1] == "true":
+                  config = json.loads(apk.read(entry))
+                  required = (
+                      "enableAccountBackup", "enableNativeVisibility", "enableExpertMedia",
+                      "enableExpertRecipeQueue", "enableFirestoreExpertVisibility",
+                      "enableFirestoreExpertImagePaging", "enableNamedCursorProfiles",
+                      "enableRegularPublicationReceipts", "enableRegularFinalization",
+                      "enableRegularDurableWakeReceipt",
+                  )
+                  if any(config.get(name) is not True for name in required) or config.get(
+                      "regularFinalizationOrigin"
+                  ) != "https://pointify-expert-preview-backup.onrender.com":
+                      raise SystemExit("Required packaged tablet Preview functionality or pinned Render origin missing")
           PY
       - name: Verify preview APK
         env:

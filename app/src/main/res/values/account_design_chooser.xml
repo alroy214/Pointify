@@ -1,0 +1,18 @@
+<resources>
+    <string name="account_design_download_selected">Download selected</string>
+    <string name="account_design_remove_selected">Remove</string>
+    <string name="account_design_on_device">On device</string>
+    <string name="account_design_close">Close</string>
+    <string name="account_design_remove_device">Back up and remove from this device</string>
+    <string name="account_design_remove_device_confirm">Device copies: %1$d. Pointify keeps each copy until the account backup is confirmed.</string>
+    <string name="account_design_server_unavailable">Delete from account (unavailable)</string>
+    <string name="account_design_select">Select %1$s</string>
+    <string name="account_design_presence">In account · %1$s</string>
+    <string name="account_design_not_on_device">Not on this device</string>
+    <string name="account_design_device_unknown">Device status unverified</string>
+    <string name="account_design_device_changed">On device · changed</string>
+    <string name="account_design_remove_account">Remove from account</string>
+    <string name="account_design_remove_account_confirm">Remove selected designs from your account? Any designs on this device will be kept.</string>
+    <string name="account_design_remove_unavailable">Removal is unavailable until the account and device status are verified.</string>
+    <string name="account_design_remove_failed">The account changed or removal could not be verified. Refresh and try again.</string>
+</resources>

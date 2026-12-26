@@ -5,4 +5,8 @@
     <string name="active_pointer_animation_notification">Animación del puntero del ratón</string>
     <string name="still_image_animate_system_hint">Anima el puntero del sistema al aplicar el diseño.</string>
     <string name="still_image_animate_preview_hint">Animación solo en la vista previa</string>
+    <string name="cursor_motion_slider_off">Desactivado</string>
+    <string name="cursor_motion_slider_while_moving">Animado al moverse</string>
+    <string name="cursor_motion_slider_always">Siempre animado</string>
+    <string name="cursor_motion_control_title">Animación</string>
 </resources>

@@ -20,7 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +66,7 @@ fun CommunityHostRoute(
     publicationMotion: CommunityMotion? = null,
     showAccountEntry: Boolean = true,
 ) {
-    val state by account.state.collectAsState()
+    val state by account.state.collectAsStateWithLifecycle()
     // No background access: this effect is scoped to the explicitly opened tab.
     // Never repeatedly retry a failed open; the user can retry deliberately.
     LaunchedEffect(account, state.status, state.busy, session) {
@@ -114,6 +114,18 @@ fun CommunityHostRoute(
                 } else if (showAccountEntry) {
                     CommunityAccountEntry(account, googleAvailable, Modifier.align(Alignment.End))
                 }
+                if (session != null && !state.busy && !openFailed &&
+                    state.status == CommunityAccountStatus.VERIFIED && session.gallery.canInteract
+                ) {
+                    val galleryUi by session.gallery.state.collectAsStateWithLifecycle()
+                    if (galleryUi.screen == CommunityScreen.GALLERY) {
+                        androidx.compose.material3.TextButton(
+                            onClick = session.moderation::openHiddenCreators,
+                            modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp)
+                                .testTag("community-gallery-hidden-creators"),
+                        ) { Text(stringResource(R.string.community_hidden_creators)) }
+                    }
+                }
                 when {
                     session != null -> galleryState.SaveableStateProvider("discover") {
                         CommunityGalleryRoute(
@@ -144,9 +156,7 @@ fun CommunityHostRoute(
                         }
                     }
                     else -> {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.CircularProgressIndicator()
-                        }
+                        CommunityGallerySkeleton(Modifier.weight(1f))
                     }
                 }
             }
@@ -169,7 +179,7 @@ private fun CommunityGalleryRoute(
     publicationMotion: CommunityMotion?,
 ) {
     val canInteract = session.gallery.canInteract
-    val ui by session.gallery.state.collectAsState()
+    val ui by session.gallery.state.collectAsStateWithLifecycle()
     CommunityTransferRoute(
         gallery = session.gallery,
         transfer = session.transfer,
@@ -191,7 +201,7 @@ private fun CommunityGalleryRoute(
             }
         }
     )
-    CommunityModerationDialogs(session.moderation, preview)
+    CommunityModerationDialogs(session.moderation, preview, detailFavorite, detailShare)
 }
 
 @Composable
@@ -202,7 +212,7 @@ private fun CommunityProfileEntry(
     onOpen: () -> Unit,
     modifier: Modifier,
 ) {
-    val profileState = profile?.state?.collectAsState()?.value
+    val profileState = profile?.state?.collectAsStateWithLifecycle()?.value
     val savedAvatar = profileState?.saved?.avatar
     val label = stringResource(R.string.community_my_profile)
     IconButton(
@@ -214,7 +224,6 @@ private fun CommunityProfileEntry(
             savedAvatar ?: CommunityAvatar(),
             preview,
             Modifier.size(36.dp).clearAndSetSemantics { },
-            localAvatar = profileState?.savedLocalAvatar,
         )
     }
 }
@@ -233,6 +242,7 @@ private fun CommunityProfilePage(
     retryProfile: (() -> Unit)? = null,
     expandableDesigns: Boolean = false,
     accountBackup: (@Composable () -> Unit)? = null,
+    onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
     val container = if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     val body = if (embedded) Modifier.fillMaxWidth() else {
@@ -272,9 +282,9 @@ private fun CommunityProfilePage(
             }
             if (session != null) {
                 if (expandableDesigns) {
-                    ExpandableAccountDesigns(session.ownPublications, preview)
+                    ExpandableAccountDesigns(session.ownPublications, preview, onDiscoverMyShapes)
                 } else {
-                    OwnPublicationsSection(session.ownPublications, onPublish, preview)
+                    OwnPublicationsSection(session.ownPublications, onPublish, preview, onDiscoverMyShapes)
                 }
             } else {
                 Text(stringResource(R.string.community_load_failed))
@@ -283,6 +293,13 @@ private fun CommunityProfilePage(
                         Text(stringResource(R.string.community_retry))
                     }
                 }
+            }
+            if (session != null) {
+                OutlinedButton(
+                    onClick = session.moderation::openHiddenCreators,
+                    modifier = Modifier.fillMaxWidth().testTag("community-hidden-creators"),
+                ) { Text(stringResource(R.string.community_hidden_creators)) }
+                CommunityModerationDialogs(session.moderation, preview)
             }
             if (!embedded) accountBackup?.invoke()
             if (settingsLabel != null) {
@@ -306,6 +323,7 @@ private fun CommunityProfilePage(
 private fun ExpandableAccountDesigns(
     controller: OwnPublicationsController,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    onDiscoverMyShapes: (() -> Unit)?,
 ) {
     var expanded by rememberSaveable(controller) { mutableStateOf(false) }
     OutlinedButton(
@@ -314,7 +332,9 @@ private fun ExpandableAccountDesigns(
     ) {
         Text(stringResource(if (expanded) R.string.community_close else R.string.community_my_designs))
     }
-    if (expanded) OwnPublicationsSection(controller, onPublish = null, preview = preview)
+    if (expanded) OwnPublicationsSection(
+        controller, onPublish = null, preview = preview, onDiscoverMyShapes = onDiscoverMyShapes,
+    )
 }
 
 /** Account management remains available even when the catalog cannot be loaded. */
@@ -332,8 +352,9 @@ fun CommunityAccountDestination(
     retryProfile: (() -> Unit)? = null,
     expandableDesigns: Boolean = false,
     accountBackup: (@Composable () -> Unit)? = null,
+    onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
-    val state by account.state.collectAsState()
+    val state by account.state.collectAsStateWithLifecycle()
     val editable = session?.takeIf { it.gallery.canInteract }
     BackHandler(enabled = !embedded) {
         val profile = editable?.profile
@@ -357,6 +378,7 @@ fun CommunityAccountDestination(
             retryProfile = retryProfile,
             expandableDesigns = expandableDesigns,
             accountBackup = accountBackup,
+            onDiscoverMyShapes = onDiscoverMyShapes,
         )
     } else {
         CommunityAccountRoute(
@@ -375,12 +397,11 @@ fun CommunityNavigationAvatar(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val state = profile?.state?.collectAsState()?.value
+    val state = profile?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(profile) { profile?.loadLocalAvatarPreview() }
     CommunityAvatarIcon(
         state?.saved?.avatar ?: CommunityAvatar(),
         preview,
         modifier.clearAndSetSemantics { },
-        localAvatar = state?.savedLocalAvatar,
     )
 }

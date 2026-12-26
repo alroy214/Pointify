@@ -61,14 +61,17 @@ internal fun Hero(
     labelTag: String? = null,
     headerActions: @Composable () -> Unit = {},
     tryAction: (@Composable () -> Unit)? = null,
-    verifiedGenerated: Boolean = false
+    verifiedGenerated: Boolean = false,
+    cardModifier: Modifier = Modifier,
+    compactMotionCard: Boolean = false,
+    footer: @Composable () -> Unit = {}
 ) {
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = cardModifier.fillMaxWidth()
     ) {
         Column(
             Modifier.padding(14.dp),
@@ -88,7 +91,7 @@ internal fun Hero(
                 headerActions()
                 tryAction?.invoke()
             }
-            PointerImagePreviews(d, images, wide)
+            PointerImagePreviews(d, images, wide, compactMotionCard)
             Text(
                 pointerSizeSummary(d, images, verifiedGenerated),
                 Modifier.padding(horizontal = 6.dp).then(
@@ -102,6 +105,7 @@ internal fun Hero(
                 ),
                 style = MaterialTheme.typography.labelLarge
             )
+            footer()
         }
     }
 }
@@ -128,7 +132,12 @@ private fun pointerSizeSummary(
 }
 
 @Composable
-private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Boolean) {
+private fun PointerImagePreviews(
+    d: PointerDesign,
+    images: LocalImages,
+    wide: Boolean,
+    compactMotionCard: Boolean
+) {
     val showPreviews: @Composable (Modifier) -> Unit = { motion ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
@@ -147,6 +156,7 @@ private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Bo
         appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
         hotspotX = design.clickX,
         hotspotY = design.clickY,
+        compactCard = compactMotionCard,
         content = showPreviews
     )
 }

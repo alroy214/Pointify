@@ -116,4 +116,102 @@ class CommunityModerationControllerTest {
         controller.close(); gallery.close()
     }
 
+    @Test fun portfolioRowOpensExactDetailAndReturnsWithoutChangingCallerSelection() = runTest(dispatcher) {
+        val second = design.copy(id = "another", title = "Another pointer")
+        val scopedCatalog = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
+                CatalogPage(if (query.creatorId == design.creatorId) listOf(design, second) else listOf(design), null)
+        }
+        val acted = mutableListOf<String>()
+        val scopedSocial = object : CommunitySocialRepository by social {
+            override suspend fun loadSocial(designId: String) =
+                DesignSocialState(designId, design.creatorId, "viewer", 0, false, reactionsAvailable = true)
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                acted += designId
+                return loadSocial(designId).copy(starred = starred, rating = 1)
+            }
+            override suspend fun setReaction(designId: String, emoji: String?): DesignSocialState {
+                acted += designId
+                return loadSocial(designId).copy(reaction = emoji)
+            }
+        }
+        val gallery = CommunityViewModel(scopedCatalog, scopedSocial)
+        val controller = CommunityModerationController(gallery, scopedSocial, scopedCatalog, reports, "viewer")
+        gallery.refresh(); runCurrent(); gallery.select(design.id); runCurrent()
+        val before = gallery.state.value
+        controller.openCreator(design.creatorId); runCurrent()
+        controller.selectCreation("not-in-portfolio"); runCurrent()
+        assertNull(controller.state.value.selectedCreationId)
+        controller.selectCreation(second.id); runCurrent()
+        assertEquals(second.id, controller.state.value.selectedCreationId)
+        assertEquals(second.id, controller.state.value.creationSocial?.designId)
+        controller.starCreation(true); runCurrent()
+        controller.reactCreation(communityReactions.first()); runCurrent()
+        assertEquals(listOf(second.id, second.id), acted)
+        controller.chooseReport(ReportTarget(design.id))
+        assertNull(controller.state.value.report)
+        controller.chooseReport(ReportTarget(second.id))
+        controller.submitReport(ReportReason.SPAM, ""); runCurrent()
+        assertEquals(listOf("design:" + second.id), calls)
+        controller.dismiss()
+        assertEquals(second.id, controller.state.value.selectedCreationId)
+        controller.closeCreation()
+        assertNull(controller.state.value.selectedCreationId)
+        assertEquals(listOf(design.id, second.id), controller.state.value.creations.map { it.id })
+        assertEquals(before, gallery.state.value)
+        gallery.back()
+        controller.selectCreation(second.id); runCurrent()
+        assertNull(controller.state.value.selectedCreationId)
+        controller.close(); gallery.close()
+    }
+
+    @Test fun verifiedViewerCanRestoreOnlyCurrentHiddenCreatorsWithoutSelectedMarker() = runTest(dispatcher) {
+        val hidden = mutableSetOf("creator", "unavailable", "viewer")
+        val restored = mutableListOf<String>()
+        val scopedCatalog = object : CommunityCatalogRepository by catalog {
+            override suspend fun loadIgnoredCreators() = hidden.toSet()
+        }
+        val scopedSocial = object : CommunitySocialRepository by social {
+            override suspend fun loadCreator(creatorId: String): CreatorProfile? =
+                if (creatorId == "creator") CreatorProfile(creatorId, "Creator", "") else null
+            override suspend fun setCreatorIgnored(creatorId: String, ignored: Boolean) {
+                assertFalse(ignored)
+                restored += creatorId
+                hidden.remove(creatorId)
+            }
+        }
+        val gallery = CommunityViewModel(scopedCatalog, scopedSocial)
+        val controller = CommunityModerationController(gallery, scopedSocial, scopedCatalog, reports, "viewer")
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        assertTrue(restored.isEmpty())
+        controller.openHiddenCreators(); runCurrent()
+        assertEquals(
+            listOf(HiddenCommunityCreator("creator", "Creator"), HiddenCommunityCreator("unavailable", null)),
+            controller.state.value.hiddenCreators,
+        )
+        controller.restoreHiddenCreator("viewer")
+        controller.restoreHiddenCreator("unlisted")
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        assertEquals(listOf("creator"), restored)
+        assertEquals(listOf(HiddenCommunityCreator("unavailable", null)), controller.state.value.hiddenCreators)
+        controller.restoreHiddenCreator("unavailable"); runCurrent()
+        assertEquals(listOf("creator", "unavailable"), restored)
+        assertEquals(emptyList<HiddenCommunityCreator>(), controller.state.value.hiddenCreators)
+        controller.close(); gallery.close()
+    }
+
+    @Test fun signedOutOrClosedControllerCannotOpenOrRestoreHiddenCreators() = runTest(dispatcher) {
+        val gallery = CommunityViewModel(catalog, social, canInteract = false)
+        val controller = CommunityModerationController(gallery, social, catalog, reports, "viewer")
+        controller.openHiddenCreators(); runCurrent()
+        assertNull(controller.state.value.hiddenCreators)
+        controller.restoreHiddenCreator("creator"); runCurrent()
+        assertTrue(calls.isEmpty())
+        controller.close()
+        controller.openHiddenCreators(); runCurrent()
+        assertEquals(CommunityModerationUi(), controller.state.value)
+        gallery.close()
+    }
 }

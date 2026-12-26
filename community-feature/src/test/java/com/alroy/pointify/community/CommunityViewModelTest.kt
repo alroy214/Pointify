@@ -4,8 +4,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -57,6 +59,270 @@ class CommunityViewModelTest {
         assertEquals(CatalogCollection.DESIGNS, vm.state.value.collection)
         assertEquals(design, selectedDesign(vm.state.value.gallery))
         assertEquals(listOf(CatalogCollection.DESIGNS, CatalogCollection.EXPERT), queries.map { it.collection })
+    }
+
+    @Test
+    fun myPublishedShapesUsesExactOwnerForEveryPageAndClearsCleanly() = runTest(dispatcher) {
+        val next = object : CatalogCursor {}
+        val foreign = design.copy(id = "other", creatorId = "different-account")
+        val legacyImage = design.copy(id = "legacy-image", hasImage = true)
+        val expert = design.copy(id = "expert", expertMime = "image/png")
+        val expertOwners = mutableListOf<String>()
+        val scopes = mutableListOf<CatalogQuery>()
+        val repo = object : CommunityCatalogRepository {
+            override val supportsOwnerExpertCatalog = true
+
+            override suspend fun loadOwnerExpertPage(owner: String, cursor: CatalogCursor?): CatalogPage {
+                expertOwners += owner
+                return CatalogPage(listOf(expert), null)
+            }
+
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                scopes += query
+                return when {
+                    query.creatorId == null -> CatalogPage(listOf(design, foreign), null)
+                    cursor == null -> CatalogPage(listOf(design, legacyImage), next)
+                    else -> CatalogPage(listOf(foreign), null)
+                }
+            }
+        }
+        val vm = CommunityViewModel(repo, social, canBrowseExpert = true)
+        assertTrue(vm.openMyPublishedShapes(design.creatorId))
+        runCurrent()
+        assertEquals(listOf(design, expert), vm.state.value.gallery.designs)
+        vm.category(CommunityCategory.CLASSIC)
+        vm.order(CatalogOrder.POPULAR)
+        vm.collection(CatalogCollection.EXPERT)
+        vm.loadMore()
+        runCurrent()
+        val expected = CatalogQuery(creatorId = design.creatorId)
+        assertEquals(listOf(expected, expected), scopes)
+        assertEquals(listOf(design, expert), vm.state.value.gallery.designs)
+        assertEquals(listOf(design.creatorId), expertOwners)
+        assertTrue(vm.state.value.actionFailed)
+        vm.clearMyPublishedShapes()
+        runCurrent()
+        assertNull(vm.state.value.myShapesCreatorId)
+        assertEquals(CatalogQuery(), scopes.last())
+        assertEquals(listOf(design, foreign), vm.state.value.gallery.designs)
+        vm.close()
+    }
+
+    @Test
+    fun guestCannotOpenMyPublishedShapes() = runTest(dispatcher) {
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social, canInteract = false)
+        assertFalse(vm.openMyPublishedShapes(design.creatorId))
+        runCurrent()
+        assertEquals(CommunityUiState(), vm.state.value)
+        vm.close()
+    }
+
+    @Test
+    fun verifiedOwnerCannotOpenPartialRegularOnlyDiscover() = runTest(dispatcher) {
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
+        assertFalse(vm.openMyPublishedShapes(design.creatorId))
+        runCurrent()
+        assertNull(vm.state.value.myShapesCreatorId)
+        assertEquals(CommunityUiState(), vm.state.value)
+        vm.close()
+    }
+
+    @Test
+    fun galleryReentryRefreshesWithoutDuplicatesOrResettingDetail() = runTest(dispatcher) {
+        val published = design.copy(id = "new")
+        var reads = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                reads++
+                return CatalogPage(if (reads == 1) listOf(design) else listOf(published), null)
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded()
+        vm.ensureLoaded(refreshOnEntry = true)
+        runCurrent()
+        assertEquals(1, reads)
+        assertEquals(listOf(design), vm.state.value.gallery.designs)
+        vm.search("new")
+        vm.ensureLoaded(refreshOnEntry = true)
+        vm.ensureLoaded()
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(listOf(published), vm.state.value.gallery.designs)
+        assertEquals("new", vm.state.value.gallery.filter.search)
+        vm.select(published.id)
+        runCurrent()
+        vm.ensureLoaded(refreshOnEntry = true)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(CommunityScreen.DETAILS, vm.state.value.screen)
+        vm.close()
+    }
+
+    @Test
+    fun reentryRevalidatesLoadedPagesWithoutCollapsingVisibleRows() = runTest(dispatcher) {
+        val next = object : CatalogCursor {}
+        val fresh = object : CatalogCursor {}
+        val second = design.copy(id = "second")
+        val changed = second.copy(title = "Current title")
+        val calls = mutableListOf<CatalogCursor?>()
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                calls += cursor
+                return when (calls.size) {
+                    1 -> CatalogPage(listOf(design), next)
+                    2 -> CatalogPage(listOf(second), null)
+                    3 -> CatalogPage(listOf(design), fresh)
+                    else -> CatalogPage(listOf(changed), null)
+                }
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.loadMore()
+        runCurrent()
+        vm.ensureLoaded(refreshOnEntry = true)
+        assertTrue(vm.state.value.gallery.refreshing)
+        assertEquals(listOf(design, second), vm.state.value.gallery.designs)
+        runCurrent()
+        assertEquals(listOf(null, next, null, fresh), calls)
+        assertEquals(listOf(design, changed), vm.state.value.gallery.designs)
+        assertFalse(vm.state.value.gallery.refreshing)
+        vm.close()
+    }
+
+    @Test fun ordinaryEntryKeepsLoadedWindowAndManualRefreshUpdatesOnlyChangedCards() = runTest(dispatcher) {
+        val cursor = object : CatalogCursor {}
+        val second = design.copy(id = "second")
+        val changed = second.copy(rating = 5)
+        val pending = CompletableDeferred<CatalogPage>()
+        var calls = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                return when (++calls) {
+                    1 -> CatalogPage(listOf(design), cursor ?: nextCursor)
+                    2 -> CatalogPage(listOf(second), null)
+                    3 -> pending.await()
+                    else -> CatalogPage(listOf(changed), null)
+                }
+            }
+            private val nextCursor = cursor
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded(); runCurrent()
+        vm.loadMore(); runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true)
+        vm.ensureCardStar(second.id, inGallery = true)
+        runCurrent()
+        val initial = vm.state.value
+        repeat(3) { vm.ensureLoaded(); vm.ensureHomeLoaded(); runCurrent() }
+        assertEquals(2, calls)
+        assertEquals(initial, vm.state.value)
+        vm.refresh(); runCurrent()
+        assertEquals(listOf(design, second), vm.state.value.gallery.designs)
+        assertEquals(initial.homeStars, vm.state.value.homeStars)
+        assertEquals(GalleryLoadState.Ready, vm.state.value.gallery.loadState)
+        pending.complete(CatalogPage(listOf(design), cursor)); runCurrent()
+        assertEquals(listOf(design, changed), vm.state.value.gallery.designs)
+        assertEquals(initial.homeStars[design.id], vm.state.value.homeStars[design.id])
+        assertFalse(vm.state.value.homeStars.containsKey(second.id))
+        assertFalse(vm.state.value.gallery.refreshing)
+        vm.close()
+        assertEquals(CommunityUiState(), vm.state.value)
+    }
+
+    @Test fun liveVisibleReconciliationConflatesUnchangedAndAppliesExternalChanges() = runTest(dispatcher) {
+        var reads = 0
+        var remote = design
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                reads++
+                return CatalogPage(listOf(remote), null)
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded(); runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true); runCurrent()
+        val initial = vm.state.value
+        vm.setGalleryVisible(true)
+        vm.reconcileVisible()
+        assertSame(initial, vm.state.value)
+        remote = design.copy(rating = 9)
+        vm.reconcileVisible()
+        assertEquals(listOf(remote), vm.state.value.gallery.designs)
+        assertEquals(GalleryLoadState.Ready, vm.state.value.gallery.loadState)
+        assertFalse(vm.state.value.gallery.refreshing)
+        assertFalse(vm.state.value.homeStars.containsKey(design.id))
+        vm.setGalleryVisible(false)
+        vm.reconcileVisible()
+        assertEquals(3, reads)
+        vm.close()
+        vm.setGalleryVisible(true)
+        vm.reconcileVisible()
+        assertEquals(3, reads)
+        assertEquals(CommunityUiState(), vm.state.value)
+    }
+
+    @Test fun quietReconciliationCannotReplaceAnExplicitPaginationWindow() = runTest(dispatcher) {
+        for (quietFinishesFirst in listOf(true, false)) {
+            val next = object : CatalogCursor {}
+            val third = object : CatalogCursor {}
+            val second = design.copy(id = "second")
+            val last = design.copy(id = "third")
+            val quiet = CompletableDeferred<CatalogPage>()
+            val paged = CompletableDeferred<CatalogPage>()
+            var firstPageReads = 0
+            val repo = object : CommunityCatalogRepository {
+                override suspend fun loadIgnoredCreators() = emptySet<String>()
+                override suspend fun loadPage(
+                    query: CatalogQuery,
+                    cursor: CatalogCursor?
+                ): CatalogPage = when (cursor) {
+                    null -> if (++firstPageReads == 1) {
+                        CatalogPage(listOf(design), next)
+                    } else quiet.await()
+                    next -> paged.await()
+                    third -> CatalogPage(listOf(last), null)
+                    else -> error("Unexpected cursor")
+                }
+            }
+            val vm = CommunityViewModel(repo, social)
+            vm.ensureLoaded(); runCurrent()
+            vm.setGalleryVisible(true)
+            val read = launch { vm.reconcileVisible() }
+            runCurrent()
+            assertEquals(2, firstPageReads)
+            vm.loadMore(); runCurrent()
+            assertTrue(vm.state.value.loadingMore)
+            val completeQuiet = {
+                quiet.complete(CatalogPage(listOf(design.copy(title = "Stale")), null))
+            }
+            val completePage = { paged.complete(CatalogPage(listOf(second), third)) }
+            if (quietFinishesFirst) {
+                completeQuiet(); runCurrent()
+                assertEquals(listOf(design), vm.state.value.gallery.designs)
+                assertTrue(vm.state.value.loadingMore)
+                completePage(); runCurrent()
+            } else {
+                completePage(); runCurrent()
+                completeQuiet(); runCurrent()
+            }
+            read.join()
+            assertEquals(listOf(design, second), vm.state.value.gallery.designs)
+            assertFalse(vm.state.value.loadingMore)
+            assertTrue(vm.state.value.canLoadMore)
+            vm.loadMore(); runCurrent()
+            assertEquals(listOf(design, second, last), vm.state.value.gallery.designs)
+            assertFalse(vm.state.value.canLoadMore)
+            vm.close()
+        }
     }
 
     @Test fun absentExpertOptInDoesNotReadExpertCatalog() = runTest(dispatcher) {
@@ -284,6 +550,78 @@ class CommunityViewModelTest {
         vm.resetSession()
     }
 
+    @Test
+    fun detailClearsPendingCardReadAndReopensFromCache() = runTest(dispatcher) {
+        val delayedCard = CompletableDeferred<DesignSocialState>()
+        var reads = 0
+        val repository = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String) = delayedCard.await()
+            override suspend fun loadSocial(designId: String): DesignSocialState {
+                reads++
+                return social.loadSocial(designId)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), repository)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true)
+        runCurrent()
+        assertTrue(design.id in vm.state.value.homeStarChecking)
+        vm.select(design.id)
+        runCurrent()
+        assertTrue(vm.state.value.homeStarChecking.isEmpty())
+        assertFalse(requireNotNull(vm.state.value.social).starred)
+        vm.back()
+        vm.select(design.id)
+        runCurrent()
+        assertEquals(1, reads)
+        assertNotNull(vm.state.value.social)
+        assertEquals(listOf(design), vm.state.value.gallery.designs)
+        vm.resetSession()
+        assertNull(vm.state.value.social)
+        assertTrue(vm.state.value.homeStarChecking.isEmpty())
+        vm.close()
+    }
+
+    @Test
+    fun unresolvedCardHydrationTimesOutWithoutInventingVoteAndCanReconcile() = runTest(dispatcher) {
+        val delayed = CompletableDeferred<DesignSocialState>()
+        var reads = 0
+        var writes = 0
+        val repository = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String): DesignSocialState {
+                reads++
+                return if (reads == 1) delayed.await() else social.loadSocial(designId)
+            }
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                writes++
+                return social.setStar(designId, starred)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), repository)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true)
+        runCurrent()
+        assertTrue(design.id in vm.state.value.homeStarChecking)
+        advanceTimeBy(10_001)
+        runCurrent()
+        assertTrue(vm.state.value.homeStarChecking.isEmpty())
+        assertTrue(design.id in vm.state.value.homeStarFailures)
+        assertEquals(1, vm.state.value.gallery.designs.single().rating)
+        assertEquals(0, writes)
+        vm.ensureCardStar(design.id, inGallery = true)
+        runCurrent()
+        assertEquals(1, reads)
+        vm.toggleGalleryStar(design.id)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(1, writes)
+        assertEquals(true, vm.state.value.homeStars[design.id])
+        assertTrue(vm.state.value.homeStarFailures.isEmpty())
+        vm.close()
+    }
+
     @Test fun cardStarKeepsCountUntilStorageConfirmsAndFailureIsScoped() = runTest(dispatcher) {
         val pending = CompletableDeferred<DesignSocialState>()
         val failing = object : CommunitySocialRepository by social {
@@ -331,6 +669,46 @@ class CommunityViewModelTest {
         runCurrent()
         assertEquals(listOf(true, true), requests)
         assertEquals(2, vm.state.value.gallery.designs.single().rating)
+        assertTrue(vm.state.value.homeStarFailures.isEmpty())
+        vm.close()
+    }
+
+    @Test
+    fun authoritativeDetailClearsOldCardRetryBeforeNextIntentionalToggle() = runTest(dispatcher) {
+        var saved = false
+        val requests = mutableListOf<Boolean>()
+        val remote = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String) =
+                DesignSocialState(designId, "creator", "viewer", if (saved) 2 else 1, saved)
+
+            override suspend fun loadSocial(designId: String) = loadStar(designId)
+
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                requests += starred
+                saved = starred
+                if (requests.size == 1) throw IllegalStateException("Acknowledgement lost")
+                return loadStar(designId)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.toggleHomeStar(design.id)
+        runCurrent()
+        assertTrue(design.id in vm.state.value.homeStarFailures)
+        vm.select(design.id)
+        runCurrent()
+        assertTrue(requireNotNull(vm.state.value.social).starred)
+        vm.star(false)
+        runCurrent()
+        vm.star(true)
+        runCurrent()
+        assertEquals(true, vm.state.value.homeStars[design.id])
+        vm.back()
+        vm.toggleGalleryStar(design.id)
+        runCurrent()
+        assertEquals(listOf(true, false, true, false), requests)
+        assertEquals(false, vm.state.value.homeStars[design.id])
         assertTrue(vm.state.value.homeStarFailures.isEmpty())
         vm.close()
     }
@@ -392,6 +770,12 @@ class CommunityViewModelTest {
             assertEquals(6, vm.state.value.gallery.designs.single().rating)
             assertEquals(6, vm.state.value.homeCatalog?.single()?.rating)
             assertEquals(true, vm.state.value.homeStars[design.id])
+            vm.back()
+            vm.select(design.id)
+            runCurrent()
+            assertEquals(2, detailReads)
+            assertEquals("🔥", vm.state.value.social?.reaction)
+            assertEquals(mapOf("🔥" to 2), vm.state.value.social?.reactionCounts)
             vm.star(false); runCurrent()
             assertEquals(5, vm.state.value.social?.rating)
             assertEquals(false, vm.state.value.social?.starred)

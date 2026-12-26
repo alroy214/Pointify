@@ -22,7 +22,7 @@
     <string name="community_open_preview">Abrir vista previa local</string>
     <string name="community_preview_notice">La vista previa no aplica ni guarda el diseño.</string>
     <string name="community_report_design">Denunciar diseño</string>
-    <string name="community_publish_title">Publicar diseño</string>
+    <string name="community_publish_title">Publicar cursor</string>
     <string name="community_choose_design">Elegir un diseño guardado</string>
     <string name="community_public_title">Título público (hasta 40 caracteres)</string>
     <string name="community_description">Descripción (hasta 280 caracteres)</string>
@@ -48,7 +48,7 @@
     <string name="community_sign_in_google">Continuar con Google</string>
     <string name="community_google_unavailable">El inicio de sesión con Google no está disponible aquí. Usa el correo electrónico y la contraseña.</string>
     <string name="community_google_no_account">No hay ninguna cuenta de Google disponible. Añade una en los ajustes de Android o usa el correo electrónico y la contraseña.</string>
-    <string name="community_google_failed">No se pudo iniciar sesión con Google. Inténtalo de nuevo o usa el correo electrónico y la contraseña.</string>
+    <string name="community_google_failed">El inicio de sesión falló. Inténtalo de nuevo.</string>
     <string name="community_email">Correo electrónico</string>
     <string name="community_password">Contraseña</string>
     <string name="community_reset_password">Restablecer contraseña</string>
@@ -60,13 +60,16 @@
     <string name="community_account_failed">No se pudo completar la acción en la cuenta. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="community_account_ready">Sesión iniciada</string>
     <string name="community_account_request_sent">Si la solicitud procede, recibirás un mensaje en tu correo.</string>
-    <string name="community_my_designs">Mis diseños</string>
+    <string name="community_my_designs">Mis diseños de la comunidad</string>
+    <string name="community_own_expert_published">Diseños Expert publicados</string>
+    <string name="community_own_expert_unavailable">Diseños Expert no disponibles</string>
+    <string name="community_own_regular_empty">No hay diseños de formas</string>
     <string name="community_no_publications">Aún no hay diseños en la comunidad.</string>
     <string name="community_status_draft">Borrador</string>
     <string name="community_status_published">Publicado</string>
     <string name="community_status_hidden">Oculto</string>
-    <string name="community_hide_design">Ocultar diseño</string>
-    <string name="community_hide_confirmation">¿Ocultar este diseño de la galería? No podrá volver a compartirse aquí. Quienes ya lo descargaron pueden conservar sus copias.</string>
+    <string name="community_hide_design">Ocultar cursor</string>
+    <string name="community_hide_confirmation">¿Ocultar este cursor de la comunidad?</string>
     <string name="community_cancel">Cancelar</string>
     <string name="community_error_connection">No se pudieron cargar los diseños de la comunidad. Inténtalo de nuevo.</string>
     <string name="community_error_access">Esta acción no está disponible en la comunidad por ahora. Aún puedes usar tus diseños guardados.</string>
@@ -147,4 +150,8 @@
     <string name="community_motion_editor_empty">No hay formas en los resultados cargados</string>
     <string name="community_motion_editor_empty_note">Las formas nuevas aparecerán aquí.</string>
     <string name="community_motion_editor_search">Buscar entre las formas cargadas</string>
+    <string name="community_discover_my_shapes">Mis diseños publicados en Descubrir</string>
+    <string name="community_my_shapes_clear_filter">Mis diseños publicados · Quitar filtro</string>
+    <string name="community_avatar_expert">Avatar experto</string>
+    <string name="community_publish_prompt">¿Publicar este cursor en la comunidad?</string>
 </resources>

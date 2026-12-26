@@ -53,6 +53,7 @@ data class CommunityAvatar(
     val doodle: Int = 0,
     val pointer: CommunityPointer? = null,
     val backgroundIndex: Int? = null,
+    val publicExpert: PublicExpertAvatarImage? = null,
 ) {
     init {
         require(doodle in communityAvatarDoodles.indices)
@@ -72,6 +73,13 @@ data class ProfileDraft(
 interface CommunityProfileRepository {
     suspend fun loadMyProfile(): ProfileDraft
     suspend fun saveMyProfile(profile: ProfileDraft): ProfileDraft
+    val supportsPublicExpertAvatar: Boolean get() = false
+    suspend fun loadExpertAvatarPage(cursor: CatalogCursor?): CatalogPage = CatalogPage(emptyList(), null)
+    suspend fun reviewExpertAvatar(design: GalleryDesign): PublicExpertAvatarReview =
+        error("Public Expert avatars unavailable")
+    suspend fun updateExpertAvatar(review: PublicExpertAvatarReview?) {
+        error("Public Expert avatars unavailable")
+    }
 }
 
 data class CommunityProfileUi(
@@ -84,12 +92,16 @@ data class CommunityProfileUi(
     val editing: Boolean = false,
     val localAvatar: LocalExpertAvatar? = null,
     val savedLocalAvatar: LocalExpertAvatar? = null,
+    val expertSources: List<GalleryDesign> = emptyList(),
+    val expertCursor: CatalogCursor? = null,
+    val reviewedExpert: PublicExpertAvatarReview? = null,
+    val publicAvatarChanged: Boolean = false,
 )
 
 class CommunityProfileController(
     private val repository: CommunityProfileRepository,
     private val studio: CommunityStudioBridge,
-    private val localAvatars: LocalExpertAvatarStore? = null,
+    @Suppress("UNUSED_PARAMETER") localAvatars: LocalExpertAvatarStore? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(CommunityProfileUi())
     val state = mutable.asStateFlow()
@@ -110,29 +122,11 @@ class CommunityProfileController(
         }
     }
 
-    fun loadLocalAvatarPreview() {
-        val store = localAvatars ?: return
-        viewModelScope.launch {
-            val avatar = store.read()
-            if (!closed && !mutable.value.loaded) {
-                mutable.value = mutable.value.copy(
-                    localAvatar = avatar,
-                    savedLocalAvatar = avatar,
-                )
-            }
-        }
-    }
+    fun loadLocalAvatarPreview() = load()
 
     fun load() {
         if (mutable.value.loaded) return
         action {
-            val localAvatar = localAvatars?.read()
-            if (!closed) {
-                mutable.value = mutable.value.copy(
-                    localAvatar = localAvatar,
-                    savedLocalAvatar = localAvatar,
-                )
-            }
             val profile = repository.loadMyProfile()
             if (!closed) mutable.value = mutable.value.copy(draft = profile, loaded = true, saved = profile)
         }
@@ -148,7 +142,8 @@ class CommunityProfileController(
         val current = mutable.value
         if (!closed && !current.busy) {
             mutable.value = current.copy(draft = current.saved ?: ProfileDraft(),
-                editing = false, failed = false, sources = null, localAvatar = current.savedLocalAvatar)
+                editing = false, failed = false, sources = null, expertSources = emptyList(),
+                expertCursor = null, reviewedExpert = null, publicAvatarChanged = false)
         }
     }
 
@@ -161,7 +156,9 @@ class CommunityProfileController(
     fun chooseStandardAvatar(avatar: CommunityAvatar) {
         if (!closed && mutable.value.loaded && !mutable.value.busy) {
             val current = mutable.value
-            mutable.value = current.copy(draft = current.draft.copy(avatar = avatar), localAvatar = null)
+            mutable.value = current.copy(draft = current.draft.copy(avatar = avatar),
+                reviewedExpert = current.reviewedExpert.takeIf { avatar.publicExpert != null },
+                publicAvatarChanged = current.publicAvatarChanged || avatar.publicExpert == null)
         }
     }
 
@@ -178,55 +175,89 @@ class CommunityProfileController(
         val profile = state.draft
         if (!validHandle(profile.handle)) return
         action {
-            val saved = if (state.saved == profile && state.localAvatar != state.savedLocalAvatar) {
-                profile
-            } else {
-                repository.saveMyProfile(profile.copy(name = profile.handle))
+            val saved = repository.saveMyProfile(profile.copy(name = profile.handle))
+            if (state.publicAvatarChanged && repository.supportsPublicExpertAvatar) {
+                // The profile write already committed. If selection fails, retry only the
+                // explicit pending selection; Cancel must restore the actual saved handle.
+                if (!closed) mutable.value = mutable.value.copy(
+                    saved = saved.copy(avatar = saved.avatar.copy(publicExpert = state.saved?.avatar?.publicExpert)),
+                )
+                repository.updateExpertAvatar(state.reviewedExpert)
             }
-            if (state.localAvatar != state.savedLocalAvatar) localAvatars?.write(state.localAvatar)
             if (!closed) mutable.value = mutable.value.copy(
                 draft = saved,
                 saved = saved,
                 editing = false,
-                savedLocalAvatar = state.localAvatar,
+                reviewedExpert = null,
+                publicAvatarChanged = false,
+                expertSources = emptyList(),
+                expertCursor = null,
             )
         }
     }
 
     fun choosePointer() = action {
-        val sources = studio.listAvatarSources().filter { source ->
-            source.expertReview == null || (localAvatars != null && source.expertReview.mime == "image/png")
+        val sources = studio.listAvatarSources().filter { it.expertReview == null }
+        if (!closed) mutable.value = mutable.value.copy(sources = sources, expertSources = emptyList(), expertCursor = null)
+        if (repository.supportsPublicExpertAvatar) appendExpertPage(null)
+    }
+
+    private suspend fun appendExpertPage(cursor: CatalogCursor?) {
+        val page = repository.loadExpertAvatarPage(cursor)
+        if (closed) return
+        val current = mutable.value
+        mutable.value = current.copy(
+            expertSources = (current.expertSources + page.designs.filter { it.expertMime == "image/png" && !it.hasImage })
+                .distinctBy { it.id },
+            expertCursor = page.next,
+        )
+    }
+
+    fun moreExpertAvatars() {
+        val cursor = mutable.value.expertCursor ?: return
+        action { appendExpertPage(cursor) }
+    }
+
+    fun pickExpertAvatar(id: String) {
+        val candidate = mutable.value.expertSources.singleOrNull { it.id == id } ?: return
+        action {
+            val reviewed = repository.reviewExpertAvatar(candidate)
+            if (closed) return@action
+            val current = mutable.value
+            mutable.value = current.copy(
+                draft = current.draft.copy(avatar = current.draft.avatar.copy(publicExpert = reviewed.image)),
+                reviewedExpert = reviewed,
+                publicAvatarChanged = true,
+                sources = null,
+                expertSources = emptyList(),
+                expertCursor = null,
+            )
         }
-        if (!closed) mutable.value = mutable.value.copy(sources = sources)
     }
 
     fun pickPointer(id: String) {
         val source = mutable.value.sources?.singleOrNull { it.id == id } ?: return
+        if (source.expertReview != null) return
         action {
             val design = studio.resolveAvatarSource(id)
-            require(!design.hasCustomImage) { "Imported images are not profile avatars" }
+            require(!design.hasCustomImage && design.expertMedia == null) {
+                "Only vector designs can be profile avatars"
+            }
             if (closed) return@action
             val current = mutable.value
-            val expert = design.expertMedia
-            mutable.value = if (expert == null) {
-                require(source.expertReview == null)
-                current.copy(
-                    draft = current.draft.copy(avatar = current.draft.avatar.copy(pointer = design.pointer)),
-                    sources = null,
-                    localAvatar = null,
-                )
-            } else {
-                require(localAvatars != null && source.expertReview?.matches(expert) == true)
-                current.copy(
-                    localAvatar = requireNotNull(LocalExpertAvatar.fromMedia(expert)),
-                    sources = null,
-                )
-            }
+            mutable.value = current.copy(
+                draft = current.draft.copy(avatar = current.draft.avatar.copy(pointer = design.pointer, publicExpert = null)),
+                sources = null,
+                reviewedExpert = null,
+                publicAvatarChanged = true,
+                expertSources = emptyList(),
+                expertCursor = null,
+            )
         }
     }
 
     fun closePicker() {
-        if (!closed && !mutable.value.busy) mutable.value = mutable.value.copy(sources = null)
+        if (!closed && !mutable.value.busy) mutable.value = mutable.value.copy(sources = null, expertSources = emptyList(), expertCursor = null)
     }
 
     fun close() {

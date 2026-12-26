@@ -19,7 +19,12 @@ internal class PreviewCommunityConfig(
     val namedCursorProfilesEnabled: Boolean = false,
     val firestoreExpertVisibilityEnabled: Boolean = false,
     val firestoreExpertImagePagingEnabled: Boolean = false,
-    val regularPublicationOrigin: String? = null
+    val regularPublicationOrigin: String? = null,
+    val regularDurableWakeEnabled: Boolean = false,
+    val ownerExpertCatalogEnabled: Boolean = false,
+    val ownerExpertReadOrigin: String? = null,
+    val publicExpertAvatarEnabled: Boolean = false,
+    val expertCreatorSourceAliasEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -41,6 +46,10 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         }
     }.orEmpty()
     val publicationOrigin = json.optString("expertPublicationOrigin")
+    val ownerCatalogReady = json.opt("enableOwnerExpertCatalog") == true &&
+        json.opt("enableOwnerNativeExpertCatalog") == true &&
+        json.opt("enableExpertMedia") == true &&
+        publicationOrigin == "https://pointify-expert-preview-backup.onrender.com"
     PreviewCommunityConfig(
         config,
         json.optString("webClientId").takeIf { it.isNotBlank() },
@@ -62,9 +71,23 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.opt("enableAccountBackup") == true && json.opt("enableNamedCursorProfiles") == true,
         firestoreExpertVisibilityEnabled = firestoreExpertVisibilityRequested(json),
         firestoreExpertImagePagingEnabled = json.opt("enableFirestoreExpertImagePaging") == true,
-        regularPublicationOrigin = previewRegularPublicationOrigin(json)
+        regularPublicationOrigin = previewRegularPublicationOrigin(json),
+        regularDurableWakeEnabled = json.opt("enableRegularDurableWakeReceipt") == true &&
+            previewRegularPublicationOrigin(json) != null,
+        ownerExpertCatalogEnabled = ownerCatalogReady,
+        ownerExpertReadOrigin = publicationOrigin.takeIf { ownerCatalogReady },
+        publicExpertAvatarEnabled =
+        ownerCatalogReady &&
+            json.opt("enablePublicExpertAvatar") == true,
+        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin)
     )
 }.getOrNull()
+
+// Separately opt in only after the exact source-proof backend is deployed and reviewed.
+internal fun expertCreatorSourceAliasRequested(json: JSONObject, origin: String): Boolean =
+    json.opt("enableExpertMedia") == true &&
+        origin == "https://pointify-expert-preview-backup.onrender.com" &&
+        json.opt("enableExpertCreatorSourceAlias") == true
 
 // Intentionally not emitted by current Preview staging; activate only with proven guest rules.
 internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =

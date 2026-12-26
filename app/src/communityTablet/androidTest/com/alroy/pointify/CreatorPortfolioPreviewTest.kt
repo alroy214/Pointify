@@ -60,9 +60,10 @@ class CreatorPortfolioPreviewTest {
                         preview = { _, modifier -> Text("Cursor preview", modifier) },
                         onViewCreator = moderation::openCreator
                     )
-                    CommunityModerationDialogs(moderation) { _, modifier ->
-                        Text("Cursor preview", modifier)
-                    }
+                    CommunityModerationDialogs(
+                        moderation,
+                        preview = { _, modifier -> Text("Cursor preview", modifier) }
+                    )
                 }
             }
             compose.waitForIdle()

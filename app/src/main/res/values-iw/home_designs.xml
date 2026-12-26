@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_home_designs_show_all">הצג את כל העיצובים (%1$d)</string>
+    <string name="ui_home_designs_show_less">הצג פחות</string>
+    <string name="ui_home_designs_newest_first">מהחדש לישן ↓</string>
+    <string name="ui_home_designs_oldest_first">מהישן לחדש ↑</string>
+</resources>

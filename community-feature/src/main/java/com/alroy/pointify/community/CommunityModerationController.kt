@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 
 data class ReportTarget(val designId: String, val authorId: String? = null)
 
+data class HiddenCommunityCreator(val id: String, val displayName: String?)
+
 data class CommunityModerationUi(
     val busy: Boolean = false,
     val creator: CreatorProfile? = null,
@@ -22,6 +24,10 @@ data class CommunityModerationUi(
     val canLoadCreations: Boolean = false,
     val loadingCreations: Boolean = false,
     val creationsFailed: Boolean = false,
+    val hiddenCreators: List<HiddenCommunityCreator>? = null,
+    val selectedCreationId: String? = null,
+    val creationSocial: DesignSocialState? = null,
+    val creationActionFailed: Boolean = false,
 )
 
 /** UI-level checks only; the authenticated repository and server rules remain authoritative. */
@@ -38,6 +44,8 @@ class CommunityModerationController(
     private var creationsJob: Job? = null
     private var creationsCursor: CatalogCursor? = null
     private var creationsSession = 0L
+    private var creationSocialJob: Job? = null
+    private var creationSocialRevision = 0L
     private var closed = false
 
     private fun selected(): GalleryDesign? =
@@ -111,10 +119,82 @@ class CommunityModerationController(
             mutable.value.creator?.id == author
 
     private fun clearCreations() {
+        cancelCreationSocial()
         creationsSession++
         creationsJob?.cancel()
         creationsJob = null
         creationsCursor = null
+    }
+
+    private fun currentCreation(): GalleryDesign? {
+        val current = mutable.value
+        val author = current.creator?.id ?: return null
+        if (!creationsCurrent(author, creationsSession) || current.ignored) return null
+        return current.creations.singleOrNull {
+            it.id == current.selectedCreationId && it.creatorId == author && it.expertMime == null
+        }
+    }
+
+    fun selectCreation(id: String) {
+        val current = mutable.value
+        val author = current.creator?.id ?: return
+        if (closed || !gallery.canInteract || current.ignored ||
+            !creationsCurrent(author, creationsSession) || current.busy ||
+            current.creations.count { it.id == id && it.creatorId == author && it.expertMime == null } != 1) return
+        cancelCreationSocial()
+        mutable.value = current.copy(selectedCreationId = id, creationSocial = null, creationActionFailed = false)
+        retryCreationSocial()
+    }
+
+    fun closeCreation() {
+        if (closed) return
+        cancelCreationSocial()
+        mutable.value = mutable.value.copy(selectedCreationId = null, creationSocial = null, creationActionFailed = false)
+    }
+
+    private fun cancelCreationSocial() {
+        creationSocialRevision++
+        creationSocialJob?.cancel()
+        creationSocialJob = null
+    }
+
+    fun retryCreationSocial() = creationSocialAction { social.loadSocial(it) }
+
+    fun starCreation(value: Boolean) {
+        if (mutable.value.creationSocial?.canStar == true) creationSocialAction { social.setStar(it, value) }
+    }
+
+    fun reactCreation(emoji: String?) {
+        if (mutable.value.creationSocial?.canReact == true && (emoji == null || validCommunityReaction(emoji))) {
+            creationSocialAction { social.setReaction(it, emoji) }
+        }
+    }
+
+    private fun creationSocialAction(operation: suspend (String) -> DesignSocialState) {
+        val design = currentCreation() ?: return
+        if (closed || !gallery.canInteract || creationSocialJob?.isActive == true) return
+        val generation = ++creationSocialRevision
+        val now = mutable.value
+        mutable.value = now.copy(creationSocial = now.creationSocial?.copy(submitting = true), creationActionFailed = false)
+        creationSocialJob = viewModelScope.launch {
+            try {
+                val result = operation(design.id)
+                require(result.designId == design.id && result.creatorId == design.creatorId && result.viewerId == viewerId)
+                if (generation == creationSocialRevision && currentCreation() == design) {
+                    val updated = mutable.value
+                    mutable.value = updated.copy(creationSocial = result.copy(submitting = false),
+                        creations = updated.creations.map { if (it.id == design.id) it.copy(rating = result.rating) else it })
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (generation == creationSocialRevision && currentCreation() == design) {
+                    val updated = mutable.value
+                    mutable.value = updated.copy(creationSocial = updated.creationSocial?.copy(submitting = false),
+                        creationActionFailed = true)
+                }
+            }
+        }
     }
 
     fun setIgnored(value: Boolean) {
@@ -130,8 +210,41 @@ class CommunityModerationController(
         }
     }
 
+    fun openHiddenCreators() {
+        if (closed || !gallery.canInteract || mutable.value.busy) return
+        clearCreations()
+        mutable.value = CommunityModerationUi()
+        action {
+            val ids = catalog.loadIgnoredCreators().filter { it != viewerId }
+            val creators = ids.map { id ->
+                val profile = try {
+                    social.loadCreator(id)?.takeIf { it.id == id && validCreatorProfile(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                HiddenCommunityCreator(id, profile?.displayName)
+            }
+            if (!closed) mutable.value = mutable.value.copy(hiddenCreators = creators)
+        }
+    }
+
+    fun restoreHiddenCreator(id: String) {
+        if (closed || !gallery.canInteract || id == viewerId ||
+            mutable.value.hiddenCreators?.none { it.id == id } != false) return
+        action {
+            if (id in catalog.loadIgnoredCreators()) social.setCreatorIgnored(id, false)
+            if (!closed) {
+                val now = mutable.value
+                mutable.value = now.copy(hiddenCreators = now.hiddenCreators?.filterNot { it.id == id })
+                gallery.refresh()
+            }
+        }
+    }
+
     private fun validTarget(target: ReportTarget): Boolean {
-        val design = selected() ?: return false
+        val design = currentCreation() ?: selected() ?: return false
         if (design.id != target.designId) return false
         val author = target.authorId ?: return design.creatorId != viewerId
         val state = gallery.state.value
@@ -142,7 +255,8 @@ class CommunityModerationController(
 
     fun chooseReport(target: ReportTarget) {
         if (closed || mutable.value.busy || !validTarget(target)) return
-        mutable.value = CommunityModerationUi(report = target)
+        mutable.value = if (currentCreation() != null) mutable.value.copy(report = target)
+            else CommunityModerationUi(report = target)
     }
 
     fun submitReport(reason: ReportReason, details: String) {
@@ -160,6 +274,11 @@ class CommunityModerationController(
 
     fun dismiss() {
         if (!closed && !mutable.value.busy) {
+            val current = mutable.value
+            if (current.creator != null && (current.report != null || current.reportSent || current.failure != null)) {
+                mutable.value = current.copy(report = null, reportSent = false, failure = null)
+                return
+            }
             clearCreations()
             mutable.value = CommunityModerationUi()
         }

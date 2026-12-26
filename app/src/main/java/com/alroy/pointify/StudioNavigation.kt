@@ -106,8 +106,10 @@ internal enum class DetailAnchor(val key: String) {
     Precision("precision"),
     Appearance("appearance"),
     ScalingSettings("scaling_settings"),
+    Updates("updates"),
     About("about"),
-    Backup("backup");
+    Backup("backup"),
+    MyCommunityShapes("my_community_shapes");
 
     companion object {
         fun fromKey(key: String?): DetailAnchor? = entries.firstOrNull { it.key == key }

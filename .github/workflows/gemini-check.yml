@@ -37,7 +37,7 @@ jobs:
         run: |
           set -eu
           cd "$(mktemp -d)"
-          GEMINI_CLI_TRUST_WORKSPACE=true timeout -k 5s 95s "$RUNNER_TEMP/cli/node_modules/.bin/gemini" -m gemini-2.5-flash-lite -p "No tools. Return only the first 12 characters of this Pointify Git commit SHA $GITHUB_SHA" </dev/null > answer
+          GEMINI_CLI_TRUST_WORKSPACE=true timeout -k 5s 95s "$RUNNER_TEMP/cli/node_modules/.bin/gemini" -m gemini-3.5-flash-lite -p "No tools. Return only the first 12 characters of this Pointify Git commit SHA $GITHUB_SHA" </dev/null > answer
           grep -Fq "$(echo "$GITHUB_SHA" | cut -c1-12)" answer
       - name: Record and read back evidence on the same task
         if: always() && (steps.model.outcome == 'success' || steps.model.outcome == 'failure')
@@ -50,7 +50,7 @@ jobs:
           import os, json, urllib.request
           e=os.environ
           def page(data=None):
-              req=urllib.request.Request('https://api.notion.com/v1/pages/'+e['TASK'],data=data,headers={'Authorization':'Bearer '+e['NOTION'],'Notion-Version':'2022-06-28','Content-Type':'application/json'})
+              req=urllib.request.Request('https://api.notion.com/v1/pages/'+e['TASK'],data=data,method='PATCH' if data else 'GET',headers={'Authorization':'Bearer '+e['NOTION'],'Notion-Version':'2022-06-28','Content-Type':'application/json'})
               return json.load(urllib.request.urlopen(req))['properties']
           p=page()
           assert 'Gemini' in json.dumps(p['Owner']) and 'Waiting' in json.dumps(p['Status'])

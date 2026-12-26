@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -63,7 +64,7 @@ private fun ExpertGuestDetail(
     close: () -> Unit
 ) {
     BackHandler(onBack = close)
-    val result = rememberExpertDetailMedia(client, record, invalidAnimation)
+    val result = rememberExpertDetailMedia(client, thumbnails, record, invalidAnimation)
     val mediaVerified = result?.isSuccess == true
     val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
         value = null
@@ -153,27 +154,32 @@ internal fun expertSourceCreatorIntent(
 @Composable
 private fun rememberExpertDetailMedia(
     client: ExpertGuestSource,
+    thumbnails: ExpertGuestThumbnails,
     record: ExpertGuestRecipe,
     invalidAnimation: (String) -> Unit
-): Result<Drawable>? {
-    val preview by produceState<Result<Drawable>?>(null, client, record) {
-        value = guestRead {
-            val bytes = client.guest(record)
-            withContext(Dispatchers.Default) {
-                if (record.mime == "image/gif" && !hasActualExpertMotion(bytes)) {
-                    throw InvalidPublishedAnimation()
+): Result<Drawable>? = key(client, thumbnails, record) {
+    val cached = remember { thumbnails.cachedDetail(record)?.let { Result.success(it) } }
+    val preview by produceState(cached) {
+        if (cached == null) {
+            value = guestRead {
+                thumbnails.loadDetail(record) { bytes ->
+                    withContext(Dispatchers.Default) {
+                        if (record.mime == "image/gif" && !hasActualExpertMotion(bytes)) {
+                            throw InvalidPublishedAnimation()
+                        }
+                        if (record.mime == "image/png") guestPngBounds(bytes)
+                        val decoded = requireNotNull(decodeExpertCommunityMedia(bytes, record.mime))
+                        if (record.mime == "image/gif") require(decoded is AnimatedImageDrawable)
+                        decoded
+                    }
                 }
-                if (record.mime == "image/png") guestPngBounds(bytes)
-                val decoded = requireNotNull(decodeExpertCommunityMedia(bytes, record.mime))
-                if (record.mime == "image/gif") require(decoded is AnimatedImageDrawable)
-                decoded
             }
         }
     }
     LaunchedEffect(record.id, preview) {
         if (preview?.exceptionOrNull() is InvalidPublishedAnimation) invalidAnimation(record.id)
     }
-    return preview
+    preview
 }
 
 @Composable

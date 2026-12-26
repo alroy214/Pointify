@@ -72,11 +72,8 @@ class CommunityViewModel(
         }
     }
 
-    private fun cachedDetail(design: GalleryDesign): DesignSocialState? {
-        val cached = detailCache[design.id] ?: return null
-        val recent = System.nanoTime() - cached.readAt < 30_000_000_000L
-        return cached.result.takeIf { recent && cached.snapshot == design }
-    }
+    private fun cachedDetail(design: GalleryDesign): CachedDetail? =
+        detailCache[design.id]?.takeIf { it.snapshot == design }
     private var homeJob: Job? = null
     private var homeRevision = 0L
     private var homeReadRevision = 0L
@@ -84,6 +81,7 @@ class CommunityViewModel(
     private var galleryInitialized = false
     private var loadedQuery: CatalogQuery? = null
     private var socialJob: Job? = null
+    private var socialReadIsQuiet = false
     private var revision = 0L
     private var socialRevision = 0L
     private var closed = false
@@ -575,9 +573,10 @@ class CommunityViewModel(
         socialJob = null
         socialRevision++
         val cached = cachedDetail(selected)
-        mutable.value = old.copy(screen = CommunityScreen.DETAILS, gallery = gallery, social = cached, actionFailed = false)
-        if (cached == null && old.collection == CatalogCollection.DESIGNS && selected.expertMime == null) {
-            socialAction { socialRepository.loadSocial(id) }
+        mutable.value = old.copy(screen = CommunityScreen.DETAILS, gallery = gallery, social = cached?.result, actionFailed = false)
+        if (old.collection == CatalogCollection.DESIGNS && selected.expertMime == null) {
+            val stale = cached == null || System.nanoTime() - cached.readAt >= 30_000_000_000L
+            if (stale) socialAction(quietRefresh = cached != null) { socialRepository.loadSocial(id) }
         }
     }
 
@@ -596,6 +595,7 @@ class CommunityViewModel(
 
     private fun socialAction(
         refreshAfterCommit: Boolean = false,
+        quietRefresh: Boolean = false,
         action: suspend (String) -> DesignSocialState,
     ) {
         if (closed) return
@@ -603,14 +603,18 @@ class CommunityViewModel(
         val selected = selectedDesign(old.gallery) ?: return
         val id = selected.id
         if (old.screen != CommunityScreen.DETAILS || old.collection != CatalogCollection.DESIGNS ||
-            selected.expertMime != null ||
-            socialJob?.isActive == true) return
+            selected.expertMime != null) return
+        if (socialJob?.isActive == true) {
+            if (!socialReadIsQuiet || quietRefresh) return
+            socialJob?.cancel()
+        }
         val generation = ++socialRevision
+        socialReadIsQuiet = quietRefresh
         homeStarJobs.remove(id)?.cancel()
         cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
         detailCache.remove(id)
         mutable.value = old.copy(
-            social = old.social?.copy(submitting = true), actionFailed = false,
+            social = old.social?.copy(submitting = !quietRefresh), actionFailed = false,
             homeStarChecking = old.homeStarChecking - id,
             homeStars = if (refreshAfterCommit) old.homeStars - id else old.homeStars,
         )
@@ -633,6 +637,7 @@ class CommunityViewModel(
                 }
             } finally {
                 if (!closed && generation == socialRevision) {
+                    socialReadIsQuiet = false
                     val now = mutable.value
                     mutable.value = now.copy(social = now.social?.copy(submitting = false))
                 }

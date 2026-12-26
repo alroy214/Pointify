@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.56",
+      "versionName": "0.2.56-preview-2316",
+      "versionCode": 102316,
+      "title": "Pointify Preview 2316",
+      "notes": "Signed combined Preview from PR #613: refined original cursor wording in English, Hebrew and Spanish, with the prior Community improvements retained. Native Preview Community UI and API 29/31/35/37 validation passed. Live gallery recovery and physical device installation remain separate. Preview only.",
+      "published": "2026-12-26T09:21:55Z",
+      "bytes": 6437617,
+      "sha256": "8c00f968f6118e5db8d8ce524c434871db47a09cbefa0f891ff50b0c7884ab7d",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51924809769-1/Pointify.0.2.56.Preview.2316.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-51924809769-1"
+    },
+    {
+      "version": "0.2.56",
       "versionName": "0.2.56-preview-2312",
       "versionCode": 102312,
       "title": "Pointify Preview 2312",

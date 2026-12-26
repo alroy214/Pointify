@@ -194,6 +194,47 @@ class CommunityViewModelTest {
         vm.close()
     }
 
+    @Test fun ordinaryEntryKeepsLoadedWindowAndManualRefreshUpdatesOnlyChangedCards() = runTest(dispatcher) {
+        val cursor = object : CatalogCursor {}
+        val second = design.copy(id = "second")
+        val changed = second.copy(rating = 5)
+        val pending = CompletableDeferred<CatalogPage>()
+        var calls = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                return when (++calls) {
+                    1 -> CatalogPage(listOf(design), cursor ?: nextCursor)
+                    2 -> CatalogPage(listOf(second), null)
+                    3 -> pending.await()
+                    else -> CatalogPage(listOf(changed), null)
+                }
+            }
+            private val nextCursor = cursor
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded(); runCurrent()
+        vm.loadMore(); runCurrent()
+        vm.ensureCardStar(design.id, inGallery = true)
+        vm.ensureCardStar(second.id, inGallery = true)
+        runCurrent()
+        val initial = vm.state.value
+        repeat(3) { vm.ensureLoaded(); vm.ensureHomeLoaded(); runCurrent() }
+        assertEquals(2, calls)
+        assertEquals(initial, vm.state.value)
+        vm.refresh(); runCurrent()
+        assertEquals(listOf(design, second), vm.state.value.gallery.designs)
+        assertEquals(initial.homeStars, vm.state.value.homeStars)
+        assertEquals(GalleryLoadState.Ready, vm.state.value.gallery.loadState)
+        pending.complete(CatalogPage(listOf(design), cursor)); runCurrent()
+        assertEquals(listOf(design, changed), vm.state.value.gallery.designs)
+        assertEquals(initial.homeStars[design.id], vm.state.value.homeStars[design.id])
+        assertFalse(vm.state.value.homeStars.containsKey(second.id))
+        assertFalse(vm.state.value.gallery.refreshing)
+        vm.close()
+        assertEquals(CommunityUiState(), vm.state.value)
+    }
+
     @Test fun absentExpertOptInDoesNotReadExpertCatalog() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
         vm.collection(CatalogCollection.EXPERT)

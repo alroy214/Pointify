@@ -152,21 +152,12 @@ internal fun EditorShareMenu(
         if (shareToCommunity != null || communityBlocker != null || communityStatus != null) {
             DropdownMenuItem(
                 text = {
-                    Column {
-                        Text(
-                            stringResource(
-                                communityActionLabel ?: R.string.editor_share_to_community
-                            )
-                        )
-                        (communityStatus ?: communityBlocker)?.let {
-                            val label = when (it) {
-                                R.string.library_community_share_verify ->
-                                    R.string.editor_community_hint_unknown
-                                else -> it
-                            }
-                            Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+                    EditorCommunityMenuText(
+                        shareToCommunity != null,
+                        communityStatus,
+                        communityBlocker,
+                        communityActionLabel
+                    )
                 },
                 onClick = {
                     close()
@@ -178,6 +169,41 @@ internal fun EditorShareMenu(
             )
         }
         SecondaryCommunityMenuItem(secondaryCommunityActionLabel, secondaryCommunityAction, close)
+    }
+}
+
+/** A disabled status row must never look like a new publication action. */
+@Composable
+private fun EditorCommunityMenuText(
+    canShare: Boolean,
+    status: Int?,
+    blocker: Int?,
+    actionLabel: Int?
+) {
+    val statusOnly = !canShare && status != null
+    val description = when (val label = status ?: blocker) {
+        R.string.library_community_share_verify -> if (statusOnly) {
+            R.string.editor_community_status_unknown
+        } else {
+            R.string.editor_community_hint_unknown
+        }
+        R.string.studio_community_not_verified -> if (statusOnly) {
+            R.string.editor_community_status_unknown
+        } else {
+            label
+        }
+        else -> label
+    }
+    Column {
+        val title = if (statusOnly) {
+            requireNotNull(description)
+        } else {
+            actionLabel ?: R.string.editor_share_to_community
+        }
+        Text(stringResource(title))
+        if (!statusOnly && description != null) {
+            Text(stringResource(description), style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
 

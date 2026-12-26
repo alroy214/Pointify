@@ -1,6 +1,9 @@
 name: Pointify checks
 on:
   workflow_call:
+    outputs:
+      shared_apk_artifact_id:
+        value: ${{ jobs.checks.outputs.shared_apk_artifact_id }}
   workflow_dispatch:
 permissions:
   contents: read
@@ -8,6 +11,8 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    outputs:
+      shared_apk_artifact_id: ${{ steps.upload_shared_apks.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -93,6 +98,7 @@ jobs:
           (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
           python3 scripts/ci-instrumentation.py --self-test
       - uses: actions/upload-artifact@v7
+        id: upload_shared_apks
         with:
           name: Pointify-shared-test-apks-${{ github.run_attempt }}
           path: ci-apks/
@@ -125,9 +131,17 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: ${{ matrix.api == '31' && 'platform-tools platforms;android-37.0 build-tools;37.0.0' || 'platform-tools' }}
+      # A selective rerun may inherit the successful producer from an earlier attempt.
+      - name: Require the shared APK producer artifact
+        env:
+          SHARED_APK_ARTIFACT_ID: ${{ needs.checks.outputs.shared_apk_artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARED_APK_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
       - uses: actions/download-artifact@v8
         with:
-          name: Pointify-shared-test-apks-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.checks.outputs.shared_apk_artifact_id }}
+          digest-mismatch: error
           path: ci-apks
       - name: Verify shared APK integrity
         run: |

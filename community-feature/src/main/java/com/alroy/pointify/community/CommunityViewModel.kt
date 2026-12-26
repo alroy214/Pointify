@@ -24,6 +24,7 @@ data class CommunityUiState(
     val homeFailure: CommunityFailure? = null,
     val homeStars: Map<String, Boolean> = emptyMap(),
     val homeStarBusy: Set<String> = emptySet(),
+    val homeStarChecking: Set<String> = emptySet(),
     val homeStarFailures: Set<String> = emptySet(),
     val homeStarCommits: Map<String, Int> = emptyMap(),
     val publicCatalog: Boolean = false,
@@ -120,6 +121,7 @@ class CommunityViewModel(
                 homeCatalog = if (default) result.firstPage else now.homeCatalog,
                 publicCatalog = if (default) public else now.publicCatalog,
                 homeStars = now.homeStars - changed,
+                homeStarChecking = now.homeStarChecking - changed,
             )
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -251,6 +253,7 @@ class CommunityViewModel(
                         refreshing = false),
                         canLoadMore = cursor != null,
                         homeStars = now.homeStars - changedStars,
+                        homeStarChecking = now.homeStarChecking - changedStars,
                         homeCatalog = if (defaultQuery) firstPage else now.homeCatalog,
                         homeFailure = if (defaultQuery) null else now.homeFailure,
                         publicCatalog = if (defaultQuery) publicCatalog else now.publicCatalog)
@@ -415,6 +418,7 @@ class CommunityViewModel(
             id in old.homeStarBusy || homeStarJobs[id]?.isActive == true || !hasCard(id, inGallery)) return
         val generation = homeRevision
         val version = cardStarVersions[id] ?: 0L
+        mutable.value = old.copy(homeStarChecking = old.homeStarChecking + id)
         homeStarJobs[id] = viewModelScope.launch {
             try {
                 val result = socialRepository.loadStar(id)
@@ -424,6 +428,12 @@ class CommunityViewModel(
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { /* A deliberate tap can retry. */ }
+            finally {
+                if (!closed && generation == homeRevision && version == (cardStarVersions[id] ?: 0L)) {
+                    val current = mutable.value
+                    mutable.value = current.copy(homeStarChecking = current.homeStarChecking - id)
+                }
+            }
         }
     }
 
@@ -440,6 +450,7 @@ class CommunityViewModel(
         val generation = homeRevision
         cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
         mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id,
+            homeStarChecking = old.homeStarChecking - id,
             homeStarFailures = old.homeStarFailures - id, actionFailed = false)
         homeStarJobs[id] = viewModelScope.launch {
             var desired = homeStarRetryTargets[id]

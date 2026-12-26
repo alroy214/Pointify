@@ -17,7 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -117,13 +117,13 @@ internal fun OwnExpertPublicationsSection(
         Text(stringResource(R.string.community_own_expert_unavailable))
         return
     }
-    val state by controller.state.collectAsState()
+    val state by controller.state.collectAsStateWithLifecycle()
     var selected by remember(controller) { mutableStateOf<String?>(null) }
     if (state.items.isNotEmpty()) {
         OwnExpertGrid(state.items, preview, !state.busy) { selected = it }
     }
     when {
-        state.busy -> CircularProgressIndicator()
+        state.busy && !state.loaded -> CircularProgressIndicator()
         state.failure != null -> {
             Text(stringResource(R.string.community_own_expert_unavailable))
             TextButton(onClick = controller::refresh) {
@@ -131,7 +131,7 @@ internal fun OwnExpertPublicationsSection(
             }
         }
         state.loaded && state.items.isEmpty() -> Text(stringResource(R.string.community_no_results))
-        state.canLoadMore -> TextButton(onClick = controller::loadMore) {
+        state.canLoadMore -> TextButton(onClick = controller::loadMore, enabled = !state.busy) {
             Text(stringResource(R.string.community_load_more))
         }
     }

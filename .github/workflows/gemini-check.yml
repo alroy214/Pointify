@@ -36,7 +36,7 @@ jobs:
         run: |
           set -eu
           cd "$(mktemp -d)"
-          GEMINI_CLI_TRUST_WORKSPACE=true "$RUNNER_TEMP/cli/node_modules/.bin/gemini" -p "No tools. Return only the first 12 characters of this Pointify Git commit SHA $GITHUB_SHA" > answer
+          GEMINI_CLI_TRUST_WORKSPACE=true timeout 100s "$RUNNER_TEMP/cli/node_modules/.bin/gemini" -m flash -p "No tools. Return only the first 12 characters of this Pointify Git commit SHA $GITHUB_SHA" </dev/null > answer
           grep -Fq "$(echo "$GITHUB_SHA" | cut -c1-12)" answer
       - name: Record and read back evidence on the same task
         env:

@@ -110,7 +110,7 @@ class CurrentReviewTest(unittest.TestCase):
         return response
 
     def request(self, *, override=None, enabled=True, mounted=True, record=None, authorize=None,
-                github=None, create_override=None, db=None):
+                github=None, create_override=None, db=None, provide_writer=True):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -119,7 +119,7 @@ class CurrentReviewTest(unittest.TestCase):
         def create(observe,*,enabled=False):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
         app=receiver.make_current_review_receiver(lambda:db,self.jwks,enabled=enabled,github=github or self,native=self.native,create=create_override or create,
-            authorize_review=authorize or (lambda *args: True), write_db_factory=lambda _:db,
+            authorize_review=authorize or (lambda *args: True), write_db_factory=(lambda _:db) if provide_writer else None,
             **({"record":record} if record is not None else {}))
         self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
         router=create_render_wsgi(lambda *_: self.fail("wrong route"),
@@ -483,6 +483,10 @@ class CurrentReviewTest(unittest.TestCase):
             self.assertIs(actual,db);self.assertEqual(tx,"fixture-transaction");self.assertEqual(wire,raw)
         with patch("firestore_server.urlopen",side_effect=transport), patch.object(downstream,"_current",side_effect=proof):
             self.assertEqual(self.request(db=db,override={"run_id":"124"})[0],"403 Forbidden")
+            self.assertEqual(self.request(db=db,provide_writer=False)[0],"503 Service Unavailable")
+            self.assertEqual(calls,[])
+            with patch("firestore_server.monotonic",return_value=db.downstream_outcome_deadline+1), self.assertRaises(FirestoreError):
+                db.transact(lambda tx:(True,[]))
             self.assertEqual(calls,[])
             # The real read-only scope may not become a write-capability shortcut.
             read_db=Firestore("pointify-community-preview",oauth_token=lambda:"synthetic-fixture-token")
@@ -521,6 +525,7 @@ class CurrentReviewTest(unittest.TestCase):
         calls, sent=[],[]
         current=None
         invalid=False
+        commit_ambiguous=False
         def open_proof():
             self.assertIsNotNone(gallery_read_deadline())
             return proof_db
@@ -554,7 +559,9 @@ class CurrentReviewTest(unittest.TestCase):
                 change=body["writes"][0];self.assertEqual(change["update"]["name"],path)
                 expected={"exists":False} if current is None else {"updateTime":version}
                 self.assertEqual(change["currentDocument"],expected)
-                current=change["update"]["fields"];result={"commitTime":version}
+                current=change["update"]["fields"]
+                if commit_ambiguous: raise OSError("synthetic response lost after commit")
+                result={"commitTime":version}
             elif endpoint=="rollback": result={}
             else: self.fail("unexpected scoped write transport")
             return BytesIO(json.dumps(result).encode("ascii"))
@@ -569,6 +576,9 @@ class CurrentReviewTest(unittest.TestCase):
                 write_db_factory=open_writer,historical_source=self.source if historical else None,
                 historical_preflight=preflight if historical else None)
         with patch("firestore_server.urlopen",side_effect=transport), patch.object(runtime,"prepare_from_committed",side_effect=prepare), patch.object(downstream,"_current",side_effect=current_authority):
+            # No proof object substitutes for an explicitly supplied writer.
+            self.assertIsNone(runtime._typed_post_commit(proof_db,sender,lambda _:False,proof_db_factory=open_proof).owner_redrive(stable))
+            self.assertEqual(calls,[])
             # No prior outcome never permits ordinary redrive; a rejected/stale current source never writes.
             self.assertIsNone(make().owner_redrive(stable));self.assertNotIn("commit",calls)
             before=downstream.transition(None,key,self.source,"123","begun")
@@ -588,6 +598,14 @@ class CurrentReviewTest(unittest.TestCase):
                 self.assertEqual(current["historicalNextSource"],{"stringValue":self.source})
                 self.assertIsNone(make(True).owner_redrive(stable))
             self.assertEqual(calls.count("commit"),2);self.assertEqual(len(sent),2)
+            # Simulate commit accepted but response lost. No resend, even after a new owner Retry.
+            current=fields(downstream.transition(before,key,self.source,"123","prewrite_failed"))
+            commit_ambiguous=True
+            self.assertIsNone(make().owner_redrive(stable))
+            self.assertEqual(current["phase"],{"stringValue":"redrive_claimed"})
+            self.assertEqual(calls.count("commit"),3);self.assertEqual(len(sent),2)
+            self.assertIsNone(make().owner_redrive(stable))
+            self.assertEqual(calls.count("commit"),3);self.assertEqual(len(sent),2)
 
     def test_historical_proof_exact_terminal_run_and_no_public_mutation(self):
         raw = receiver.canonical(self.wire)

@@ -142,8 +142,12 @@ internal fun CommunityStudioScope(
         LocalPublishedLibraryResolver provides { profiles ->
             val controller = state.controllers?.ownPublications
             DisposableEffect(controller) {
+                state.librarySurfaceVisible = true
                 controller?.setLibraryVisible(true)
-                onDispose { controller?.setLibraryVisible(false) }
+                onDispose {
+                    state.librarySurfaceVisible = false
+                    controller?.setLibraryVisible(false)
+                }
             }
             val exactIds = profiles.filter { currentProfiles[it.id] == it }.map { it.id }.toSet()
             libraryLabels.filterKeys { it in exactIds }

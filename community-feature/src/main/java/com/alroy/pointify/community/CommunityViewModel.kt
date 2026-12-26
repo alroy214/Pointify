@@ -54,6 +54,7 @@ class CommunityViewModel(
     private val cardStarVersions = mutableMapOf<String, Long>()
     private var homeJob: Job? = null
     private var homeRevision = 0L
+    private var homeReadRevision = 0L
     private var homeLoadedAt: Long? = null
     private var galleryInitialized = false
     private var loadedQuery: CatalogQuery? = null
@@ -117,6 +118,7 @@ class CommunityViewModel(
     private fun refreshCatalog(preserveLoadedPages: Boolean) {
         if (closed) return
         homeJob?.cancel()
+        homeReadRevision++
         // Catalog refresh must not cancel an independent, exact-card star operation.
         galleryJob?.cancel()
         socialJob?.cancel()
@@ -230,14 +232,14 @@ class CommunityViewModel(
             return
         }
         if (!retry && homeLoadedAt != null) return
-        val generation = ++homeRevision
+        val generation = ++homeReadRevision
         mutable.value = old.copy(homeLoading = true)
         homeJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
                 val page = catalog.loadPage(CatalogQuery())
                 val publicCatalog = catalog.isPublicCatalog()
-                if (generation == homeRevision) {
+                if (generation == homeReadRevision) {
                     homeLoadedAt = System.nanoTime()
                     recentPages[CatalogQuery()] = page.designs
                     val current = mutable.value
@@ -248,7 +250,7 @@ class CommunityViewModel(
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (generation == homeRevision) {
+                if (generation == homeReadRevision) {
                     val failure = communityFailure(e)
                     val current = mutable.value
                     val cached = current.homeCatalog.takeIf {
@@ -554,6 +556,7 @@ class CommunityViewModel(
         galleryInitialized = false
         loadedQuery = null
         homeRevision++
+        homeReadRevision++
         galleryJob = null
         socialJob = null
         revision++

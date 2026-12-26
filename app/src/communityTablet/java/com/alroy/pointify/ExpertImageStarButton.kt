@@ -52,7 +52,10 @@ internal class ExpertStarSnapshots {
     private var owner: FirebaseExpertImageStars? = null
     private val cache = LruCache<ExpertGuestRecipe, VisibleExpertStarState>(EXPERT_STAR_CACHE_SIZE)
 
-    fun stateFor(item: ExpertGuestRecipe, stars: FirebaseExpertImageStars?): VisibleExpertStarState {
+    fun stateFor(
+        item: ExpertGuestRecipe,
+        stars: FirebaseExpertImageStars?
+    ): VisibleExpertStarState {
         if (owner !== stars) {
             cache.evictAll()
             owner = stars

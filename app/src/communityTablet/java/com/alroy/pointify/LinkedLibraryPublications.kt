@@ -75,24 +75,31 @@ private fun LinkedLibraryLabelsForOwner(
     reachable: Boolean
 ): Map<String, Int> {
     val context = LocalContext.current
-    var links by remember(context, uid) {
-        mutableStateOf<Map<String, LocalPublicationLink>>(emptyMap())
+    var verified by remember(context, uid) {
+        mutableStateOf(emptyMap<String, SavedPointer>() to emptyMap<String, LocalPublicationLink>())
     }
     val linkRevision = state.libraryLinkRevision
     LaunchedEffect(context, uid, profiles, linkRevision) {
-        links = withContext(Dispatchers.IO) { readLinks(context, uid, profiles, state.bridge) }
+        verified = withContext(Dispatchers.IO) {
+            profiles.associateBy { it.id } to readLinks(context, uid, profiles, state.bridge)
+        }
     }
     val snapshot by controller.state.collectAsStateWithLifecycle()
+    val links = verified.second
+    var hasConnected by remember(uid, controller) { mutableStateOf(false) }
+    var wasReachable by remember(uid, controller) { mutableStateOf(false) }
     LaunchedEffect(uid, controller, reachable, links.isNotEmpty()) {
-        if (reachable && links.isNotEmpty()) controller.ensureLoaded()
+        if (reachable && links.isNotEmpty()) {
+            if (hasConnected && !wasReachable) controller.publicationsChanged() else controller.ensureLoaded()
+            hasConnected = true
+        }
+        wasReachable = reachable
     }
     // The existing exact publication callbacks reconcile the controller after a mutation.
     // Keep unchanged local labels while that read is pending; never show another owner or old revision.
     val currentProfiles = profiles.associateBy { it.id }
-    val matching = links.filter { (localId, link) ->
-        val profile = currentProfiles[localId]
-        profile != null && profile.canPublishFromStudio &&
-            link.revision == "studio:" + state.bridge.sourceRevision(profile)
+    val matching = links.filterKeys { localId ->
+        currentProfiles[localId]?.let { it == verified.first[localId] } == true
     }
     val ready = reachable && snapshot.loaded && snapshot.failure == null
     return if (ready) publicationLabels(matching, snapshot.items) else emptyMap()

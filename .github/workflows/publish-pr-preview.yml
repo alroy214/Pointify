@@ -182,6 +182,137 @@ jobs:
           printf '[Direct APK](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
           [[ "$url" == https://github.com/"$GH_REPO"/releases/download/"$TAG/"*.apk ]]
           printf 'url=%s\nversion=%s\npreview_number=%s\n' "$url" "$version" "$preview_number" >> "$GITHUB_OUTPUT"
+      - name: Promote one explicitly reviewed signed Preview to the tablet updater
+        if: ${{ vars.POINTIFY_PREVIEW_FEED_PROMOTION != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_PROMOTION: ${{ vars.POINTIFY_PREVIEW_FEED_PROMOTION }}
+          PREVIEW_CERT: ${{ vars.POINTIFY_PREVIEW_CERT_SHA256 }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BUILD: ${{ github.event.workflow_run.run_number }}
+          APK_URL: ${{ steps.release.outputs.url }}
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, json, os, pathlib, re, subprocess, zipfile
+
+          REPO = "alroy214/Pointify"
+          BRANCH = "preview-release-feed"
+          PACKAGE = "com.alroy.pointify.preview"
+
+          def require(ok):
+              if not ok:
+                  raise RuntimeError("Preview feed promotion refused: exact evidence or monotonicity missing.")
+
+          def api(path, verb="GET", data=None):
+              args = ["gh", "api", "--method", verb, f"repos/{REPO}/{path}"]
+              if data is not None:
+                  args += ["--input", "-"]
+              completed = subprocess.run(
+                  args, input=None if data is None else json.dumps(data), text=True,
+                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False, timeout=30,
+              )
+              require(completed.returncode == 0)
+              return json.loads(completed.stdout)
+
+          def next_feed(manifest, entry):
+              require(type(manifest) is dict and set(manifest) == {"schema", "packageName", "releases"}
+                      and type(manifest["schema"]) is int and manifest["schema"] == 1
+                      and manifest["packageName"] == PACKAGE and type(manifest["releases"]) is list)
+              rows = manifest["releases"]
+              require(0 < len(rows) <= 100)
+              codes = []
+              for row in rows:
+                  require(type(row) is dict and set(row) == set(entry)
+                          and type(row.get("versionCode")) is int and row["versionCode"] > 100000)
+                  codes.append(row["versionCode"])
+              require(codes == sorted(set(codes), reverse=True))
+              if entry["versionCode"] in codes:
+                  require(rows[codes.index(entry["versionCode"])] == entry)
+                  return None
+              require(entry["versionCode"] > codes[0] and len(rows) < 100)
+              return manifest | {"releases": [entry, *rows]}
+
+          if os.environ["GITHUB_REPOSITORY"] != REPO:
+              raise SystemExit("Preview feed promotion skipped outside the official repository.")
+          reviewed = os.environ["REVIEWED_PROMOTION"]
+          require(re.fullmatch(r"[1-9][0-9]*:[a-f0-9]{40}:[1-9][0-9]*:[1-9][0-9]*", reviewed))
+          pr, sha, run, attempt, build = (os.environ[k] for k in ("PR", "SHA", "RUN_ID", "ATTEMPT", "BUILD"))
+          if reviewed != ":".join((pr, sha, run, attempt)):
+              raise SystemExit(0)  # Ordinary signed PRs do not touch the updater.
+          require(re.fullmatch(r"[1-9][0-9]*", build))
+          current = api(f"pulls/{pr}")
+          source = api(f"actions/runs/{run}")
+          require(current["state"] == "open" and current["head"]["sha"] == sha and
+                  current["head"]["repo"]["full_name"] == current["base"]["repo"]["full_name"] == REPO and
+                  source["head_sha"] == sha and source["run_attempt"] == int(attempt) and
+                  source["run_number"] == int(build) and source["event"] == "pull_request" and
+                  source["status"] == "completed" and source["conclusion"] == "success")
+
+          tag = f"pointify-pr-{pr}-{run}-{attempt}"
+          tagref = api("git/ref/tags/" + tag)
+          release = api("releases/tags/" + tag)
+          require(tagref["object"] == (tagref["object"] | {"type": "commit", "sha": sha}) and
+                  release["tag_name"] == tag and release["draft"] is False and release["prerelease"] is True)
+          apk, = pathlib.Path("preview").glob("*.apk")
+          filename = re.fullmatch(r"Pointify (0[.]2[.][1-9][0-9]*) Preview ([1-9][0-9]*)[.]apk", apk.name)
+          require(filename and filename[2] == build)
+          version = filename[1]
+          tool = pathlib.Path(os.environ["ANDROID_HOME"], "build-tools", "35.0.0")
+          cert = subprocess.check_output([tool / "apksigner", "verify", "--print-certs", apk], text=True, timeout=30)
+          hashes = re.findall(r"(?m)^Signer #[0-9]+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$", cert)
+          require(len(hashes) == 1 and hashes[0].lower() == os.environ["PREVIEW_CERT"].lower())
+          badging = subprocess.check_output([tool / "aapt", "dump", "badging", apk], text=True, timeout=30)
+          version_code = 100000 + int(build)
+          version_name = f"{version}-preview-{build}"
+          require(badging.startswith(f"package: name='{PACKAGE}' versionCode='{version_code}' versionName='{version_name}'"))
+          with zipfile.ZipFile(apk) as archive:
+              config = "assets/pointify-community-preview.json"
+              info = archive.getinfo(config)
+              require(archive.namelist().count(config) == 1 and 0 < info.file_size <= 32768)
+              cfg = json.loads(archive.read(info))
+              require(cfg.get("enableAccountBackup") is True)
+          size = apk.stat().st_size
+          require(0 < size <= 32 * 1024 * 1024)
+          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          asset, = (item for item in release["assets"] if item["name"].endswith(".apk"))
+          url = f"https://github.com/{REPO}/releases/download/{tag}/{apk.name.replace(' ', '.')}"
+          release_url = f"https://github.com/{REPO}/releases/tag/{tag}"
+          require(asset["state"] == "uploaded" and asset["size"] == size and asset["digest"] == "sha256:" + digest
+                  and asset["name"] == apk.name.replace(" ", ".")
+                  and asset["browser_download_url"] == url == os.environ["APK_URL"]
+                  and release["html_url"] == release_url
+                  and re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", release["published_at"]))
+          entry = {"version": version, "versionName": version_name, "versionCode": version_code,
+                   "title": f"Pointify Preview {build}", "notes": "Official signed tablet Preview; not Stable.",
+                   "published": release["published_at"], "bytes": size, "sha256": digest,
+                   "downloadUrl": url, "releaseUrl": release_url}
+          ref = api("git/ref/heads/" + BRANCH)
+          parent = ref["object"]["sha"]
+          require(ref["ref"] == "refs/heads/" + BRANCH and ref["object"]["type"] == "commit"
+                  and re.fullmatch(r"[a-f0-9]{40}", parent))
+          path = api(f"contents/preview.json?ref={parent}")
+          require(path["type"] == "file" and path["encoding"] == "base64" and 0 < path["size"] <= 65536)
+          body = base64.b64decode("".join(path["content"].split()), validate=True)
+          updated = next_feed(json.loads(body), entry)
+          if updated is None:
+              print("Tablet Preview was already promoted; no write.")
+              raise SystemExit(0)
+          base = api("git/commits/" + parent)
+          tree = api("git/trees", "POST", {"base_tree": base["tree"]["sha"], "tree": [
+              {"path": "preview.json", "mode": "100644", "type": "blob",
+               "content": json.dumps(updated, indent=2, ensure_ascii=False) + "\n"}
+          ]})
+          commit = api("git/commits", "POST", {"message": f"Promote reviewed tablet Preview {build}",
+                                               "tree": tree["sha"], "parents": [parent]})
+          require(api("git/ref/heads/" + BRANCH)["object"]["sha"] == parent)
+          # A concurrent writer creates a sibling commit; an ordinary fast-forward refuses it.
+          saved = api("git/refs/heads/" + BRANCH, "PATCH", {"sha": commit["sha"], "force": False})
+          require(saved["object"]["sha"] == commit["sha"])
+          print("Explicitly reviewed signed tablet Preview promoted.")
+          PY
       - name: Show signed direct APK in pull request
         env:
           GH_TOKEN: ${{ github.token }}

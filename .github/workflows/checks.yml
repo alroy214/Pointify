@@ -11,11 +11,22 @@ on:
         type: boolean
         required: false
         default: false
+      offline_community_only:
+        description: Run only non-live Community unit and Preview AndroidTest build fixtures on the exact isolated QA ref
+        type: boolean
+        required: false
+        default: false
+      offline_community_review_sha:
+        description: Exact independently reviewed QA workflow commit (required for offline_community_only)
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
 jobs:
   checks:
+    if: github.event_name != 'workflow_dispatch' || !inputs.offline_community_only
     runs-on: ubuntu-latest
     outputs:
       shared_apk_artifact_id: ${{ steps.upload_shared_apks.outputs.artifact-id }}
@@ -232,7 +243,7 @@ jobs:
 
   preview-gallery:
     # The two gallery tests exist only in the enabled Preview source set.
-    if: github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
+    if: github.event_name == 'workflow_dispatch' && inputs.full_preview && !inputs.offline_community_only && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -294,3 +305,105 @@ jobs:
           name: Pointify-preview-gallery-results-${{ github.run_attempt }}
           path: app/build/outputs/androidTest-results/connected
           if-no-files-found: ignore
+
+  offline-community-fixtures:
+    # Separate source-only QA mode; deliberately not the full Preview or native owner path.
+    # It has no environment, private configuration, credentials, APK publication, or signer.
+    if: github.event_name == 'workflow_dispatch' && inputs.offline_community_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Verify exact reviewed isolated QA workflow before checkout
+        env:
+          REVIEWED_SHA: ${{ inputs.offline_community_review_sha }}
+          FULL_PREVIEW: ${{ inputs.full_preview }}
+        run: |
+          set -euo pipefail
+          [[ "$FULL_PREVIEW" == false && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/pointify-ui-2261-offline-community-fixtures ]]
+          [[ "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/checks.yml@refs/heads/review/pointify-ui-2261-offline-community-fixtures' ]]
+          [[ "$REVIEWED_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED_SHA" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED_SHA" ]]
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: bdd7fa1fc314ac1067ed4ce9805dec16cd7aee94
+      - name: Verify immutable aggregate source checkout
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == 'bdd7fa1fc314ac1067ed4ce9805dec16cd7aee94' ]]
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Resolve Preview compile dependency
+        run: bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+      - name: Run Community and Firebase adapter synthetic unit tests
+        # No Preview project config, online flag, external asset path or native account.
+        run: gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true
+      - name: Build enabled Preview app and AndroidTest without exercising native UI
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpointifyPreview=true
+      - name: Require actual exact unit results and compiled AndroidTest classes
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          from zipfile import ZipFile
+          import re
+
+          expected = {
+              ('com.alroy.pointify.community.CommunityViewModelTest', 'detailClearsPendingCardReadAndReopensFromCache'),
+              ('com.alroy.pointify.community.CommunityViewModelTest', 'unresolvedCardHydrationTimesOutWithoutInventingVoteAndCanReconcile'),
+              ('com.alroy.pointify.community.CommunityViewModelTest', 'authoritativeDetailClearsOldCardRetryBeforeNextIntentionalToggle'),
+          }
+          test_classes = {
+              'com.alroy.pointify.ExpertGuestImageTileTest',
+              'com.alroy.pointify.PreviewOwnPublicationsGalleryTest',
+              'com.alroy.pointify.ExpertSourceCreatorProofTest',
+          }
+
+          def require_unit_results(results):
+              observed = Counter()
+              total = 0
+              for raw in results:
+                  for case in ET.fromstring(raw).iter('testcase'):
+                      total += 1
+                      assert not any(case.find(tag) is not None for tag in ('failure', 'error')), 'reported unit failure'
+                      key = (case.get('classname'), case.get('name'))
+                      if key in expected:
+                          assert case.find('skipped') is None, 'required unit case skipped'
+                          observed[key] += 1
+              assert total > 0 and observed == Counter({key: 1 for key in expected}), 'missing or duplicate required unit result'
+              return total
+
+          def require_compiled_classes(apk):
+              with ZipFile(apk) as archive:
+                  names = [name for name in archive.namelist() if re.fullmatch(r'classes(?:[0-9]+)?[.]dex', name)]
+                  assert names and len(names) == len(set(names)), 'missing or duplicate DEX'
+                  descriptors = [archive.read(name) for name in names]
+                  for cls in test_classes:
+                      marker = ('L' + cls.replace('.', '/') + ';').encode('ascii')
+                      assert any(marker in data for data in descriptors), 'required compiled AndroidTest class absent'
+              return len(test_classes)
+
+          results = sorted(Path('community-feature/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          adapter = sorted(Path('community-feature/firebase-adapter/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          assert results and adapter, 'both unit result sets required'
+          # The adapter suite also must have real executed reports, not an empty success.
+          adapter_cases = [case for path in adapter for case in ET.parse(path).iter('testcase')]
+          assert adapter_cases and any(case.find('skipped') is None for case in adapter_cases), 'adapter unit execution absent'
+          assert all(not any(case.find(tag) is not None for tag in ('failure', 'error')) for case in adapter_cases), 'adapter unit failure'
+          total = require_unit_results(path.read_bytes() for path in results)
+          count = require_compiled_classes(Path('app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'))
+          print(f'Community synthetic unit cases: {total}; adapter cases: {len(adapter_cases)}; required AndroidTest classes compiled: {count}. No AndroidTest execution or live publication.')
+          PY

@@ -1,13 +1,20 @@
 package com.alroy.pointify
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -200,5 +207,38 @@ class ExpertGuestImageTileTest {
         compose.onNodeWithText(unknown, useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { thumbnail.value = Result.failure(IllegalArgumentException()) }
         compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun homogeneousImageCardsKeepOneActualHeaderBadgeAndVerifiedCredit() {
+        val verified = Result.success(Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888))
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    ExpertGalleryHeader(showBadge = true, paged = true)
+                    Row {
+                        listOf("Fire", "Neon Alien", "Unicorn").forEach { label ->
+                            Box(Modifier.weight(1f)) {
+                                ExpertGuestImageTile(
+                                    label = label,
+                                    thumbnail = verified,
+                                    open = {},
+                                    share = null,
+                                    creator = "Fixture verified creator",
+                                    showAiBadge = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithTag("community-trusted-ai", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithTag("community-trusted-ai", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag("expert-image-thumbnail", useUnmergedTree = true).assertCountEquals(3)
+        listOf("Fire", "Neon Alien", "Unicorn").forEach { label ->
+            compose.onNodeWithContentDescription(label).assertHasClickAction()
+        }
+        compose.onAllNodesWithText("Fixture verified creator", useUnmergedTree = true).assertCountEquals(3)
     }
 }

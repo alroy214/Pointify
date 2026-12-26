@@ -105,7 +105,8 @@ class CurrentReviewTest(unittest.TestCase):
         response.geturl=lambda:request.full_url
         return response
 
-    def request(self, *, override=None, enabled=True, mounted=True, record=None, authorize=None):
+    def request(self, *, override=None, enabled=True, mounted=True, record=None, authorize=None,
+                github=None, create_override=None):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -113,7 +114,7 @@ class CurrentReviewTest(unittest.TestCase):
         env={"PATH_INFO":receiver.ROUTE,"REQUEST_METHOD":"POST","CONTENT_TYPE":"application/json","CONTENT_LENGTH":str(len(raw)),"wsgi.input":BytesIO(raw),"HTTP_AUTHORIZATION":"Bearer "+token}
         def create(observe,*,enabled=False):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
-        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=self,native=self.native,create=create,
+        app=receiver.make_current_review_receiver(lambda:None,self.jwks,enabled=enabled,github=github or self,native=self.native,create=create_override or create,
             authorize_review=authorize or (lambda *args: True),
             **({"record":record} if record is not None else {}))
         self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
@@ -290,6 +291,122 @@ class CurrentReviewTest(unittest.TestCase):
                 with self.assertRaises(ValueError): fresh.get(old)
                 self.assertEqual(len(seen),before+1)
                 self.assertEqual(seen[-1][0],INSTALL)
+
+    def test_exact_historical_contents_gate_and_shared_authenticated_budget(self):
+        raw = receiver.canonical(self.wire)
+        pin = sha256(raw.encode("ascii")).hexdigest()
+        flag = receiver.HISTORICAL_CONTENTS_READ_SOURCE
+        env = receiver.SCOPE | {"POINTIFY_RENDER_GALLERY_HISTORICAL_CURRENT_DIAGNOSTIC_SOURCE":self.source, flag:self.source}
+        old = "/actions/runs/" + receiver.HISTORICAL_RUN_ID
+        oldref = "/git/ref/heads/automation/community-typed-event-"+receiver.HISTORICAL_SOURCE+"-"+self.locator.wake()
+        newref = "/git/ref/heads/"+self.branch
+        filepaths = {"/contents/"+name+"?ref="+self.source for name in (receiver.EVENTS,receiver.INDEX,receiver.LEDGER,self.creator,self.detail)}
+        release_tag, asset_path = "/releases/tags/community-cursor-library", "/releases/10/assets?per_page=100"
+        expected_paths = {old, old+"/attempts/1/jobs?per_page=100", oldref, newref, "/git/ref/heads/main", release_tag, asset_path} | filepaths
+        expected_permissions = {"actions":"read", "contents":"read"}
+        returned_permissions = expected_permissions | {"metadata":"read"}
+        token = "ghs_"+"C"*40
+        seen=[]
+        remaining="100"
+        redirect=False
+        missing_path=None
+        def fake(req, timeout):
+            seen.append((req.full_url,req.get_method(),req.get_header("Authorization")))
+            if req.full_url == INSTALL:
+                self.assertEqual(req.get_method(),"POST")
+                self.assertEqual(json.loads(req.data),{"repository_ids":[REPO_ID],"permissions":expected_permissions})
+                result={"repositories":[{"id":REPO_ID,"full_name":REPOSITORY}], "permissions":returned_permissions,"token":token}
+                code=201
+            else:
+                self.assertEqual(req.get_method(),"GET")
+                self.assertEqual(req.get_header("Authorization"),"Bearer "+token)
+                self.assertTrue(req.full_url.startswith(receiver.REPO))
+                path=req.full_url[len(receiver.REPO):]
+                self.assertIn(path,expected_paths)
+                result={"observed":len(seen)}
+                if path == release_tag: result={"id":10,"tag_name":"community-cursor-library","draft":False}
+                elif path == asset_path: result=[]
+                elif path == "/git/ref/heads/main": result={"ref":"refs/heads/main","object":{"sha":self.source,"type":"commit"}}
+                code=200
+            headers={"X-RateLimit-Resource":"core","X-RateLimit-Limit":"5000","X-RateLimit-Remaining":remaining}
+            if req.full_url == receiver.REPO + (missing_path or "!"):
+                raise receiver.HTTPError(req.full_url,404,"missing",headers,BytesIO())
+            reply=BytesIO(json.dumps(result).encode("ascii"));reply.status=code;reply.headers=headers
+            reply.geturl=lambda: "https://untrusted.example/" if redirect else req.full_url
+            return reply
+        make=lambda e:receiver.PublicGithub(request=fake,historical_env=e,load_key=lambda:b"synthetic-key",clock=lambda:1000)
+        real_sign=jwt.encode
+        def sign(payload,key,*args,**kwargs):
+            return "synthetic-assertion" if payload.get("iss")==receiver.APP_ID else real_sign(payload,key,*args,**kwargs)
+        with patch.object(receiver,"HISTORICAL_WIRE_SHA256",pin), patch.object(receiver.jwt,"encode",side_effect=sign):
+            # Mis-pinned gate fails atomically, including attempts to use old Actions afterward.
+            wrong=make(env|{flag:"f"*40})
+            with self.assertRaises(ValueError): wrong.begin_historical_actions(raw,self.source)
+            with self.assertRaises(ValueError): wrong.get(old)
+            self.assertEqual(seen,[])
+            reader=make(env);reader.begin_historical_actions(raw,self.source)
+            for path in ("/contents/README.md?ref="+self.source,"/git/ref/heads/other", "/releases/10/assets/1",asset_path,
+                         "/contents/"+receiver.LEDGER+"?ref="+self.source, "/commits/"+self.head+"?per_page=100"):
+                with self.assertRaises(ValueError): reader.get(path)
+            self.assertEqual(seen,[])
+            reader.get(old);reader.get(old+"/attempts/1/jobs?per_page=100")
+            self.assertEqual(reader.actions_remaining,100)
+            self.assertEqual(reader.authenticated_remaining,100)
+            reader.get(oldref);reader.ref("main");reader.get(newref)
+            self.assertIsNone(reader.remaining)
+            bad=dict(self.receipt);bad["metadata"]=dict(self.receipt["metadata"],publicationId="f"*32)
+            with self.assertRaises(ValueError): reader.bind_historical_files(bad)
+            reader.bind_historical_files(self.receipt)
+            other=dict(self.receipt);other["metadata"]=dict(self.receipt["metadata"],stem="cursor-"+"f"*64)
+            with self.assertRaises(ValueError): reader.bind_historical_files(other)
+            for path in filepaths: reader.get(path)
+            self.assertEqual(reader.assets(10),[])
+            with self.assertRaises(ValueError): reader.assets(11)
+            self.assertEqual(sum(row[0]==INSTALL for row in seen),1)
+            self.assertEqual(reader.contents_remaining,100)
+            reader.require_remaining(36)
+            missing_path=oldref;remaining="37"
+            self.assertIsNone(reader.get(oldref,missing=True))
+            self.assertEqual(reader.contents_remaining,37)
+            self.assertEqual(reader.actions_remaining,100)
+            self.assertEqual(reader.authenticated_remaining,37)
+            with self.assertRaises(ValueError): reader.require_remaining(36)
+            missing_path=None;remaining="100";redirect=True
+            before=len(seen)
+            with self.assertRaises(ValueError): reader.ref("main")
+            self.assertEqual(len(seen),before+1)
+            self.assertIsNone(reader.authenticated_remaining)
+            self.assertTrue(all(row[0].startswith(receiver.REPO) or row[0]==INSTALL for row in seen))
+            redirect=False
+            for perms in ({"actions":"read"},{"actions":"read","contents":"write"},expected_permissions|{"pull_requests":"write"}):
+                returned_permissions=perms
+                failed=make(env);failed.begin_historical_actions(raw,self.source)
+                before=len(seen)
+                with self.assertRaises(ValueError): failed.get(old)
+                self.assertEqual(len(seen),before+1)
+                self.assertEqual(seen[-1][0],INSTALL)
+            # The review callback has access only after the already-existing
+            # signed OIDC and durable mutation grant, and only contents read.
+            expected_permissions={"contents":"read"};returned_permissions=expected_permissions|{"metadata":"read"}
+            review_env=receiver.SCOPE|{flag:self.source}
+            review=make(review_env)
+            def create(observe,*,enabled=False):
+                self.assertTrue(enabled);self.assertTrue(review._historical_contents)
+                self.assertEqual(review.ref("main"),self.source)
+                return 9
+            before=len(seen)
+            self.assertEqual(self.request(github=review,create_override=create,authorize=lambda *args: False)[0],"503 Service Unavailable")
+            self.assertFalse(review._historical_contents)
+            self.assertEqual(len(seen),before)
+            self.assertEqual(self.request(github=review,create_override=create),("200 OK",{"status":"review_created","number":9}))
+            with self.assertRaises(ValueError): review.get(old)
+            with self.assertRaises(ValueError): review.get(oldref)
+            expected_paths.add("/commits/"+self.head+"?per_page=100")
+            expected_paths.update("/contents/"+name+"?ref="+self.head for name in (receiver.EVENTS,receiver.INDEX,receiver.LEDGER,self.creator,self.detail))
+            review.bind_historical_files(self.receipt)
+            review.get("/commits/"+self.head+"?per_page=100")
+            review.get("/contents/"+self.detail+"?ref="+self.head)
+            with self.assertRaises(ValueError): review.get("/commits/"+"f"*40+"?per_page=100")
 
     def test_signed_disposition_only_and_independent_absence(self):
         self.value={"wire":self.wire,"source":self.source,"runId":"123","phase":"begun"}

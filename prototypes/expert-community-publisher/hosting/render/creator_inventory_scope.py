@@ -405,7 +405,8 @@ def _run_historical_readonly_diagnostic(db_factory, approved_source, *, github=N
                 return _result(receive_current(db_factory(), wire, enabled=True))
         # The normal proof returns a post-claim closure; never invoke it here.
         # No claim, mutation, dispatch, or broad reset exists in this path. The proof
-        # may mint only the repository-bound Actions read credential for old run/jobs.
+        # may mint the repository-bound Actions read credential for old run/jobs;
+        # the separately approved exact contents flag admits only the fixed proof GETs.
         prove_historical_prewrite_absence(raw, approved_source, native, github or PublicGithub(), note=note)
         # Same current-authority and outcome predicates as the actual claim, but
         # execute in a separate read-only transaction and perform no CAS.

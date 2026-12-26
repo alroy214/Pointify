@@ -38,7 +38,10 @@ class ExpertSourceCreatorProofTest {
         assertEquals(context.packageName, intent.component?.packageName)
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals(PublicCreatorLink.url(alias), intent.dataString)
-        assertTrue(runCatching { expertSourceCreatorIntent(context, verified, projection, digest) }.isFailure)
+        val mixedIntent = runCatching {
+            expertSourceCreatorIntent(context, verified, projection, digest)
+        }
+        assertTrue(mixedIntent.isFailure)
     }
 
     @Test
@@ -46,41 +49,59 @@ class ExpertSourceCreatorProofTest {
         var active: String? = projection
         var calls = 0
         val verified = decodeExpertSourceCreator(wire(), source, digest)
+
         suspend fun lookup(id: String, sha: String): ExpertSourceCreator {
             calls++
             assertEquals(source, id)
             assertEquals(digest, sha)
             return verified
         }
-        assertNull(exactActiveExpertCreator("image/gif", source, digest, { active }, ::lookup))
-        assertNull(exactActiveExpertCreator("image/png", "not-a-public-id", digest, { active }, ::lookup))
+
+        suspend fun current(mime: String, id: String) =
+            exactActiveExpertCreator(mime, id, digest, { active }, ::lookup)
+
+        assertNull(current("image/gif", source))
+        assertNull(current("image/png", "not-a-public-id"))
         assertEquals(0, calls)
-        assertEquals(verified, exactActiveExpertCreator("image/png", source, digest, { active }, ::lookup))
+        assertEquals(verified, current("image/png", source))
         active = null
-        assertNull(exactActiveExpertCreator("image/png", source, digest, { active }, ::lookup))
+        assertNull(current("image/png", source))
         assertEquals(1, calls)
         active = projection
-        assertNull(exactActiveExpertCreator("image/png", source, digest, { active }) { _, _ ->
+        val stale = exactActiveExpertCreator("image/png", source, digest, { active }) { _, _ ->
             active = "e".repeat(64)
             verified
-        })
+        }
+        assertNull(stale)
         active = projection
-        assertNull(exactActiveExpertCreator("image/png", source, digest, { active }) { _, _ ->
+        val mixed = exactActiveExpertCreator("image/png", source, digest, { active }) { _, _ ->
             verified.copy(digest = "e".repeat(64))
-        })
+        }
+        assertNull(mixed)
     }
 
     @Test
     fun exactPinnedPreviewGateDefaultsOff() {
         val origin = "https://pointify-expert-preview-backup.onrender.com"
-        val flags = JSONObject().put("enableExpertMedia", true).put("enableExpertCreatorSourceAlias", true)
+        val flags = JSONObject()
+            .put("enableExpertMedia", true)
+            .put("enableExpertCreatorSourceAlias", true)
         assertTrue(expertCreatorSourceAliasRequested(flags, origin))
         assertFalse(expertCreatorSourceAliasRequested(JSONObject(), origin))
-        assertFalse(expertCreatorSourceAliasRequested(JSONObject().put("enableExpertMedia", true), origin))
-        assertFalse(expertCreatorSourceAliasRequested(JSONObject().put("enableExpertCreatorSourceAlias", true), origin))
-        val stringFlag = JSONObject().put("enableExpertMedia", true).put("enableExpertCreatorSourceAlias", "true")
+        val mediaOnly = JSONObject().put("enableExpertMedia", true)
+        assertFalse(expertCreatorSourceAliasRequested(mediaOnly, origin))
+        val aliasOnly = JSONObject().put("enableExpertCreatorSourceAlias", true)
+        assertFalse(expertCreatorSourceAliasRequested(aliasOnly, origin))
+        val stringFlag = JSONObject()
+            .put("enableExpertMedia", true)
+            .put("enableExpertCreatorSourceAlias", "true")
         assertFalse(expertCreatorSourceAliasRequested(stringFlag, origin))
-        listOf("", "http://pointify-expert-preview-backup.onrender.com", "$origin/", "$origin.evil.example")
+        listOf(
+            "",
+            "http://pointify-expert-preview-backup.onrender.com",
+            "$origin/",
+            "$origin.evil.example"
+        )
             .forEach { wrong -> assertFalse(expertCreatorSourceAliasRequested(flags, wrong)) }
     }
 
@@ -98,7 +119,8 @@ class ExpertSourceCreatorProofTest {
             wire().apply { remove("alias") }
         )
         invalid.forEach { response ->
-            assertTrue(runCatching { decodeExpertSourceCreator(response, source, digest) }.isFailure)
+            val result = runCatching { decodeExpertSourceCreator(response, source, digest) }
+            assertTrue(result.isFailure)
         }
     }
 }

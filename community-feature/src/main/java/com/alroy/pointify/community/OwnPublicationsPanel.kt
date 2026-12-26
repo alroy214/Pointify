@@ -31,7 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -66,10 +66,10 @@ internal fun OwnPublicationsSection(
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)? = null,
     onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
-    val state by controller.state.collectAsState()
+    val state by controller.state.collectAsStateWithLifecycle()
     var pending by remember(controller) { mutableStateOf<OwnPublication?>(null) }
     var detailId by remember(controller) { mutableStateOf<String?>(null) }
-    LaunchedEffect(controller) { controller.ensureLoaded(refreshOnEntry = true) }
+    LaunchedEffect(controller) { controller.ensureLoaded() }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -100,7 +100,7 @@ internal fun OwnPublicationsSection(
                     stringResource(R.string.community_action_failed),
                     controller::refresh,
                 )
-                !state.loaded || (state.busy && state.items.isEmpty()) -> Box(
+                !state.loaded -> Box(
                     Modifier.fillMaxWidth().height(80.dp)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.large)
                 )

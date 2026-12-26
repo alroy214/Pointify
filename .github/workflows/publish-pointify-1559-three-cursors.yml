@@ -1,10 +1,10 @@
-name: Recover existing native Ring through automatic gallery
+name: Recover existing native Triangle through automatic gallery
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pointify-pixel-otter-existing-ring-recovery
+  group: pointify-pixel-otter-existing-triangle-recovery
   cancel-in-progress: false
 jobs:
   recover:
@@ -17,26 +17,26 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # Independent reviewer confirms exact existing Ring source and active recovery chain.
+      # Independent reviewer confirms exact existing Triangle source and active recovery chain.
       # Gate this branch and final signed artifact once; clear only the recovery SHA after dispatch.
       # Never rerun an ambiguous recovery.
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_REVIEW_SHA }}
-          APK_SOURCE: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_APK_SOURCE }}
-          APK_SHA256: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_APK_SHA256 }}
-          RELEASE_TAG: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_RELEASE_TAG }}
-          APK_NAME: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_APK_NAME }}
-          BUILD: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_BUILD }}
-          VERSION_NAME: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_VERSION_NAME }}
-          SOURCE_SECONDS: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_SOURCE_SECONDS }}
-          PROOF_STEM: ${{ vars.POINTIFY_PIXEL_OTTER_RING_RECOVERY_PROOF_STEM }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_TRIANGLE_RECOVERY_REVIEW_SHA }}
+          APK_SOURCE: '15097b0c97d768ca85378b08681bc2782f84dd0f'
+          APK_SHA256: 'c7fd38e8fe8328785b97d6c1c805d6a04728def67be0106080b010a3645c1087'
+          RELEASE_TAG: 'pointify-pr-613-51882443206-1'
+          APK_NAME: 'Pointify.0.2.56.Preview.2261.apk'
+          BUILD: '2261'
+          VERSION_NAME: '0.2.56-preview-2261'
+          SOURCE_SECONDS: '1798257945'
+          PROOF_STEM: 'cursor-99e0396084779d69d0be7486ebe3206e0ee70dd68822a92311284b471e23b587'
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted ]]
           [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_REF" == refs/heads/review/recover-existing-native-ring && "$GITHUB_WORKFLOW" == 'Recover existing native Ring through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/recover-existing-native-ring' ]]
+          [[ "$GITHUB_REF" == refs/heads/review/recover-existing-native-triangle-2261 && "$GITHUB_WORKFLOW" == 'Recover existing native Triangle through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/recover-existing-native-triangle-2261' ]]
           python3 -I - <<'PY'
           import os, re
           keys = ('APK_SOURCE','APK_SHA256','RELEASE_TAG','APK_NAME','BUILD','VERSION_NAME','SOURCE_SECONDS','PROOF_STEM')
@@ -48,13 +48,16 @@ jobs:
           assert re.fullmatch(r'0\.2\.[0-9]+-preview-' + v['BUILD'], v['VERSION_NAME'])
           canonical = 'Pointify ' + v['VERSION_NAME'].split('-preview-')[0] + ' Preview ' + v['BUILD'] + '.apk'
           assert v['APK_NAME'] in {canonical, canonical.replace(' ', '.')}
-          assert v['SOURCE_SECONDS'] == '1798172392'
-          assert not v['PROOF_STEM'] or re.fullmatch('cursor-[a-f0-9]{64}', v['PROOF_STEM'])
-          # Confirm exact source seconds and full Ring recipe in independent authorized owner read.
+          assert v['SOURCE_SECONDS'] == '1798257945'
+          assert v['PROOF_STEM'] == 'cursor-99e0396084779d69d0be7486ebe3206e0ee70dd68822a92311284b471e23b587'
+          # Before pinning, independently re-read exact current enrolled owner source slot 3,
+          # Pointer 3 v1, published Regular without image, timestamp 2026-12-26T04:05:45.107035Z,
+          # Triangle F06F61/233450/38/3/1/.5/.5, exact accepted operation and #831 one-use gate.
+          # This static seconds fence is not a replacement for that current authorized owner read.
           # Native app supplies exact current nanoseconds itself; never invent them.
           with open(os.environ['GITHUB_ENV'], 'a') as f:
               for key in keys:
-                  f.write('RING_' + key + '=' + v[key] + '\n')
+                  f.write('TRIANGLE_' + key + '=' + v[key] + '\n')
           print('Exact recovery review and APK source pins present')
           PY
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -68,38 +71,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          release="$RUNNER_TEMP/ring-release.json"
-          gh api "repos/alroy214/Pointify/releases/tags/$RING_RELEASE_TAG" > "$release"
-          jq -e --arg t "$RING_RELEASE_TAG" --arg s "$RING_APK_SOURCE" '.tag_name == $t and .target_commitish == $s and .draft == false and .prerelease == true' "$release" > /dev/null
-          gh api "repos/alroy214/Pointify/git/ref/tags/$RING_RELEASE_TAG" | jq -e --arg s "$RING_APK_SOURCE" '.object.type == "commit" and .object.sha == $s' > /dev/null
-          url=$(jq -er --arg n "$RING_APK_NAME" '[.assets[] | select(.name == $n)] | if length == 1 then .[0].browser_download_url else error("ambiguous APK") end' "$release")
+          release="$RUNNER_TEMP/triangle-release.json"
+          gh api "repos/alroy214/Pointify/releases/tags/$TRIANGLE_RELEASE_TAG" > "$release"
+          jq -e --arg t "$TRIANGLE_RELEASE_TAG" --arg s "$TRIANGLE_APK_SOURCE" '.tag_name == $t and .target_commitish == $s and .draft == false and .prerelease == true' "$release" > /dev/null
+          gh api "repos/alroy214/Pointify/git/ref/tags/$TRIANGLE_RELEASE_TAG" | jq -e --arg s "$TRIANGLE_APK_SOURCE" '.object.type == "commit" and .object.sha == $s' > /dev/null
+          url=$(jq -er --arg n "$TRIANGLE_APK_NAME" '[.assets[] | select(.name == $n)] | if length == 1 then .[0].browser_download_url else error("ambiguous APK") end' "$release")
           sums=$(jq -er '[.assets[] | select(.name == "SHA256SUMS.txt")] | if length == 1 then .[0].browser_download_url else error("ambiguous checksum") end' "$release")
-          size=$(jq -er --arg n "$RING_APK_NAME" '[.assets[] | select(.name == $n)] | .[0].size' "$release")
-          [[ "$url" == https://github.com/alroy214/Pointify/releases/download/"$RING_RELEASE_TAG/"*.apk && "$sums" == "https://github.com/alroy214/Pointify/releases/download/$RING_RELEASE_TAG/SHA256SUMS.txt" ]]
-          [[ "$size" =~ ^[1-9][0-9]{0,8}$ && "$size" -le 100000000 ]]
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$url" --output "$RUNNER_TEMP/pointify-ring.apk"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$sums" --output "$RUNNER_TEMP/ring-SHA256SUMS.txt"
-          test "$(stat -c %s "$RUNNER_TEMP/pointify-ring.apk")" = "$size"
-          printf '%s  %s\n' "$RING_APK_SHA256" "$RUNNER_TEMP/pointify-ring.apk" | sha256sum -c -
+          size=$(jq -er --arg n "$TRIANGLE_APK_NAME" '[.assets[] | select(.name == $n)] | .[0].size' "$release")
+          [[ "$url" == https://github.com/alroy214/Pointify/releases/download/"$TRIANGLE_RELEASE_TAG/"*.apk && "$sums" == "https://github.com/alroy214/Pointify/releases/download/$TRIANGLE_RELEASE_TAG/SHA256SUMS.txt" ]]
+          [[ "$size" =~ ^[1-9][0-9]{0,8}$ && "$size" -eq 6433521 ]]
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$url" --output "$RUNNER_TEMP/pointify-triangle.apk"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$sums" --output "$RUNNER_TEMP/triangle-SHA256SUMS.txt"
+          test "$(stat -c %s "$RUNNER_TEMP/pointify-triangle.apk")" = "$size"
+          printf '%s  %s\n' "$TRIANGLE_APK_SHA256" "$RUNNER_TEMP/pointify-triangle.apk" | sha256sum -c -
           python3 -I - <<'PY'
           import os
           from pathlib import Path
-          raw = (Path(os.environ['RUNNER_TEMP']) / 'ring-SHA256SUMS.txt').read_text()
+          raw = (Path(os.environ['RUNNER_TEMP']) / 'triangle-SHA256SUMS.txt').read_text()
           assert len(raw) <= 65536
-          canonical = 'Pointify ' + os.environ['RING_VERSION_NAME'].split('-preview-')[0] + ' Preview ' + os.environ['RING_BUILD'] + '.apk'
+          canonical = 'Pointify ' + os.environ['TRIANGLE_VERSION_NAME'].split('-preview-')[0] + ' Preview ' + os.environ['TRIANGLE_BUILD'] + '.apk'
           names = {canonical, canonical.replace(' ', '.')}
           rows = [line for line in raw.splitlines() if line[66:] in names]
-          assert len(rows) == 1 and rows[0][:66] == os.environ['RING_APK_SHA256'] + '  '
+          assert len(rows) == 1 and rows[0][:66] == os.environ['TRIANGLE_APK_SHA256'] + '  '
           print('Exact public release and published APK checksum verified')
           PY
           tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
           test -x "$tools"
-          "$tools" verify "$RUNNER_TEMP/pointify-ring.apk"
+          "$tools" verify "$RUNNER_TEMP/pointify-triangle.apk"
           # Signature verification and certificate identity are independent checks.
           # Avoid parsing changing apksigner console labels. The exact APK has
           # one v2 signer and its exact certificate DER digest is pinned here.
-          python3 -I - "$RUNNER_TEMP/pointify-ring.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-triangle.apk" <<'PY'
           from hashlib import sha256
           from pathlib import Path
           from struct import unpack_from
@@ -147,10 +150,10 @@ jobs:
           assert sha256(cert).hexdigest() == '5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
           print('Exact v2 signer certificate verified')
           PY
-          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-ring.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='$((100000 + RING_BUILD))' versionName='$RING_VERSION_NAME'"
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-triangle.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='$((100000 + TRIANGLE_BUILD))' versionName='$TRIANGLE_VERSION_NAME'"
       - name: Fail closed before emulator if signed APK lacks native automatic gallery configuration
         run: |
-          python3 -I - "$RUNNER_TEMP/pointify-ring.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-triangle.apk" <<'PY'
           import json, sys
           from zipfile import ZipFile
           with ZipFile(sys.argv[1]) as apk:
@@ -166,7 +169,10 @@ jobs:
               )
               if any(config.get(name) is not True for name in required) or config.get(
                   "regularFinalizationOrigin"
-              ) != "https://pointify-expert-preview-backup.onrender.com":
+              ) != "https://pointify-expert-preview-backup.onrender.com" or any(
+                  config.get(name) != "https://pointify-expert-preview-backup.onrender.com"
+                  for name in ("expertPublicationOrigin", "nativeVisibilityOrigin")
+              ):
                   raise SystemExit("Required native automatic gallery configuration is absent")
           print("Exact signed Preview contains required native Regular automatic receipt flags and origin")
           PY
@@ -179,7 +185,7 @@ jobs:
           python3 -I -c 'import PIL; from PIL import Image, ImageDraw; assert PIL.__version__ == "13.0.0"'
       - name: Prepare recovery-only native automation and verify fixtures
         run: |
-          cat > "$RUNNER_TEMP/recover-one-native-ring.py" <<'PY'
+          cat > "$RUNNER_TEMP/recover-one-native-triangle.py" <<'PY'
           import io, json, os, re, shlex, struct, sys, time
           from PIL import Image, ImageDraw
           sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
@@ -190,63 +196,196 @@ jobs:
               p.mark(helper_phase)
               print("native-recovery-stage=" + name, flush=True)
 
-          def native_login(email, password):
-              recovery_stage("launch", "native_launcher_start")
-              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
-              recovery_stage("initial_screen", "native_account_check")
-              tree = p.body()
-              if not p.find(tree, 'Sign in'):
-                  recovery_stage("account_tab", "native_account_check")
-                  p.you(tree, hold=True)
-                  tree = p.body()
-              if p.find(tree, 'My profile'):
-                  recovery_stage("profile_entry", "native_account_check")
-                  p.tap_action(p.nearest_action(tree,'My profile','profile'),'open profile')
-                  tree = p.body()
-              if not any(n.get('class') == 'android.widget.EditText' for n in tree.iter()):
-                  recovery_stage("open_sign_in", "native_account_check")
-                  p.tap_action(p.nearest_action(tree,'Sign in','account entry'),'open sign in')
-                  tree = p.body()
-              recovery_stage("validate_login_form", "native_account_check")
-              fields = [n for n in tree.iter('node') if n.get('package') == p.PACKAGE and n.get('class') == 'android.widget.EditText' and n.get('enabled') == 'true']
-              if len(fields) != 2 or not p.find(tree,'Email') or not p.find(tree,'Password'):
-                  raise ValueError('account form unavailable')
-              fields.sort(key=lambda n:p.center(n)[1])
-              recovery_stage("enter_protected_inputs", "native_account_check")
-              for field, value in zip(fields,(email,password)):
-                  x,y = p.center(field)
-                  # Shell source is passed only over stdin. The emulator is ephemeral;
-                  # no UI dump, stdout, screenshot or secret-valued process argv reaches CI logs.
-                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
-                  p.restore_empty_form_geometry()
-              recovery_stage("submit_login", "native_account_check")
-              tree = p.body()
-              p.tap_action(p.nearest_action(tree,'Sign in','submit sign in'),'submit native sign in')
-              del tree, fields, email, password
-              recovery_stage("verify_current_account", "native_account_check")
-              for _ in range(30):
-                  time.sleep(1)
+          def login_stage(name, phase='native_account_check'):
+              p.mark(phase)
+              print('native-login-stage='+name,flush=True)
+
+          def observe(predicate, reason, seconds=60):
+              deadline=time.monotonic()+seconds
+              while time.monotonic()<deadline:
                   try:
-                      p.prove_native_account()
-                      recovery_stage("current_account_verified", "native_account_confirmed")
-                      return
+                      tree=p.body()
+                      result=predicate(tree)
+                      if result is not None: return tree,result
                   except p.Incomplete:
                       pass
-              raise ValueError('verified account unavailable')
+                  time.sleep(.8)
+              raise p.StageStop(reason)
+
+          def same_field_label(tree, field, label):
+              # Compose may merge a floating label into its editable semantics, or
+              # expose a descendant/sibling label in the same field container.
+              matches=p.find(tree,label)
+              if len(matches)!=1: return False
+              name=matches[0]
+              if name is field or any(n is name for n in field.iter()): return True
+              if p.inside(name,field): return True
+              parents={child:parent for parent in tree.iter() for child in parent}
+              parent=parents.get(field)
+              for _ in range(2):
+                  if parent is None or parent.get('package')!=p.PACKAGE: break
+                  contained=[n for n in parent.iter('node') if n.get('package')==p.PACKAGE and
+                             n.get('class')=='android.widget.EditText']
+                  if len(contained)==1 and contained[0] is field and any(n is name for n in parent.iter()):
+                      return p.inside(name,parent) and p.inside(field,parent)
+                  parent=parents.get(parent)
+              return False
+
+          def login_fields(tree):
+              fields=[node for node in tree.iter('node') if node.get('package')==p.PACKAGE and
+                      node.get('class')=='android.widget.EditText']
+              if len(fields)!=2 or any(n.get('enabled')!='true' for n in fields): return None
+              notice=[n for n in tree.iter('node') if n.get('package')==p.PACKAGE and
+                      'Sign in to share designs, star and react, or edit your profile.' in
+                      (n.get('text'),n.get('content-desc'))]
+              parents={child:parent for parent in tree.iter() for child in parent}
+              def static_heading(n):
+                  if n.get('class')!='android.widget.TextView' or n.get('clickable')=='true': return False
+                  parent=parents.get(n)
+                  for _ in range(3):
+                      if parent is None: break
+                      if parent.get('clickable')=='true' and p.inside(n,parent): return False
+                      parent=parents.get(parent)
+                  return True
+              headers=[n for n in p.find(tree,'Sign in') if static_heading(n)]
+              if len(headers)!=1 or len(notice)!=1: return None
+              email=[n for n in fields if same_field_label(tree,n,'Email')]
+              password=[n for n in fields if same_field_label(tree,n,'Password')]
+              if len(email)!=1 or len(password)!=1 or email[0] is password[0]: return None
+              email,password=email[0],password[0]
+              if email.get('password')=='true' or password.get('password')=='false': return None
+              try:
+                  if not p.center(headers[0])[1]<p.center(notice[0])[1]<p.center(email)[1]<p.center(password)[1]:
+                      return None
+              except (p.Incomplete,ValueError): return None
+              return [email,password]
+
+          def native_action(tree,label):
+              try: return p.nearest_action(tree,label,'exact native account UI')
+              except p.Incomplete: return None
+
+          def login_route(tree):
+              if login_fields(tree) is not None: return ('form',None)
+              if any(n.get('package')==p.PACKAGE and n.get('class')=='android.widget.EditText'
+                     for n in tree.iter('node')): return None
+              for label in ('Sign in','My profile','You'):
+                  node=native_action(tree,label)
+                  if node is not None: return (label,node)
+              return None
+
+          def exact_owner_profile(tree):
+              expected='@pixel_otter_0260'
+              if not p.exact_handle_visible(tree,expected): return False
+              titles=p.find(tree,'My profile')
+              handles=p.find(tree,expected)
+              edit=native_action(tree,'Edit profile')
+              if len(titles)!=1 or len(handles)!=1 or edit is None: return False
+              # Public creator cards cannot expose the current Account's edit-profile
+              # control; require the exact current profile header and adjacent identity.
+              header,handle=titles[0],handles[0]
+              try:
+                  _,top=p.center(header); x,y=p.center(handle); ex,ey=p.center(edit)
+                  return top<y<ey and ey-y<=300 and abs(x-ex)<=220
+              except (p.Incomplete,ValueError): return False
+
+          def login_locator_self_test():
+              import xml.etree.ElementTree as ET
+              root=ET.Element('hierarchy')
+              def node(text,cls,bounds,enabled='true',clickable='false',password='false'):
+                  return ET.SubElement(root,'node',{'package':p.PACKAGE,'class':cls,'text':text,
+                                                    'bounds':bounds,'enabled':enabled,'clickable':clickable,
+                                                    'password':password})
+              title=node('Sign in','android.widget.TextView','[20,100][500,150]')
+              notice=node('Sign in to share designs, star and react, or edit your profile.',
+                          'android.widget.TextView','[20,160][500,195]')
+              email=node('Email','android.widget.EditText','[20,200][500,300]')
+              password=node('Password','android.widget.EditText','[20,340][500,440]',password='true')
+              assert login_fields(root)==[email,password] and login_route(root)[0]=='form'
+              password.set('enabled','false'); assert login_fields(root) is None
+              password.set('enabled','true'); password.set('password','false'); assert login_fields(root) is None
+              password.set('password','true')
+              email.set('text','Password'); password.set('text','Email'); assert login_fields(root) is None
+              email.set('text','Email'); password.set('text','Password')
+              extra=node('other','android.widget.EditText','[20,460][500,560]')
+              assert login_fields(root) is None; root.remove(extra)
+              email.set('text','unrelated'); unrelated=node('Email','android.widget.TextView','[20,700][500,750]')
+              assert login_fields(root) is None; root.remove(unrelated); email.set('text','Email')
+              title.set('text','Different screen'); assert login_fields(root) is None
+              title.set('text','Sign in'); root.remove(notice); assert login_fields(root) is None
+              root.remove(title); root.remove(email); root.remove(password)
+              you=node('You','android.widget.Button','[20,1600][120,1730]',clickable='true')
+              assert native_action(root,'You') is you
+              dup=node('You','android.widget.Button','[160,1600][260,1730]',clickable='true')
+              assert native_action(root,'You') is None
+              root.remove(dup); root.remove(you)
+              assert not exact_owner_profile(root)
+              own=node('@pixel_otter_0260','android.widget.TextView','[220,300][520,340]')
+              assert not exact_owner_profile(root) # unrelated public card
+              header=node('My profile','android.widget.TextView','[20,100][500,150]')
+              assert not exact_owner_profile(root) # heading without editable owner identity
+              edit=node('Edit profile','android.widget.Button','[220,360][520,410]',clickable='true')
+              assert exact_owner_profile(root)
+              header.set('text','Creator profile'); assert not exact_owner_profile(root)
+              header.set('text','My profile')
+              foreign=node('@foreign_user_1234','android.widget.TextView','[20,500][500,540]')
+              assert not exact_owner_profile(root)
+              print('native-login-locator synthetic exact/duplicate/disabled/foreign/wrong-screen checks passed',flush=True)
+
+          def native_login(email, password):
+              login_stage('launch','native_launcher_start')
+              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
+              login_stage('await_account_surface')
+              tree,(route,node)=observe(login_route,'account_initial_surface_unavailable')
+              # Current 2261 signed-out Account single tap requests the existing login dialog.
+              # Only explicitly visible enabled controls, at most one tap per route.
+              if route=='You':
+                  login_stage('open_account_tab')
+                  p.tap_action(node,'open unique account tab once')
+                  tree,(route,node)=observe(lambda t: (r if (r:=login_route(t)) and r[0]!='You' else None),
+                                            'account_tab_route_unavailable')
+              if route=='My profile':
+                  login_stage('open_profile_route')
+                  p.tap_action(node,'open unique profile once')
+                  tree,(route,node)=observe(lambda t: (r if (r:=login_route(t)) and r[0] in ('Sign in','form') else None),
+                                            'account_profile_route_unavailable')
+              if route=='Sign in':
+                  login_stage('open_sign_in_route')
+                  p.tap_action(node,'open unique sign in once')
+              login_stage('await_exact_login_form')
+              tree,fields=observe(login_fields,'account_exact_form_unavailable')
+              for index,value in enumerate((email,password)):
+                  login_stage('enter_email_once' if index==0 else 'enter_password_once')
+                  tree,fields=observe(login_fields,'account_form_geometry_unavailable')
+                  x,y=p.center(fields[index])
+                  # Protected secret values only over stdin, never log XML, raw exceptions or input.
+                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
+                  p.restore_empty_form_geometry()
+              del tree,fields,email,password
+              login_stage('await_enabled_submit')
+              def submit(tree):
+                  return native_action(tree,'Sign in') if login_fields(tree) is not None else None
+              tree,node=observe(submit,'account_submit_unavailable')
+              login_stage('submit_once')
+              p.tap_action(node,'submit native sign in exactly once')
+              login_stage('await_exact_owner_handle')
+              observe(lambda t: True if exact_owner_profile(t) else None,
+                      'account_identity_unconfirmed',seconds=90)
+              login_stage('exact_owner_verified','native_account_confirmed')
 
           OWNER = '@pixel_otter_0260'
-          TITLE = 'Pointer 2'
-          SOURCE_SECONDS = '1798172392'
+          TITLE = 'Pointer 3'
+          SOURCE_SECONDS = '1798257945'
           RETRY = 'Retry gallery sync'
           ACCEPTED = 'Gallery sync requested'
           PENDING = 'Gallery sync pending'
           UNKNOWN = 'Could not confirm gallery sync'
           SECTION = 'My community designs'
-          COLORS = ((38, 217, 195), (115, 87, 216))
+          COLORS = ((240, 111, 97), (35, 52, 80))
 
-          def ring_signature(image):
-              # Use only the selected owner's thumbnail crop, in memory. Match the
-              # distinctive two colors and a clear ring hole, not a title alone.
+          def triangle_signature(image):
+              # Match only in-memory crop of the selected owner's actual native thumbnail.
+              # Both independently verified colors, solid center, and one tapering axis.
+              # This is corroboration, not a substitute for the server-bound exact slot/recipe.
               im = image.convert('RGB')
               if not 48 <= im.width <= 180 or not 48 <= im.height <= 180:
                   return False
@@ -263,25 +402,41 @@ jobs:
               left,top = min(x for x,y in pixels), min(y for x,y in pixels)
               right,bottom = max(x for x,y in pixels), max(y for x,y in pixels)
               width,height = right-left+1,bottom-top+1
-              if min(width,height) < 12 or not .67 <= width/height <= 1.5:
+              if min(width,height) < 12 or not .45 <= width/height <= 2.0:
                   return False
-              # Both ring colors are present; clear center is required.
-              midx,midy = (left+right)//2,(top+bottom)//2
-              hole = [im.getpixel((x,y)) for x in range(midx-1,midx+2) for y in range(midy-1,midy+2)]
-              return all(all(max(abs(a-b) for a,b in zip(pixel,color)) > 12 for color in COLORS) for pixel in hole)
+              # A filled triangle tapers along a principal axis: one end narrow,
+              # other end broad. Reject rings, solid rectangles and symmetric circles.
+              def tapered(axis, origin, span):
+                  widths = []
+                  for fraction in (.17,.50,.83):
+                      target = origin + round((span-1)*fraction)
+                      across = [p[1-axis] for p in pixels if abs(p[axis]-target)<=1]
+                      widths.append(max(across)-min(across)+1 if across else 0)
+                  a,b,c=widths
+                  narrow,wide=min(a,c),max(a,c)
+                  return wide>=8 and narrow<=wide*.62 and narrow<=b<=wide
+              if not (tapered(0,left,width) or tapered(1,top,height)):
+                  return False
+              mx,my = (left+right)//2,(top+bottom)//2
+              return any(abs(x-mx)<=3 and abs(y-my)<=3 for x,y in found[0])
 
           def self_test():
-              ring = Image.new('RGB',(144,144),'#eeeeee')
-              dr = ImageDraw.Draw(ring)
-              dr.ellipse((32,32,112,112),fill=COLORS[0],outline=COLORS[1],width=5)
-              dr.ellipse((51,51,93,93),fill='#eeeeee',outline=COLORS[1],width=4)
-              assert ring_signature(ring)
-              filled = ring.copy()
-              ImageDraw.Draw(filled).ellipse((51,51,93,93),fill=COLORS[0])
-              assert not ring_signature(filled)
-              assert not ring_signature(Image.new('RGB',(144,144),'#eeeeee'))
-              assert not ring_signature(Image.new('RGB',(32,32),COLORS[1]))
-              print('Synthetic Ring image checks passed (closed center and missing colors rejected)')
+              triangle = Image.new('RGB',(144,144),'#eeeeee')
+              ImageDraw.Draw(triangle).polygon([(72,28),(114,112),(30,112)],fill=COLORS[0],outline=COLORS[1],width=5)
+              assert triangle_signature(triangle)
+              square = Image.new('RGB',(144,144),'#eeeeee')
+              ImageDraw.Draw(square).rectangle((30,28,114,112),fill=COLORS[0],outline=COLORS[1],width=5)
+              assert not triangle_signature(square)
+              circle = Image.new('RGB',(144,144),'#eeeeee')
+              ImageDraw.Draw(circle).ellipse((30,28,114,112),fill=COLORS[0],outline=COLORS[1],width=5)
+              assert not triangle_signature(circle)
+              hollow = triangle.copy()
+              ImageDraw.Draw(hollow).ellipse((67,65,77,75),fill='#eeeeee')
+              assert not triangle_signature(hollow)
+              assert not triangle_signature(Image.new('RGB',(144,144),'#eeeeee'))
+              assert not triangle_signature(Image.new('RGB',(144,144),COLORS[1]))
+              print('Synthetic Triangle visual checks passed (wrong geometry, missing center/color rejected)')
+              login_locator_self_test()
               selector_self_test()
 
           def verify_tile_thumbnail(tile):
@@ -298,10 +453,10 @@ jobs:
               if im.size != (1080,1920):
                   raise ValueError('unexpected emulator geometry')
               crop = im.crop((x+12,y+12,min(right,x+156),min(bottom,y+156)))
-              if not ring_signature(crop):
-                  raise ValueError('exact selected Ring visual does not match')
+              if not triangle_signature(crop):
+                  raise ValueError('exact selected Triangle visual does not match')
               del crop, im, raw
-              print('native-selected-ring-visual=verified',flush=True)
+              print('native-selected-triangle-visual=verified',flush=True)
 
           def owner_list_stop(reason):
               # Only fixed call-site reasons, never UI text or account data.
@@ -332,7 +487,7 @@ jobs:
                           break
                       if (node.get('clickable') == 'true' and node.get('class') in
                               ('android.view.View','android.widget.Button','android.widget.TextView') and
-                              p.find(node,TITLE) and p.find(node,'Actions for Pointer 2')):
+                              p.find(node,TITLE) and p.find(node,'Actions for Pointer 3')):
                           candidates.add(node)
                           break
                       node = parents.get(node)
@@ -357,7 +512,7 @@ jobs:
                   for _ in range(8):
                       if node is None or node.get('package') != p.PACKAGE or not p.inside(caption,node):
                           break
-                      if node.get('scrollable') == 'true' or p.find(node,'Actions for Pointer 2'):
+                      if node.get('scrollable') == 'true' or p.find(node,'Actions for Pointer 3'):
                           break
                       if p.find(node,'Published') and p.find(node,'Close'):
                           try:
@@ -389,7 +544,7 @@ jobs:
                   n(card,f'[50,{top+10}][178,{top+138}]',desc=TITLE,kind='android.widget.ImageView')
                   n(card,f'[190,{top+10}][290,{top+40}]',text=TITLE,kind='android.widget.TextView')
                   n(card,f'[190,{top+45}][300,{top+75}]',text='Published')
-                  n(card,f'[850,{top+20}][940,{top+110}]',desc='Actions for Pointer 2',click=True)
+                  n(card,f'[850,{top+20}][940,{top+110}]',desc='Actions for Pointer 3',click=True)
                   return card
               root = n(None,'[0,0][1080,1920]')
               good = tile(root,100)
@@ -426,7 +581,7 @@ jobs:
 
           def selected_owner_detail():
               recovery_stage("verify_owner_profile", "native_account_check")
-              tree = p.same_screen(lambda t: p.exact_handle_visible(t,OWNER),attempts=16)
+              tree = p.same_screen(exact_owner_profile,attempts=16)
               recovery_stage("find_existing_owner_section", "native_library_open")
               # Find the existing controls without changing any owner design.
               for _ in range(10):
@@ -495,14 +650,14 @@ jobs:
                   tile = exact_regular_tile(tree)
                   if tile is not None:
                       recovery_stage("validate_current_published_row", "native_duplicate_check")
-                      if not (p.find(tile,TITLE) and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 2')):
+                      if not (p.find(tile,TITLE) and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 3')):
                           raise ValueError('selected row is not the existing published owner design')
                       if any(p.find(tile,x) for x in ('Hidden','Draft','No preview available')):
                           raise ValueError('selected row ineligible')
-                      recovery_stage("verify_existing_ring_thumbnail", "native_local_proof")
+                      recovery_stage("verify_existing_triangle_thumbnail", "native_local_proof")
                       verify_tile_thumbnail(tile)
                       recovery_stage("open_existing_owner_detail", "native_library_open")
-                      p.tap_action(tile,'open selected existing Pointer 2 detail only')
+                      p.tap_action(tile,'open selected existing Pointer 3 detail only')
                       detail_tree = p.same_screen(lambda t: exact_owner_dialog(t,before_retry=True) is not None,attempts=12)
                       detail = exact_owner_dialog(detail_tree,before_retry=True)
                       recovery_stage("validate_existing_owner_detail", "native_local_proof")
@@ -542,12 +697,15 @@ jobs:
               image = p.github_bytes(assets+stem+'.png',512000,asset=True,missing_ok=True)
               if profile is None or image is None:
                   return False
+              from hashlib import sha256
+              if sha256(profile).hexdigest() != '4a8de7ef03ca8a701e48ee605ff3c9f0e523bd54aa3279fb4badde17fb7cca2a' or sha256(image).hexdigest() != '114d53b464193dbccf4353551d1449bb869e7b0dcfc844201fc3e4e1a1fbfe22':
+                  raise ValueError('public exact asset bytes mismatch')
               profile = json.loads(profile)
               vals = [profile.get(k) for k in ('size','stroke','opacity','x','y')]
               def f32(v): return struct.pack('!f',v)
-              signed = [int(h,16)-(1<<32) for h in ('FF26D9C3','FF7357D8')]
-              if not (profile.get('format')=='pointify-profile' and profile.get('version')==1 and profile.get('shape')=='Ring' and [profile.get('fill'),profile.get('outline')]==signed and 'image' in profile and profile['image'] is None and all(type(v) in (int,float) and abs(v)<=100 for v in vals) and list(map(f32,vals))==list(map(f32,(40,2.8,1,.5,.5)))):
-                  raise ValueError('public exact Ring recipe mismatch')
+              signed = [int(h,16)-(1<<32) for h in ('FFF06F61','FF233450')]
+              if not (profile.get('format')=='pointify-profile' and profile.get('version')==1 and profile.get('shape')=='Triangle' and [profile.get('fill'),profile.get('outline')]==signed and 'image' in profile and profile['image'] is None and all(type(v) in (int,float) and abs(v)<=100 for v in vals) and list(map(f32,vals))==list(map(f32,(38,3,1,.5,.5)))):
+                  raise ValueError('public exact Triangle recipe mismatch')
               if not image.startswith(b"\x89PNG\r\n\x1a\n"):
                   raise ValueError('public PNG unavailable')
               with Image.open(io.BytesIO(image)) as check:
@@ -560,53 +718,57 @@ jobs:
               detail = selected_owner_detail()
               recovery_stage("resolve_single_retry_control", "native_ui_submit")
               action = p.nearest_action(detail,RETRY,'single selected existing gallery recovery')
-              print('native-existing-ring-recovery-tap=one',flush=True)
-              p.tap_action(action,'retry existing Pointer 2 gallery recovery once')
+              print('native-existing-triangle-recovery-tap=one',flush=True)
+              p.tap_action(action,'retry existing Pointer 3 gallery recovery once')
               recovery_stage("wait_exact_recovery_acknowledgment", "native_owner_receipt")
-              deadline = time.monotonic()+60
+              deadline = time.monotonic()+120
               while time.monotonic()<deadline:
                   tree = exact_owner_dialog(p.body())
                   if tree is None:
                       raise ValueError('selected detail lost after recovery')
                   if p.find(tree,ACCEPTED):
-                      print('native-existing-ring-wake=accepted; no new publication',flush=True)
+                      print('native-existing-triangle-wake=accepted; no new publication',flush=True)
                       break
-                  if p.find(tree,PENDING) or p.find(tree,UNKNOWN):
-                      print('native-existing-ring-wake=pending_or_unconfirmed; no retry',flush=True)
+                  if p.find(tree,UNKNOWN):
+                      print('native-existing-triangle-wake=unconfirmed; no retry',flush=True)
                       raise ValueError('selected existing recovery not acknowledged')
+                  # Pending can legitimately persist while the one native request is running.
+                  # Read only in the same detail; never tap again.
                   time.sleep(2)
               else:
                   raise ValueError('selected existing recovery timed out, no retry')
               recovery_stage("dwell_acknowledged_existing_detail", "native_owner_receipt")
-              stem = os.environ.get('RING_PROOF_STEM','')
+              stem = os.environ.get('TRIANGLE_PROOF_STEM','')
               # Keep the same Activity and exact acknowledged detail alive while
               # independent owner/head/event/public evidence is observed. If an
               # actual reviewed exact public stem was provided, poll only its links.
-              proof_deadline = time.monotonic()+60
+              proof_deadline = time.monotonic()+180
               while time.monotonic()<proof_deadline:
                   tree = exact_owner_dialog(p.body())
                   if tree is None or not p.find(tree,ACCEPTED):
                       raise ValueError('acknowledged owner detail no longer visible')
                   if stem and public_exact_proof(stem):
-                      print('native-existing-ring-public-exact-artifacts=verified; independent operation proof still required',flush=True)
+                      print('native-existing-triangle-public-exact-artifacts=verified; independent operation proof still required',flush=True)
                       return
                   time.sleep(4)
-              print('native-existing-ring-public-proof=independent_check_required; no second tap',flush=True)
+              print('native-existing-triangle-public-proof=independent_check_required; no second tap',flush=True)
               if stem:
                   raise ValueError('exact public proof still pending; no second tap')
 
           def run():
               recovery_stage("reviewed_source_identity", "workflow_identity")
-              if os.environ.get('RING_SOURCE_SECONDS') != SOURCE_SECONDS:
+              if os.environ.get('TRIANGLE_SOURCE_SECONDS') != SOURCE_SECONDS:
                   raise ValueError('independent exact source seconds pin absent')
               recovery_stage("validate_protected_account_inputs", "account_inputs")
+              if public_exact_proof(os.environ['TRIANGLE_PROOF_STEM']):
+                  raise ValueError('exact existing public Triangle already present; no native action')
               email,password,_ = p.take_access(os.environ)
               recovery_stage("configure_emulator", "emulator_settings")
               p.adb('shell','wm','size','1080x1920')
               p.adb('shell','wm','density','320')
               p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
               recovery_stage("install_verified_signed_apk", "target_install")
-              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-ring.apk',timeout=60)
+              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-triangle.apk',timeout=60)
               native_login(email,password)
               del email,password
               recover_once()
@@ -623,8 +785,8 @@ jobs:
                       print(p.redacted_failure(exc),flush=True)
                       sys.exit(1)
           PY
-          python3 -m py_compile "$RUNNER_TEMP/recover-one-native-ring.py"
-          python3 "$RUNNER_TEMP/recover-one-native-ring.py" --self-test
+          python3 -m py_compile "$RUNNER_TEMP/recover-one-native-triangle.py"
+          python3 "$RUNNER_TEMP/recover-one-native-triangle.py" --self-test
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -640,7 +802,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 "$RUNNER_TEMP/recover-one-native-ring.py"
+          script: python3 "$RUNNER_TEMP/recover-one-native-triangle.py"
       - name: Remove temporary app and script
         if: always()
-        run: rm -f "$RUNNER_TEMP/pointify-ring.apk" "$RUNNER_TEMP/recover-one-native-ring.py" "$RUNNER_TEMP/ring-release.json" "$RUNNER_TEMP/ring-SHA256SUMS.txt"
+        run: rm -f "$RUNNER_TEMP/pointify-triangle.apk" "$RUNNER_TEMP/recover-one-native-triangle.py" "$RUNNER_TEMP/triangle-release.json" "$RUNNER_TEMP/triangle-SHA256SUMS.txt"

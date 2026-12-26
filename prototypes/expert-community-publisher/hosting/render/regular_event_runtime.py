@@ -91,7 +91,7 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
     def owner_redrive(stable):
         # Only the authenticated existing-incarnation owner finalize calls this.
         # No mutation or dispatch occurs before a single durable claim is consumed.
-        if not _hex(stable) or not callable(exact_sender) or (write_db_factory is None and db is None):
+        if not _hex(stable) or not callable(exact_sender) or not callable(write_db_factory):
             return None
         try:
             with gallery_deadline_scope(monotonic() + _READ_SECONDS):
@@ -109,7 +109,7 @@ def _typed_post_commit(db, exact_sender, retirement_sender, *, proof_db_factory=
                         return None
             # The proof scope is strictly read-only. A separate exact bounded
             # writer rechecks the same current source and atomically consumes the CAS.
-            writer = db if write_db_factory is None else write_db_factory(raw)
+            writer = write_db_factory(raw)
             if historic:
                 claimed = claim_verified_historical_owner_redrive(writer, stable, raw, historical_source)
             else:

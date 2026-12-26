@@ -19,26 +19,50 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertImageStarState
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExpertImageStars?) {
+internal fun ExpertImageStarButton(
+    item: ExpertGuestRecipe,
+    stars: FirebaseExpertImageStars?,
+    visible: Boolean = true
+) {
     val scope = rememberCoroutineScope()
     var status by remember(item, stars) { mutableStateOf<ExpertImageStarState?>(null) }
     var busy by remember(item, stars) { mutableStateOf(true) }
-    LaunchedEffect(item, stars) {
-        status = try {
-            stars?.read(item)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        } finally {
-            busy = false
+    var latestHint by remember(item, stars) { mutableStateOf<ExpertImageStarState?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(item, stars, lifecycle, visible) {
+        if (stars == null || !visible) {
+            if (status == null) busy = false
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                if (status == null) {
+                    busy = true
+                    try { status = stars.read(item) } finally { busy = false }
+                }
+                stars.observeHints(item).collect { hint ->
+                    latestHint = hint
+                    if (!busy && hint != status) {
+                        busy = true
+                        try { status = stars.read(item) } finally { busy = false }
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                status = null
+                busy = false
+            }
         }
     }
     val shown = status
@@ -48,7 +72,7 @@ internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExper
         shown.starred -> stringResource(R.string.expert_image_star_selected, shown.count)
         else -> stringResource(R.string.expert_image_star_count, shown.count)
     }
-    val canToggle = shown != null && stars != null && !busy
+    val canToggle = shown != null && stars != null && !busy && visible
     TextButton(
         enabled = canToggle,
         modifier = Modifier.semantics {
@@ -60,7 +84,16 @@ internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExper
                 busy = true
                 scope.launch {
                     try {
-                        status = requireNotNull(stars).set(item, !requireNotNull(shown).starred)
+                        val beforeHint = latestHint
+                        val gateway = requireNotNull(stars)
+                        val committed = gateway.set(item, !requireNotNull(shown).starred)
+                        status = committed
+                        // A hint arriving during the write is not authoritative. Re-read once if needed.
+                        if (latestHint != beforeHint && latestHint != committed) {
+                            try { status = gateway.read(item) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { /* Keep the acknowledged transaction. */ }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

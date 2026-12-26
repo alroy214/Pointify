@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alroy.pointify.community.CommunityGallerySkeleton
@@ -45,6 +46,8 @@ import com.alroy.pointify.designer.ExpertCommunityShelf
 import com.alroy.pointify.designer.LocalExpertDraftPublication
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
@@ -99,6 +102,21 @@ internal fun CommunityStudioScope(
             state.firestoreExpertImagePagingEnabled
         )
     }
+    // Only one delayed, bounded foreground pass. Resume never triggers an immediate reload.
+    LaunchedEffect(lifecycle, state, expertFeed) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(120_000L)
+                if (state.owner?.deletionInProcess?.value != false) continue
+                withTimeoutOrNull(25_000L) {
+                    val active = state.controllers
+                    active?.gallery?.reconcileVisible()
+                    if (state.controllers === active) active?.ownPublications?.reconcileVisible()
+                    if (state.controllers === active) expertFeed.reconcileVisible()
+                }
+            }
+        }
+    }
     val savedState by store.states.collectAsStateWithLifecycle(initialValue = null)
     val savedProfiles = savedState?.saved.orEmpty()
     val libraryLabels = linkedLibraryLabels(state, savedProfiles)
@@ -120,6 +138,11 @@ internal fun CommunityStudioScope(
                 ?: editorExpertCommunityState(state, profile, exact)
         },
         LocalPublishedLibraryResolver provides { profiles ->
+            val controller = state.controllers?.ownPublications
+            DisposableEffect(controller) {
+                controller?.setLibraryVisible(true)
+                onDispose { controller?.setLibraryVisible(false) }
+            }
             val exactIds = profiles.filter { currentProfiles[it.id] == it }.map { it.id }.toSet()
             libraryLabels.filterKeys { it in exactIds }
         },

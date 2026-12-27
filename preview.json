@@ -3,6 +3,18 @@
   "packageName": "com.alroy.pointify.preview",
   "releases": [
     {
+      "version": "0.2.58",
+      "versionName": "0.2.58-preview-2343",
+      "versionCode": 102343,
+      "title": "Pointify Preview 2343",
+      "notes": "Signed consolidated tablet Preview from PR #613: includes durable Regular publication receipt recovery and the updated publication status UI, together with previously integrated Community, navigation and design fixes. Native Preview Community UI and API 29/31/35/37 validation passed. Live public Gallery publication and physical tablet acceptance remain separate. Preview only.",
+      "published": "2026-12-27T16:53:41Z",
+      "bytes": 6437617,
+      "sha256": "de073c28625fb605b68e2cdf71a3ad3a0294a8d8a130db7f21883e39dce6bc3e",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52138274464-1/Pointify.0.2.58.Preview.2343.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-52138274464-1"
+    },
+    {
       "version": "0.2.56",
       "versionName": "0.2.56-preview-2333",
       "versionCode": 102333,

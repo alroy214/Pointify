@@ -1,6 +1,9 @@
 """Real synthetic source receipts through the unmounted atomic v2 pipeline."""
 from copy import deepcopy
 from hashlib import sha256
+from io import BytesIO
+from time import monotonic
+from unittest.mock import patch
 import json
 import unittest
 
@@ -81,9 +84,11 @@ class RawFixture(Store):
             assert extra is not None
             after = query.get("startAt", {"values": [{"referenceValue": ""}]})["values"][0]["referenceValue"]
             selection = {x["fieldPath"] for x in query["select"]["fields"]}
+            owner_key = query["where"]["fieldFilter"]["value"]["stringValue"]
+            assert owner_key == sha256(extra[3].uid.encode("ascii")).hexdigest()
             docs = []
             for path, row in sorted(self.rows.items()):
-                if path[0] == "expertV2PublicMedia" and row.fields.get("ownerKey") == OWNER and self.path(path) > after:
+                if path[0] == "expertV2PublicMedia" and row.fields.get("ownerKey") == owner_key and self.path(path) > after:
                     docs.append({"readTime": CUTOFF, "document": {"name": self.path(path), "createTime": CREATED,
                         "updateTime": date(59) if self.changed else row.version,
                         "fields": fields({k:v for k,v in row.fields.items() if k in selection})}})
@@ -152,6 +157,103 @@ class AtomicExpertProducerTest(unittest.TestCase):
                         stage(raw, source)
                 self.assertIsNone(raw._catalog_creator_transaction)
                 self.assertIsNone(raw._catalog_creator_read)
+
+    def test_mixed_owners_hidden_deleted_and_sixteen_row_continuation(self):
+        source, first, _ = fixture()
+        original = source.rows[first]
+        for index in range(3, 18):
+            source.insert_expert(index, date(30), original.fields["payload"])
+        hidden = source.insert_expert(18, date(30), original.fields["payload"])
+        deleted = source.insert_expert(19, date(30), original.fields["payload"])
+        source.rows[hidden] = Document(date(59), source.rows[hidden].fields | {"publicationVisibility": "hidden"})
+        source.rows[deleted] = Document(date(59), source.rows[deleted].fields | {"status": "deleted"})
+        uid2, alias2 = "SecondSyntheticOwner", "b" * 32
+        key2 = sha256(uid2.encode("ascii")).hexdigest()
+        job2 = key2 + "-fixture2"
+        pub2 = sha256(job2.encode("ascii")).hexdigest()
+        source.jobs[pub2] = (job2, {"status":"published", "owner":key2,"publicationId":pub2})
+        source.rows.update({
+            ("expertV2PrivateReviews", job2): Document(date(30), {"ownerUid":uid2}),
+            ("expertV2PublicMedia", pub2): Document(original.version, original.fields | {"ownerKey":key2}),
+            ("communityAccountErasureAccountGenerations", uid2): Document(CREATED, {"createdAtMs":GEN}),
+            ("profiles", uid2): Document(CREATED, {"handle":"pixel_mouse_1234","displayName":"pixel_mouse_1234"}),
+            _private_owner_path(uid2, GEN): Document(CREATED,{"alias":alias2,"cursorKey":b"y"*32}),
+            _alias_path(alias2): Document(CREATED,{"uid":uid2,"generation":GEN}),
+        })
+        raw = RawFixture(source)
+        staged = stage(raw, source)
+        _, catalog = map(json.loads, staged.encoded())
+        proof = {item["publicationId"]:item for item in catalog["expertProof"]}
+        self.assertEqual(len(proof), 18)
+        self.assertNotIn(hidden[1], proof)
+        self.assertNotIn(deleted[1], proof)
+        self.assertEqual((proof[pub2]["alias"],proof[pub2]["name"]),(alias2,"@pixel_mouse_1234"))
+        self.assertEqual({(row["alias"],row["name"]) for key,row in proof.items() if key!=pub2},
+                         {(ALIAS,"@lunar_otter_1234")})
+        owner_queries = [body["structuredQuery"] for suffix,body in raw.extra if suffix==":runQuery"]
+        for owner, count in ((OWNER,2),(key2,1)):
+            selected = [query for query in owner_queries if query["where"]["fieldFilter"]["value"]["stringValue"]==owner]
+            self.assertEqual(len(selected),count)
+            self.assertNotIn("startAt",selected[0])
+            if count==2:
+                all_ids=sorted(path[1] for path,row in source.rows.items() if path[0]=="expertV2PublicMedia" and row.fields.get("ownerKey")==owner)
+                self.assertEqual(selected[1]["startAt"],{"values":[{"referenceValue":raw.path(("expertV2PublicMedia",all_ids[15]))}],"before":False})
+        self.assertEqual(raw.read_transactions,1)
+        self.assertEqual(raw.rows,source.rows)
+
+    def test_actual_production_transport_scope_and_rollback_without_io(self):
+        from firebase_library_expert_attribution_scope import _DerivedCreatorRead, _batch, _owner_docs, OWNER_MASK
+        from firestore_server import FirestoreError
+        scope = _DerivedCreatorRead(TX,"1"*64,UID,GEN)
+        body = _batch(TX,_owner_docs(UID),OWNER_MASK)
+        calls = []
+        class Response(BytesIO):
+            pass
+        def open_fixture(request, *, timeout):
+            suffix = request.full_url.rsplit("/documents",1)[1]
+            payload = json.loads(request.data)
+            calls.append((suffix,payload))
+            self.assertGreater(timeout,0)
+            if suffix == ":beginTransaction":
+                self.assertEqual(payload,{"options":{"readOnly":{}}})
+                value={"transaction":TX}
+            elif suffix == ":batchGet":
+                self.assertEqual(payload,body)
+                value=[{"readTime":CUTOFF,"missing":name} for name in body["documents"]]
+            elif suffix == ":rollback":
+                self.assertEqual(payload,{"transaction":TX})
+                value={}
+            else:
+                raise AssertionError("unapproved fixture transport request")
+            return Response(json.dumps(value).encode("ascii"))
+        for fail in (False,True):
+            with self.subTest(fail=fail), patch("firestore_server.urlopen",side_effect=open_fixture):
+                db=Firestore("pointify-community-preview",oauth_token=lambda:"fixture-token",read_deadline=monotonic()+10,
+                             catalog_snapshot=True,catalog_attribution_v2=True)
+                calls.clear()
+                with self.assertRaises(FirestoreError):
+                    db._read_catalog_creator_extension("POST",":batchGet",body,scope)
+                self.assertEqual(calls,[])
+                def read(tx):
+                    self.assertEqual(tx,TX)
+                    with self.assertRaises(FirestoreError):
+                        db.request("POST",":batchGet",body)
+                    with self.assertRaises(FirestoreError):
+                        db._read_catalog_creator_extension("POST",":batchGet",dict(body,transaction="Other"),scope)
+                    rows=db._read_catalog_creator_extension("POST",":batchGet",body,scope)
+                    self.assertEqual(len(rows),10)
+                    self.assertIsNone(db._catalog_creator_read)
+                    if fail:
+                        raise Unavailable()
+                    return "done",[]
+                if fail:
+                    with self.assertRaises(Unavailable):
+                        db.transact(read,read_only=True)
+                else:
+                    self.assertEqual(db.transact(read,read_only=True),"done")
+                self.assertEqual([suffix for suffix,_ in calls],[":beginTransaction",":batchGet",":rollback"])
+                self.assertIsNone(db._catalog_creator_transaction)
+                self.assertIsNone(db._catalog_creator_read)
 
     def test_disabled_and_wrong_transaction_never_enter_extension(self):
         source, _, _ = fixture()

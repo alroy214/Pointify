@@ -153,7 +153,7 @@ def decode_fields(data):
 
 class Firestore:
     def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False,
-                 downstream_outcome_key=None, downstream_outcome_deadline=None):
+                 downstream_outcome_key=None, downstream_outcome_deadline=None, catalog_attribution_v2=False):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
@@ -163,6 +163,11 @@ class Firestore:
         )), "invalid catalog read scope")
         self.read_deadline = read_deadline
         self.catalog_snapshot = catalog_snapshot
+        require(type(catalog_attribution_v2) is bool and (not catalog_attribution_v2 or catalog_snapshot),
+                "invalid creator attribution scope")
+        self.catalog_attribution_v2 = catalog_attribution_v2
+        self._catalog_creator_transaction = None
+        self._catalog_creator_read = None
         require((downstream_outcome_key is None and downstream_outcome_deadline is None) or (
             project == "pointify-community-preview" and not emulator and read_deadline is None and not catalog_snapshot
             and type(downstream_outcome_key) is str and re.fullmatch(r"[a-f0-9]{64}", downstream_outcome_key)
@@ -212,6 +217,19 @@ class Firestore:
                      or (type(guard) is dict and set(guard) == {"updateTime"}
                     and type(guard["updateTime"]) is str and STAMP.fullmatch(guard["updateTime"]) is not None)))
 
+    def _read_catalog_creator_extension(self, method, suffix, body, scope):
+        from firebase_library_expert_attribution_scope import allows_expert_attribution_extension
+        if (self.catalog_attribution_v2 is not True or self._catalog_creator_transaction is None
+                or body.get("transaction") != self._catalog_creator_transaction
+                or self._catalog_creator_read is not None
+                or not allows_expert_attribution_extension(method, suffix, body, scope=scope, enabled=True)):
+            raise FirestoreError("READ_SCOPE")
+        self._catalog_creator_read = (method, suffix, body, scope)
+        try:
+            return self.request(method, suffix, body)
+        finally:
+            self._catalog_creator_read = None
+
     def request(self, method, suffix, body=None):
         ambient = gallery_read_deadline()
         deadline = self.read_deadline
@@ -228,6 +246,13 @@ class Firestore:
             elif self.catalog_snapshot:
                 from firebase_library_transport_scope import allows_catalog_operation
                 permitted = allows_catalog_operation(method, suffix, body)
+                if (not permitted and self.catalog_attribution_v2 is True
+                        and self._catalog_creator_read is not None):
+                    from firebase_library_expert_attribution_scope import allows_expert_attribution_extension
+                    extra_method, extra_suffix, extra_body, scope = self._catalog_creator_read
+                    permitted = (method == extra_method and suffix == extra_suffix and body is extra_body
+                                 and body.get("transaction") == self._catalog_creator_transaction
+                                 and allows_expert_attribution_extension(method, suffix, body, scope=scope, enabled=True))
             else:
                 permitted = (method == "POST" and suffix in (":beginTransaction", ":batchGet", ":rollback")
                              and type(body) is dict
@@ -335,7 +360,17 @@ class Firestore:
         for attempt in range(4):
             tx = self.request("POST", ":beginTransaction", {"options": options})["transaction"]
             try:
-                outcome, writes = callback(tx)
+                if self.catalog_attribution_v2:
+                    if not read_only or self._catalog_creator_transaction is not None:
+                        raise FirestoreError("READ_SCOPE")
+                    self._catalog_creator_transaction = tx
+                try:
+                    outcome, writes = callback(tx)
+                finally:
+                    self._catalog_creator_transaction = None
+                    self._catalog_creator_read = None
+                if self.catalog_attribution_v2 and writes:
+                    raise FirestoreError("READ_SCOPE")
                 if writes:
                     self.request("POST", ":commit", {"transaction": tx, "writes": writes})
                 else:

@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -417,7 +416,7 @@ private fun Modifier.navActivation(
     expand: (Screen) -> Unit
 ): Modifier = combinedClickable(
     interactionSource = interaction,
-    indication = ripple(),
+    indication = null,
     role = Role.Tab,
     onClick = { select(tab) },
     // Account and Community keep an immediate single tap; only a hold expands them.
@@ -469,6 +468,7 @@ private fun StudioNavigationTab(
     val feedback = navigationFeedback(interaction)
     Column(
         modifier.clip(NavigationTabShape)
+            .background(palette.onSurface.copy(alpha = feedback), NavigationTabShape)
             .navActivation(tab, interaction, select, expand)
             .testTag("nav-" + tab.name)
             .semantics { selected = activeSection == tab }
@@ -478,7 +478,7 @@ private fun StudioNavigationTab(
     ) {
         Box(
             Modifier.size(NavigationIconSlot).then(transitionMark).graphicsLayer {
-                scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
+                scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
                 scaleY = scaleX
                 translationY = -(0.5.dp.toPx() * weight)
             },

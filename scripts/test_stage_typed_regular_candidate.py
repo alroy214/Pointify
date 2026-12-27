@@ -205,38 +205,40 @@ class WriterTest(TestCase):
         self.assertEqual(wire.typed_failure_phase(), "unexpected")
 
     def test_receipt_failure_phases_never_reach_any_write(self):
+        from current_regular_review_framing import parse_complete_receipt_response
         token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.Zml4dHVyZQ"
         valid = wire._json(self.response)
         def response(body, *, size=None, content_type="application/json"):
-            reply = BytesIO(body)
-            reply.status = 200
-            reply.geturl = lambda: wire.ENDPOINT
-            reply.headers = Message()
-            reply.headers["Content-Type"] = content_type
-            reply.headers["Content-Length"] = str(len(body) if size is None else size)
-            return reply
+            length = str(len(body) if size is None else size).encode("ascii")
+            return (b"HTTP/1.1 200 OK\r\nContent-Type: " + content_type.encode("ascii")
+                    + b"\r\nContent-Length: " + length + b"\r\n\r\n" + body)
+        # Raw framing now rejects headers/truncated bodies before returning any bytes.
+        # These independent cases still exercise the actual parser + no-write writer boundary.
         cases = (
-            ("receipt-headers", response(valid, content_type="text/plain"), wire.Unavailable),
-            ("receipt-body", response(valid, size=len(valid) + 1), wire.Unavailable),
-            ("receipt-json", response(b"not-json"), json.JSONDecodeError),
-            ("receipt-schema", response(wire._json(self.response | {"schema": 3})), wire.Unavailable),
-            ("receipt-assets", response(wire._json(self.response | {"pngSha256": "0" * 64})), wire.Unavailable),
-            ("receipt-commitment", response(wire._json(self.response | {"metadata": self.response["metadata"] | {"title": "Blue Arrow"}})), wire.Unavailable),
+            ("bad header", "receipt-transport", response(valid, content_type="text/plain"), ValueError),
+            ("truncated body", "receipt-transport", response(valid, size=len(valid) + 1), ValueError),
+            ("invalid JSON", "receipt-json", response(b"not-json"), json.JSONDecodeError),
+            ("schema", "receipt-schema", response(wire._json(self.response | {"schema": 3})), wire.Unavailable),
+            ("assets", "receipt-assets", response(wire._json(self.response | {"pngSha256": "0" * 64})), wire.Unavailable),
+            ("commitment", "receipt-commitment", response(wire._json(self.response | {"metadata": self.response["metadata"] | {"title": "Blue Arrow"}})), wire.Unavailable),
         )
         previous = dict(self.release.assets)
-        for expected, reply, error in cases:
-            with self.subTest(phase=expected), patch.object(wire, "build_opener", return_value=Mock(open=Mock(return_value=reply))):
+        for case, expected, frame, error in cases:
+            with self.subTest(case=case, phase=expected), patch.object(wire, "post_current_receipt_raw", side_effect=lambda *_: parse_complete_receipt_response(frame)) as post:
                 with self.assertRaises(error):
                     self.run_stage(lambda: wire._read_receipt(self.raw, token))
+                post.assert_called_once_with(token, self.raw.encode("ascii"))
                 self.assertEqual(wire.typed_failure_phase(), expected)
                 self.assertFalse(self.trace)
                 self.assertEqual(self.release.assets, previous)
                 self.assertIsNone(self.candidate.staged)
-        with patch.object(wire, "build_opener", side_effect=RuntimeError("private transport fixture")):
+        with patch.object(wire, "post_current_receipt_raw", side_effect=RuntimeError("private transport fixture")) as post:
             with self.assertRaises(RuntimeError):
                 self.run_stage(lambda: wire._read_receipt(self.raw, token))
+            post.assert_called_once_with(token, self.raw.encode("ascii"))
         self.assertEqual(wire.typed_failure_phase(), "receipt-transport")
         self.assertFalse(self.trace)
+        self.assertEqual(self.release.assets, previous)
         self.assertIsNone(self.candidate.staged)
 
     def _workflow_env(self):

@@ -33,6 +33,22 @@ class TypedEventPlanTest(TestCase):
         self.receipt = plan.validate_receipt(self.raw, self.response)
         self.baseline = ({}, {}, '{"schema":1,"release":1,"assets":[]}', 1, {})
 
+    def test_read_receipt_preserves_authenticated_exact_schema_and_no_retry(self):
+        token = 'valid.fixture.token'
+        with patch.object(plan, 'post_current_receipt_raw', return_value=plan._json(self.response)) as post:
+            self.assertEqual(plan._read_receipt(self.raw, token), self.receipt)
+            post.assert_called_once_with(token, self.raw.encode('ascii'))
+        wrong = deepcopy(self.response)
+        wrong['metadata']['creatorName'] = '@mint_fox_9999'
+        with patch.object(plan, 'post_current_receipt_raw', return_value=plan._json(wrong)) as post:
+            with self.assertRaises(plan.Unavailable):
+                plan._read_receipt(self.raw, token)
+            post.assert_called_once()
+        with patch.object(plan, 'post_current_receipt_raw', side_effect=ValueError('framing')) as post:
+            with self.assertRaises(ValueError):
+                plan._read_receipt(self.raw, token)
+            post.assert_called_once()
+
     def test_verified_exact_pair_no_mutation(self):
         source, baseline = Mock(return_value=self.receipt), Mock(return_value=self.baseline)
         result = plan.plan_current_create(self.raw, source, baseline)

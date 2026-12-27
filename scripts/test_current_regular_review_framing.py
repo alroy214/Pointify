@@ -103,5 +103,82 @@ class ReviewFramingTest(unittest.TestCase):
             post.assert_called_once()
 
 
+class ReceiptFramingTest(unittest.TestCase):
+    def setUp(self):
+        prefix, suffix = b'{"fixture":"', b'"}'
+        self.body = prefix + b'x' * (2548 - len(prefix) - len(suffix)) + suffix
+
+    def test_receipt_fixed_and_chunked_remain_separately_bounded(self):
+        self.assertEqual(len(self.body), 2548)
+        for frame in (fixed(self.body), chunked([self.body]),
+                chunked([self.body[:1024], self.body[1024:2048], self.body[2048:]])):
+            self.assertEqual(framing.parse_complete_receipt_response(frame), self.body)
+            with self.assertRaises(ValueError):
+                framing.parse_complete_review_response(frame)
+        largest = b'x' * 400_000
+        self.assertEqual(framing.parse_complete_receipt_response(fixed(largest)), largest)
+        self.assertEqual(framing.parse_complete_receipt_response(chunked([largest])), largest)
+
+    def test_receipt_rejects_ambiguous_truncated_and_oversized_frames(self):
+        length = (b'Content-Length', b'2548')
+        te = (b'Transfer-Encoding', b'chunked')
+        bad = [wire(self.body, [length, length]), wire(self.body, [length, te]),
+               chunked([self.body], fields=[te]), wire(self.body, [length], b'302 Found'),
+               wire(self.body, [length, (b'Content-Encoding', b'gzip')]),
+               fixed(self.body)[:-1], fixed(self.body) + b'extra', wire(self.body),
+               chunked([self.body], tail=b'0\r\n'), chunked([self.body], tail=b'0\r\n\r\nextra'),
+               chunked([self.body], tail=b'0\r\nContent-Length: 0\r\n\r\n'),
+               fixed(b'x' * 400_001), chunked([b'x' * 400_001]), b'x' * 416_385]
+        for frame in bad:
+            with self.subTest(length=len(frame)), self.assertRaises(ValueError):
+                framing.parse_complete_receipt_response(frame)
+
+    def test_receipt_direct_single_send_and_fragmented_terminal(self):
+        for complete in (True, False):
+            with self.subTest(complete=complete):
+                frame = chunked([self.body[:1024], self.body[1024:]])
+                stream = io.BytesIO(frame if complete else frame[:-2])
+                sends, timeouts = [], []
+                class Raw:
+                    def __enter__(self): return self
+                    def __exit__(self, *a): pass
+                    def settimeout(self, value): timeouts.append(value)
+                    def connect(self, address): pass
+                class TLS(Raw):
+                    def sendall(self, packet): sends.append(packet)
+                    def recv(self, size): return stream.read(min(size, 31))
+                class Context:
+                    check_hostname = True
+                    verify_mode = ssl.CERT_REQUIRED
+                    def wrap_socket(self, raw, server_hostname, suppress_ragged_eofs):
+                        self.hostname = server_hostname
+                        self.suppress = suppress_ragged_eofs
+                        return TLS()
+                context = Context()
+                with patch.object(framing.socket, 'getaddrinfo', return_value=[(socket.AF_INET, socket.SOCK_STREAM, 0, '', ('192.0.2.1',443))]), \
+                        patch.object(framing.socket, 'socket', return_value=Raw()), \
+                        patch.object(framing.ssl, 'create_default_context', return_value=context):
+                    if complete:
+                        self.assertEqual(framing.post_current_receipt_raw('valid.fixture.token', b'{}'), self.body)
+                    else:
+                        with self.assertRaises(ValueError):
+                            framing.post_current_receipt_raw('valid.fixture.token', b'{}')
+                self.assertEqual(len(sends), 1)
+                self.assertTrue(sends[0].startswith(b'POST /api/expert/v2/gallery/library-current-regular-event HTTP/1.1\r\n'))
+                self.assertIn(b'Host: pointify-expert-preview-backup.onrender.com\r\n', sends[0])
+                self.assertIn(b'Content-Length: 2\r\n\r\n{}', sends[0])
+                self.assertEqual(context.hostname, framing.HOST)
+                self.assertFalse(context.suppress)
+                self.assertTrue(all(0 < value <= 45 for value in timeouts))
+
+    def test_receipt_rejects_request_bound_and_wrong_deadline_before_io(self):
+        with patch.object(framing.socket, 'getaddrinfo') as dns:
+            for token, body, timeout in (('bad\r\nHeader: yes', b'{}', 50),
+                    ('valid.fixture.token', b'x' * 769, 50), ('valid.fixture.token', b'{}', 240)):
+                with self.assertRaises(ValueError):
+                    framing.post_current_receipt_raw(token, body, timeout=timeout)
+            dns.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

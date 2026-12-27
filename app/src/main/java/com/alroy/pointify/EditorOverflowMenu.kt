@@ -153,18 +153,20 @@ internal fun EditorShareMenu(
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(
-                            stringResource(
-                                communityActionLabel ?: R.string.editor_share_to_community
-                            )
-                        )
-                        (communityStatus ?: communityBlocker)?.let {
-                            val label = when (it) {
-                                R.string.library_community_share_verify ->
-                                    R.string.editor_community_hint_unknown
-                                else -> it
-                            }
-                            Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
+                        val hint = when (val status = communityStatus ?: communityBlocker) {
+                            R.string.library_community_share_verify ->
+                                R.string.editor_community_hint_unknown
+                            else -> status
+                        }
+                        val showStatus = shareToCommunity == null && communityStatus != null
+                        val title = communityActionLabel ?: if (showStatus) {
+                            hint ?: R.string.editor_share_to_community
+                        } else {
+                            R.string.editor_share_to_community
+                        }
+                        Text(stringResource(title))
+                        if (hint != null && hint != title) {
+                            Text(stringResource(hint), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 },

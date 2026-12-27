@@ -68,5 +68,68 @@ class ExpertLibraryAttributionContractTest(unittest.TestCase):
         self.assertEqual(render_library_detail(regular_row, 'Regular', {}, {}), regular_expected)
 
 
+    def test_opt_in_v2_bundle_rejects_downgrade_and_wrong_commitment(self):
+        import io
+        import json
+        from hashlib import sha256
+        from verify_public_cursor_library_workflow import _bundle, _MAGIC
+        from library_release_assets import Unavailable as WireUnavailable
+        def encode(value):
+            return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+        png, profile = b'png fixture', b'profile fixture'
+        p, q = sha256(png).hexdigest(), sha256(profile).hexdigest()
+        stem = _stem('3'*64, None, p, q)
+        row = {'row': {'kind':'expert', 'stem':stem, 'publishedAt':None, 'caption':'Expert'},
+               'pngDigest':p, 'profileDigest':q}
+        rev = sha256(encode({'expert':[row], 'vector':[]})).hexdigest()
+        expert = {'revision':rev, 'complete':True, 'rows':[row]}
+        regular = {'revision':rev, 'complete':True, 'rows':[]}
+        proof = [{'publicationId':'3'*64, 'stem':stem, 'sha256':p, 'profileSha256':q, 'publishedAt':None,
+                  'alias':'5'*32, 'name':'actual_creator', 'generation':100, 'sourceFence':'6'*64}]
+        commit = expert_proof_commitment(expert, proof)
+        assets = [{'file':stem+'.png', 'bytes':len(png), 'sha256':p},
+                  {'file':stem+'.pointify', 'bytes':len(profile), 'sha256':q}]
+        def wire(version, committed=commit, claimed=proof):
+            m = {'schema':version, 'revision':rev, 'assets':assets}
+            c = {'schema':version, 'revision':rev, 'regular':regular, 'expert':expert}
+            if version == 2:
+                m['expertProofCommitment'], c['expertProof'] = committed, claimed
+            parts = [encode(m), encode(c)]
+            return _MAGIC + b''.join(len(part).to_bytes(4,'big') + part for part in parts) + png + profile
+        old = wire(1)
+        self.assertEqual(len(_bundle(io.BytesIO(old).read, len(old), capture=True)[1]), 3)
+        v2 = wire(2)
+        self.assertEqual(_bundle(io.BytesIO(v2).read, len(v2), capture=True, expert_attribution=True)[1][3:],(proof,commit))
+        for data, flag in [(old,True),(v2,False),(wire(2,'7'*64),True),
+                           (wire(2,commit,[dict(proof[0], name='old')]),True)]:
+            with self.subTest(flag=flag), self.assertRaises((WireUnavailable,Unavailable)):
+                _bundle(io.BytesIO(data).read, len(data), capture=True, expert_attribution=flag)
+
+    def test_existing_wrong_creator_corrected_only_exact_row(self):
+        from refresh_managed_public_cursor_library import _repair_expert_detail, _repair_expert_index
+        from library_release_assets import Unavailable as WriterUnavailable
+        from render_creator_github_files import verified_expert_creator_link, LIBRARY_RELEASE
+        expert, proof = self.fixture()
+        row, stem = expert['rows'][0]['row'], proof[0]['stem']
+        generic = render_library_detail(row, 'Expert', {}, {})
+        old = generic.replace('Sample cursor', '[`wrong_legacy`](../creators/wrong_legacy/)')
+        updated, host = _repair_expert_detail(row, old, {}, proof[0])
+        self.assertEqual(host,'wrong_legacy')
+        self.assertEqual(updated, generic.replace('Sample cursor', verified_expert_creator_link(proof[0])))
+        self.assertNotIn('wrong_legacy', updated)
+        with self.assertRaises(WriterUnavailable):
+            _repair_expert_detail(row, old.replace('Type: Expert','Type: Regular'), {}, proof[0])
+        regular = '## Regular\n\nUnrelated exact Regular bytes remain unchanged.\n\n'
+        expert_index = ('## Expert\n\n'+f'| **[Expert](cursors/{stem}.md)** |\n| :---: |\n'
+                        +f'| <a href="cursors/{stem}.md"><img src="{LIBRARY_RELEASE}{stem}.png"></a> |\n'
+                        +'| [`wrong_legacy`](creators/wrong_legacy/) |\n'
+                        +f'| [Download]({LIBRARY_RELEASE}{stem}.pointify) |\n')
+        revised = _repair_expert_index(regular+expert_index,{stem:proof[0]},{stem:host})
+        self.assertTrue(revised.startswith(regular))
+        self.assertEqual(revised, regular+expert_index.replace('[`wrong_legacy`](creators/wrong_legacy/)', verified_expert_creator_link(proof[0])))
+        with self.assertRaises(WriterUnavailable):
+            _repair_expert_index(regular+expert_index.replace('wrong_legacy','ambiguous'),{stem:proof[0]},{stem:host})
+
+
 if __name__ == '__main__':
     unittest.main()

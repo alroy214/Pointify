@@ -145,7 +145,7 @@ class ExpertShareSourceTest(unittest.TestCase):
                                               public, enabled=True, expected_key=self.receipt.key())
         self.assertTrue(link.endswith("/" + self.receipt.key()))
         self.assertEqual(current.call_count, 2)
-        public.assert_called_once_with(self.receipt.stem)
+        public.assert_called_once_with(self.source)
         for stale in (None, replace(self.source, visible=False),
                       replace(self.source, version="2026-01-01T00:00:02.000000000Z")):
             current.side_effect = [self.source, stale]

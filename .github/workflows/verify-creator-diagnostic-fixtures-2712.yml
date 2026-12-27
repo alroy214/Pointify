@@ -1,0 +1,52 @@
+name: Pointify isolated creator and diagnostic host fixtures 2712
+on:
+  push:
+    branches: [verify/creator-diagnostic-fixtures-2712]
+    paths: [.github/workflows/verify-creator-diagnostic-fixtures-2712.yml]
+permissions:
+  contents: read
+jobs:
+  synthetic-gallery-deadline:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/verify/creator-diagnostic-fixtures-2712' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: creator
+            source: e6ab3fcd536bc6b22d11f15b1351cb5a21010515
+          - lane: diagnostic
+            source: d3efedb9929895c489786077f1304391f502d51f
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact review source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.source }}
+      - name: Verify exact fixture checkout
+        env:
+          EXPECTED_SOURCE: ${{ matrix.source }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned fixture dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: \
+            -r prototypes/expert-community-publisher/requirements.txt PyJWT==2.13.0
+      - name: Exercise synthetic gallery source with no network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_bin="$(command -v python)"
+          source_root="$PWD/prototypes/expert-community-publisher"
+          fixture_path="$PWD/scripts:$source_root:$source_root/recipe-v2:$source_root/hosting:$source_root/hosting/render:$source_root/hosting/vercel:$PWD/prototypes/regular-gallery-final-artifact"
+          fixture_home="$RUNNER_TEMP/pointify-gallery-fixture-home"
+          mkdir -p "$fixture_home"
+          # No fallback to online tests: the network namespace must be isolated.
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
+            "$python_bin" -m unittest -v \
+            test_firebase_library_exact_top test_firebase_library_legacy_witness test_firebase_library_legacy_review test_regular_gallery_github_library test_creator_portfolio_guest \
+            test_creator_inventory_scope test_render_configured_gallery_runtime.ConfiguredRenderGalleryTest.test_creator_regular_inventory_gate_and_no_adc

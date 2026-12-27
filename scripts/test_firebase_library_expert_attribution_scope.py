@@ -37,6 +37,14 @@ class ExpertAttributionReadScopeTest(unittest.TestCase):
         self.assertFalse(self.allow(':runQuery',_expert_query(continuation)))
         self.assertFalse(self.allow(':runQuery',_expert_query(continuation),scope=replace(continuation,expert_page=8)))
 
+    def test_ten_regular_slots_never_admit_twenty_document_read(self):
+        s = replace(self.scope, eligible_regular=tuple(range(1, 11)))
+        paths = _probe_docs(s.uid, s.eligible_regular)
+        self.assertFalse(self.allow(':batchGet', _batch(s.transaction, paths, ('schema',)), scope=s))
+        for chunk in (paths[:16], paths[16:]):
+            self.assertTrue(self.allow(':batchGet', _batch(s.transaction, chunk, ('schema',)), scope=s))
+        self.assertFalse(self.allow(':batchGet', _batch(s.transaction, paths[2:18], ('schema',)), scope=s))
+
     def test_wrong_owner_generation_alias_scope_and_write_rejected(self):
         s = self.scope
         for data in (_batch(s.transaction,_owner_docs('otherOwner'),OWNER_MASK),

@@ -120,5 +120,7 @@ def allows_expert_attribution_extension(method, suffix, body, *, scope=None, ena
     if scope.alias is not None:
         allowed.append(_batch(tx, [_alias_path(scope.alias)]))
     if scope.eligible_regular:
-        allowed.append(_batch(tx, _probe_docs(uid, scope.eligible_regular), ("schema",)))
+        paths = _probe_docs(uid, scope.eligible_regular)
+        allowed.extend(_batch(tx, paths[offset:offset + 16], ("schema",))
+                       for offset in range(0, len(paths), 16))
     return any(body == expected for expected in allowed)

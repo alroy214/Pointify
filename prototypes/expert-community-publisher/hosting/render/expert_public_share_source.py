@@ -110,7 +110,8 @@ def prove_current_share_link(publication_id, digest, read_source, read_public, *
                              expected_key=None):
     """Compose already trusted readers; repeat exact source proof after public readback.
 
-    read_public must return (ReleaseReadback, exact_writer_row, exact_rendered_detail)
+    read_public receives the exact current SourceWitness and must return
+    (ReleaseReadback or ReleaseMetadataReadback, exact_writer_row, exact_rendered_detail)
     from a verified current Main snapshot and fixed release, using existing read
     scope. The expected detail must be independently rendered, not copied from the
     observed page. A future GET responder must pass the exact receipt key and
@@ -124,8 +125,8 @@ def prove_current_share_link(publication_id, digest, read_source, read_public, *
         before = read_source(publication_id, digest)
         _require(type(before) is SourceWitness and before.publication_id == publication_id
                  and before.digest == digest)
-        stem, _, _ = _source_stem(before)
-        proof = read_public(stem)
+        _source_stem(before)
+        proof = read_public(before)
         _require(type(proof) is tuple and len(proof) == 3)
         observed, writer_row, rendered = proof
         receipt = verify_writer_receipt(before, observed, exact_writer_row=writer_row,

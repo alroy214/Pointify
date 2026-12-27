@@ -58,6 +58,19 @@ def verify_library_event_writer(raw, jwks, *, trusted_app_actor_id=None):
     return _verify(raw, jwks, audience=EVENT_WRITER_AUDIENCE, required=required, allow_github_x5t=True)
 
 
+def _owner_attribution_claims(source, run):
+    # Only trusted server configuration can select the one reviewed refresh run.
+    # GitHub does not sign workflow_dispatch input values: enrollment also
+    # requires reviewing that exact workflow and its actual refresh-public run.
+    if (type(source) is not str or re.fullmatch(r"[a-f0-9]{40}", source) is None
+            or type(run) is not str or _EVENT_BOT_ACTOR_ID.fullmatch(run) is None):
+        return None
+    return WRITER_CLAIMS | {
+        "actor": "alroy214", "sha": source, "job_workflow_ref": WRITER_WORKFLOW,
+        "job_workflow_sha": source, "run_id": run, "run_attempt": "1",
+    }
+
+
 def _selector_request(environ, *, catalog):
     limits = {"revision": DIGEST} if catalog else {"revision": DIGEST, "file": ASSET, "sha256": DIGEST}
 
@@ -135,7 +148,11 @@ def _bundle_request(environ):
 
 
 def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None, writer_enabled=False,
-                  event_writer_actor_id=None):
+                  event_writer_actor_id=None, owner_attribution_source=None, owner_attribution_run=None,
+                  read_attribution_stage=None):
+    v2_claims = (_owner_attribution_claims(owner_attribution_source, owner_attribution_run)
+                 if writer_enabled is True and callable(read_attribution_stage) else None)
+
     def authorize(env):
         auth = env.get("HTTP_AUTHORIZATION")
         # The writer job can read the complete bundle and independently refresh
@@ -177,6 +194,36 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
                 except Exception:
                     pass
 
+        # Preserve the previous item-route scope: the protected owner gets a
+        # complete v2 bundle with its embedded catalog, never a new selector.
+        if (v2_claims is not None and path in (MANIFEST_ROUTE, BUNDLE_ROUTE)
+                and env.get("REQUEST_METHOD") == "GET"
+                and _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=WRITER_AUDIENCE,
+                            required=v2_claims, allow_github_x5t=True)):
+            if not _bundle_request(env):
+                return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+            try:
+                from stage_expert_attribution_v2 import _StagedExpertAttributionV2
+                staged = read_attribution_stage(note=note)
+                note("output-proof")
+                if type(staged) is not _StagedExpertAttributionV2:
+                    raise ValueError("unavailable")
+                _manifest(staged.base)  # Retain all strict v1 pair/asset bounds.
+                if path == MANIFEST_ROUTE:
+                    result = staged.manifest_bytes()
+                else:
+                    size, parts = staged.bundle()
+                    if not 0 < size <= BUNDLE_MAX:
+                        raise ValueError("unavailable")
+                if monotonic() >= gallery_read_deadline():
+                    note(None, "library-wall-deadline")
+                    raise ValueError("unavailable")
+            except Exception as error:
+                failed_stage()
+                return _unavailable(start, library_stage_error(error))
+            if path == MANIFEST_ROUTE:
+                return _respond(start, "200 OK", result)
+            return _binary(start, size, parts)
         if path == MANIFEST_ROUTE:
             if env.get("HTTP_CONTENT_ENCODING"):
                 return _reply(start, "400 Bad Request", {"status": "invalid_request"})
@@ -230,7 +277,9 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
 
 def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic=None, read_legacy_assets=None,
                                  writer_enabled=False, expert_guest_read=None, read_legacy_asset_batch=None,
-                                 discovery_factory=None, event_writer_actor_id=None):
+                                 discovery_factory=None, event_writer_actor_id=None,
+                                 owner_attribution_source=None, owner_attribution_run=None,
+                                 owner_attribution_factory=None):
     from stage_public_cursor_library import stage_cursor_library
 
     def stage(*, note=lambda *_: None):
@@ -244,6 +293,22 @@ def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic
             discovery_factory=discovery_factory,
         )
 
+    attribution_stage = None
+    if callable(owner_attribution_factory) and _owner_attribution_claims(owner_attribution_source, owner_attribution_run):
+        def attribution_stage(*, note=lambda *_: None):
+            from stage_expert_attribution_v2 import stage_expert_attribution_v2
+            db = owner_attribution_factory()
+            if getattr(db, "prefix", None) != PREFIX:
+                raise ValueError("unexpected library transport")
+            cutoff = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            return stage_expert_attribution_v2(
+                db, cutoff=cutoff, enabled=True, clock=monotonic, note=note,
+                read_legacy_assets=read_legacy_assets, expert_guest_read=expert_guest_read,
+                read_legacy_asset_batch=read_legacy_asset_batch, discovery_factory=discovery_factory,
+            )
+
     return _make_library(stage, _FixedGithubKeys() if enabled is True else None, enabled=enabled,
                          backend_diagnostic=backend_diagnostic, writer_enabled=writer_enabled,
-                         event_writer_actor_id=event_writer_actor_id)
+                         event_writer_actor_id=event_writer_actor_id,
+                         owner_attribution_source=owner_attribution_source, owner_attribution_run=owner_attribution_run,
+                         read_attribution_stage=attribution_stage)

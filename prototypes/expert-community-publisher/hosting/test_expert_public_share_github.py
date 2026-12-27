@@ -115,6 +115,20 @@ class PublicMetadataProofTest(unittest.TestCase):
         self.assertEqual(self.reader.assets_calls, [])
         self.renderer.assert_not_called()
 
+    def test_full_single_release_page_is_not_complete(self):
+        for number in range(97):
+            self.reader.inventory.append({"id": 1000 + number,
+                                          "name": f"cursor-{number:064x}.png"})
+        self.assertEqual(len(self.reader.inventory), 99)
+        self.assertIsNotNone(self.read(enabled=True))
+        self.reader.inventory.append({"id": 1097, "name": f"cursor-{97:064x}.png"})
+        self.reader.assets_calls.clear()
+        self.renderer.reset_mock()
+        self.assertEqual(len(self.reader.inventory), 100)
+        self.assertIsNone(self.read(enabled=True))
+        self.assertEqual(self.reader.assets_calls, [100])
+        self.renderer.assert_not_called()
+
     def test_stale_official_metadata_and_duplicate_assets_denied(self):
         for key, value in (("digest", "sha256:" + "f" * 64), ("size", 1),
                            ("id", 99), ("state", "new"),

@@ -6,7 +6,8 @@ from urllib.request import Request
 
 from github_cursor_library_candidate import LibraryCandidate, MAX_FILES, _sha
 from library_release_assets import API, NAME, STEM, LibraryRelease, Unavailable, _asset, _manifest
-from render_creator_github_files import LIBRARY_DIR, render_public_cursor_library
+from render_creator_github_files import (LIBRARY_DIR, render_public_cursor_library,
+    render_library_detail, verified_expert_creator_link)
 from reviewed_regular_metadata import (
     REVIEWED_ORIGINALS, REVIEWED_CREATOR_PATH, historical_detail_page,
     project_reviewed_creator, reviewed_current_stems,
@@ -195,6 +196,10 @@ class ManagedPublicCandidate(LibraryCandidate):
         _, cursor, _ = self._baseline()
         return frozenset(name[:-3] for name in cursor)
 
+    def read_existing_index(self):
+        entries, _, _ = self._baseline()
+        return self._text(entries["README.md"])
+
     def read_context(self):
         entries, cursor, creators = self._baseline()
         pages = {name[:-3]: self._text(blob) for name, blob in cursor.items()}
@@ -282,9 +287,141 @@ def _decorate_index(text, hosts):
     return "\n".join(lines) + "\n"
 
 
-def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release, note=lambda _: None):
+def _repair_expert_detail(row, current, digests, proof):
+    generic = render_library_detail(row, "Expert", digests, {})
+    desired = render_library_detail(row, "Expert", digests, {}, verified_expert=proof)
+    if current == desired:
+        return desired, None
+    parts = current.split("\n\n")
+    previous = generic.split("\n\n")
+    if len(parts) != len(previous) or parts[:2] != previous[:2] or parts[3:] != previous[3:]:
+        raise Unavailable()
+    if parts[2] == previous[2]:
+        return desired, None
+    legacy = re.fullmatch(r"\[`([a-z][a-z0-9_]{2,63})`\]\(\.\./creators/\1/\)", parts[2])
+    if legacy is None:
+        raise Unavailable()
+    return desired, legacy.group(1)
+
+
+def _repair_expert_index(index, owners, old_hosts):
+    # Preserve all text and every Regular cell. Only exact recognized Expert
+    # owner cells for the verified stems may be replaced; no new cards.
+    lines = index.splitlines(keepends=True)
+    section, seen = None, set()
+    for pos, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line.rstrip("\n")
+        if not line.startswith("| **["):
+            continue
+        if pos + 4 >= len(lines):
+            raise Unavailable()
+        rows = [_cells(value.rstrip("\n")) for value in lines[pos:pos+5]]
+        if any(len(row) != len(rows[0]) for row in rows):
+            raise Unavailable()
+        altered = False
+        for col, title in enumerate(rows[0]):
+            matches = CURSOR.findall(title)
+            if len(matches) != 1 or matches[0] not in owners:
+                continue
+            stem = matches[0]
+            if section != "## Expert" or stem in seen or not re.fullmatch(r"\*\*\[[^\]\n]+\]\(cursors/"+stem+r"\.md\)\*\*", title):
+                raise Unavailable()
+            if any(CURSOR.findall(rows[i][col]) != [stem] * (2 if i == 2 else 1) for i in (2, 4)):
+                raise Unavailable()
+            prior = old_hosts.get(stem)
+            expected = ("Sample cursor" if prior is None else f"[`{prior}`](creators/{prior}/)")
+            desired = verified_expert_creator_link(owners[stem])
+            if rows[3][col] not in (expected, desired):
+                raise Unavailable()
+            if rows[3][col] != desired:
+                rows[3][col], altered = desired, True
+            seen.add(stem)
+        if altered:
+            lines[pos+3] = "| " + " | ".join(rows[3]) + " |\n"
+    if seen != set(owners):
+        raise Unavailable()
+    return "".join(lines)
+
+
+def _refresh_verified_existing_expert(bundle, proof, commitment, *, assert_fresh, candidate, release):
+    """Existing owner-only candidate lane; absolutely no asset uploads or retirements."""
+    from expert_library_attribution_contract import expert_proof_commitment
+    _, expected, payloads = _manifest(lambda: bundle)
+    if expert_proof_commitment(bundle[1], proof) != commitment:
+        raise Unavailable()
+    owners = {row["stem"]: row for row in proof}
+    if not owners:
+        raise Unavailable()
+    candidate.assert_no_typed_event_index()
+    pages, creators, prior_ledger = candidate.read_context()
+    if not set(owners) <= set(pages):
+        raise Unavailable()  # This lane repairs existing exact public rows only.
+    if candidate._staging_tip() not in (None, candidate.main):
+        raise Unavailable()  # Never overwrite another pending candidate.
+    index = candidate.read_existing_index()
+    release_id = release.release_id()
+    prior = _ledger_ids(prior_ledger, release_id, frozenset(pages))
+
+    def observed():
+        candidate.assert_current_main()
+        if release.release_id() != release_id:
+            raise Unavailable()
+        rows = release.list_assets(release_id)
+        current = dict(_row_identity(row) for row in rows.values())
+        if current.keys() != rows.keys() or len({row[0] for row in current.values()}) != len(current):
+            raise Unavailable()
+        return current
+
+    inventory = observed()
+    if any(inventory.get(name) != identity for name, identity in prior.items()):
+        raise Unavailable()
+    ledger = dict(prior)
+    for stem in owners:
+        for suffix in (".png", ".pointify"):
+            name = stem + suffix
+            row = inventory.get(name)
+            if row is None or name not in expected or row[1:] != (len(payloads[name]), expected[name]):
+                raise Unavailable()  # No upload, repair or substitution here.
+            ledger[name] = row
+    if len({row[0] for row in ledger.values()}) != len(ledger):
+        raise Unavailable()
+    updated, previous_hosts = {}, {}
+    for entry in bundle[1]["rows"]:
+        row, stem = entry["row"], entry["row"]["stem"]
+        revised, host = _repair_expert_detail(row, pages[stem], expected, owners[stem])
+        updated[stem], previous_hosts[stem] = revised, host
+    creator_updates, hosts = _creator_projection(creators, set(owners))
+    if any(hosts.get(stem) != previous_hosts[stem] for stem in owners):
+        raise Unavailable()  # Old display provenance must be exact, never authority.
+    new_index = _repair_expert_index(index, owners, previous_hosts)
+    files = {f"{LIBRARY_DIR}/cursors/{stem}.md": updated.get(stem, body) for stem, body in pages.items()}
+    files.update(creators)
+    files.update(creator_updates)
+    files[f"{LIBRARY_DIR}/README.md"] = new_index
+    files[LEDGER] = _ledger_text(release_id, ledger)
+    if len(files) > MAX_FILES:
+        raise Unavailable()
+    candidate.preflight(set(files), ())
+
+    def before_update():
+        if observed() != inventory or candidate._staging_tip() not in (None, candidate.main):
+            raise Unavailable()
+        assert_fresh()
+
+    before_update()
+    return candidate.stage(files, (), (), before_update=before_update), 2 * len(owners)
+
+
+def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release, note=lambda _: None,
+                                    expert_attribution=None):
     """Execute exact scoped asset operations before staging the normal docs candidate."""
     note("github-refresh-bundle")
+    if expert_attribution is not None:
+        if type(expert_attribution) is not tuple or len(expert_attribution) != 2 or not callable(assert_fresh):
+            raise Unavailable()
+        return _refresh_verified_existing_expert(bundle, *expert_attribution, assert_fresh=assert_fresh,
+                                                 candidate=candidate, release=release)
     if type(bundle) is not tuple or len(bundle) != 3 or not callable(assert_fresh):
         raise Unavailable()
     _, expected, payloads = _manifest(lambda: bundle)

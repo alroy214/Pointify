@@ -229,10 +229,18 @@ def _library_card_tables(rows, public_assets=None, *, recovered=None):
     return tables
 
 
-def render_library_detail(row, name, public_assets, recovered):
+def verified_expert_creator_link(proof):
+    return f'<a href="{PAGE_BASE}{_alias(proof["alias"])}">{_name(proof["name"]).replace(chr(124), "&#124;")}</a>'
+
+
+def render_library_detail(row, name, public_assets, recovered, *, verified_expert=None):
     stem, caption = row["stem"], _library_title(row, public_assets, recovered)
+    if verified_expert is not None and (row["kind"] != "expert" or name != "Expert" or verified_expert["stem"] != stem):
+        raise Unavailable()
+    creator = (_library_creator(row, public_assets, prefix="../", recovered=recovered) if verified_expert is None
+               else verified_expert_creator_link(verified_expert))
     return "\n\n".join((
-        f"# {caption}", f"Type: {name}", _library_creator(row, public_assets, prefix="../", recovered=recovered),
+        f"# {caption}", f"Type: {name}", creator,
         f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
         (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
          f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),

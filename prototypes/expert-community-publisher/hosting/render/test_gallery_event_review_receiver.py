@@ -607,6 +607,31 @@ class CurrentReviewTest(unittest.TestCase):
             self.assertEqual(calls.count("commit"),3);self.assertEqual(len(sent),2)
             self.assertIsNone(make().owner_redrive(stable))
             self.assertEqual(calls.count("commit"),3);self.assertEqual(len(sent),2)
+            # Exact current begun row can be consumed only through separate verified Run9 recovery.
+            commit_ambiguous=False
+            diamond_before=downstream.transition(None,key,downstream.DIAMOND_SOURCE,downstream.DIAMOND_RUN_ID,"begun")
+            current=fields(diamond_before)
+            def make_diamond(prove):
+                return runtime._typed_post_commit(None,sender,lambda _:False,proof_db_factory=open_proof,
+                    write_db_factory=open_writer,diamond_source=self.source,diamond_preflight=prove)
+            with patch.object(downstream,"DIAMOND_WIRE_KEY",key):
+                self.assertIsNone(make().owner_redrive(stable))
+                self.assertIsNone(make_diamond(lambda *_:None).owner_redrive(stable))
+                self.assertEqual(calls.count("commit"),3);self.assertEqual(len(sent),2)
+                invalid=True
+                self.assertIsNone(make_diamond(preflight).owner_redrive(stable))
+                invalid=False
+                self.assertEqual(calls.count("commit"),3)
+                self.assertEqual(make_diamond(preflight).owner_redrive(stable),"accepted")
+                self.assertEqual(current["diamondNextSource"],{"stringValue":self.source})
+                self.assertEqual(calls.count("commit"),4);self.assertEqual(len(sent),3)
+                self.assertIsNone(make_diamond(preflight).owner_redrive(stable))
+                self.assertEqual(calls.count("commit"),4);self.assertEqual(len(sent),3)
+                current=fields(diamond_before)
+                self.assertEqual(make_diamond(lambda *_:lambda:False).owner_redrive(stable),"pending")
+                self.assertEqual(current["phase"],{"stringValue":"redrive_claimed"})
+                self.assertIsNone(make_diamond(preflight).owner_redrive(stable))
+                self.assertEqual(calls.count("commit"),5);self.assertEqual(len(sent),3)
 
     def test_historical_proof_exact_terminal_run_and_no_public_mutation(self):
         raw = receiver.canonical(self.wire)
@@ -866,6 +891,17 @@ class CurrentReviewTest(unittest.TestCase):
         jobs=[{"name":name,"id":ident,"run_id":int(receiver.DIAMOND_RUN_ID),"status":"completed","conclusion":conclusion}
               for name,(ident,conclusion) in expected.items()]
         present=set()
+        env=receiver.SCOPE|{receiver.DIAMOND_REDRIVE_SOURCE:self.source,receiver.CURRENT_CONTENTS_READ_V1:"1"}
+        def reader(flags):return receiver.PublicGithub(request=lambda *args,**kwargs:self.fail("unexpected token access"),historical_env=flags)
+        with patch.object(receiver,"diamond_exact_wire",side_effect=lambda value:value==raw):
+            for bad in ({},env|{receiver.DIAMOND_REDRIVE_SOURCE:"f"*40},env|{receiver.CURRENT_CONTENTS_READ_V1:"0"},env|{"RENDER_SERVICE_ID":"wrong"}):
+                with self.assertRaises(ValueError):reader(bad).begin_diamond_actions(raw,self.source,self.receipt)
+            actual=reader(env);actual.begin_diamond_actions(raw,self.source,self.receipt)
+            self.assertEqual(actual._actions_run_id,receiver.DIAMOND_RUN_ID)
+            self.assertEqual(actual._contents_paths,{"/git/ref/heads/main",oldref,newref,"/releases/tags/community-cursor-library"})
+            for badpath in ("/actions/runs/1",path+"/attempts/2/jobs?per_page=100","/git/ref/heads/unrelated"):
+                with self.assertRaises(ValueError):actual.get(badpath)
+            self.assertIsNone(actual._actions_token)
         def get(p,*,missing=False):
             if p==path:return run
             if p==path+"/attempts/1/jobs?per_page=100":return {"total_count":len(jobs),"jobs":jobs}

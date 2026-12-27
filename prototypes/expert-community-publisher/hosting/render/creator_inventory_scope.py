@@ -89,11 +89,17 @@ def _revision(scope, evidence):
 def _enumerate(db, tx, alias, check):
     scope = resolve_creator_enrollment(db, tx, alias)
     candidates, evidence, unresolved = {}, [], 0
-    for ident, version, published in _regular_rows(db, tx, scope, check):
+    sources = tuple(_regular_rows(db, tx, scope, check))
+    paths = []
+    for ident, _, _ in sources:
         check()
         stable_key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
-        head, stable = db.read(tx, ("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable_key),
-                               mask=["schema"], require_complete=True)
+        paths.extend((("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable_key)))
+    bindings = db.read(tx, *paths, mask=["schema"], require_complete=True) if paths else ()
+    if len(bindings) != len(paths):
+        raise Unavailable()
+    for (ident, version, published), head, stable in zip(sources, bindings[::2], bindings[1::2], strict=True):
+        check()
         public = _opaque(scope, "regular", ident)
         kind = _binding_kind(head, stable)
         evidence.append([public, kind or "unresolved", version, published,
@@ -178,7 +184,7 @@ def _exact_recovery_row(scope, proof, asset, target):
 
 
 def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(), clock=monotonic,
-                                 _recovery=None):
+                                 _recovery=None, _diagnostic_public=None):
     """One authenticated reviewed alias only; caller must enforce owner workflow gate.
 
     Candidate results are not exact asset evidence. Native and legacy use existing
@@ -186,6 +192,10 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
     this lane: no runQuery or broader access. No global completion or writes.
     """
     keys = _request(alias, expected_revision, targets)
+    if _diagnostic_public is not None and (_recovery is not None or not _valid(_diagnostic_public, ALIAS)
+            or not keys or any(kind != "native-regular" for kind, _ in keys)
+            or ("native-regular", _diagnostic_public) not in keys):
+        raise Unavailable()
     if _recovery is not None and targets != _recovery_target(alias, expected_revision, _recovery):
         raise Unavailable()
     if getattr(db, "prefix", None) != PREFIX:
@@ -230,7 +240,12 @@ def read_creator_inventory_scope(db, alias, *, expected_revision=None, targets=(
             if before_name is not None and _recovery_name(scope) != before_name:
                 raise Unavailable()
             proofs, post_legacy = [], []
-            for row in _selected(candidates, keys):
+            selected = _selected(candidates, keys)  # all requested keys must be current
+            if _diagnostic_public is not None:
+                selected = tuple(row for row in selected if row.public_id == _diagnostic_public)
+                if len(selected) != 1:
+                    raise Unavailable()
+            for row in selected:
                 check()
                 if row.kind == "native-regular":
                     asset = read_current_regular_catalog_assets(db, tx, row.internal_id,
@@ -462,11 +477,13 @@ def _run_diamond_readonly_diagnostic(db_factory, approved_source, public_id, *, 
         if value not in _DIAMOND_DIAGNOSTIC_PHASES:
             raise Unavailable()
         phase = value
+        log("phase=" + phase + " result=entered")
     def log(message):
         emit("pointify-regular-diamond-diagnostic " + message, flush=True)
     if approved_source != DIAMOND_DIAGNOSTIC_SOURCE or not _valid(public_id, ALIAS):
         return None
     try:
+        log("phase=owner-binding result=entered")
         with gallery_deadline_scope(monotonic() + _READ_SECONDS):
             stable, exact_public_id = _diamond_diagnostic_binding(db_factory())
             if exact_public_id != public_id:
@@ -518,16 +535,38 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
         except Exception:
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
         requested = _is_historical_diagnostic_request(reviewed_alias, revision, targets, diagnostic_source)
-        diamond_public = None
         if _is_diamond_diagnostic_request(reviewed_alias, revision, targets, diamond_source):
+            # The normal response still requires every asset. Diagnose the exact
+            # selected current Diamond before unrelated assets consume that deadline.
+            phase = "target-binding"
+            def diagnostic_log(message):
+                print("pointify-regular-diamond-diagnostic " + message, flush=True)
+            diagnostic_log("phase=target-binding result=entered")
             try:
                 with gallery_deadline_scope(monotonic() + SECONDS):
                     _, exact_public = _diamond_diagnostic_binding(db_factory())
-                if sum(target == {"type":"native-regular", "publicId":exact_public} for target in targets) == 1:
-                    diamond_public = exact_public
-            except Exception:
-                # No independently resolved target: neither token nor diagnostic.
-                pass
+                    if sum(target == {"type":"native-regular", "publicId":exact_public} for target in targets) != 1:
+                        raise Unavailable()
+                    phase = "inventory-target-proof"
+                    diagnostic_log("phase=inventory-target-proof result=entered")
+                    target_report = read_creator_inventory_scope(db_factory(), reviewed_alias,
+                            expected_revision=revision, targets=targets, _diagnostic_public=exact_public)
+                # Private partial proof is never returned to the caller. The
+                # original full request still has a fresh ordinary snapshot below.
+                rows = target_report.get("rows", [])
+                if (target_report.get("kind") != "creator-regular-exact-proof-scope"
+                        or target_report.get("creatorAlias") != reviewed_alias
+                        or target_report.get("revision") != revision
+                        or type(rows) is not list or len(rows) != 1 or type(rows[0]) is not dict
+                        or rows[0].get("type") != "native-regular" or rows[0].get("publicId") != exact_public
+                        or rows[0].get("creatorAlias") != reviewed_alias or rows[0].get("revision") != revision
+                        or rows[0].get("status") != "verified"
+                        or not _valid(rows[0].get("pngSha256"), HEX) or not _valid(rows[0].get("profileSha256"), HEX)):
+                    raise Unavailable()
+                diagnostic_log("phase=inventory-target-proof result=verified")
+                _run_diamond_readonly_diagnostic(db_factory, diamond_source, exact_public)
+            except Exception as error:
+                diagnostic_log("phase=" + phase + " result=" + _historical_diagnostic_reason(error))
         try:
             with gallery_deadline_scope(monotonic() + SECONDS):
                 report = read_creator_inventory_scope(db_factory(), reviewed_alias,
@@ -536,24 +575,7 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
             if requested:
                 print("pointify-regular-historical-diagnostic phase=inventory-target-proof result="
                       + _historical_diagnostic_reason(error), flush=True)
-            if diamond_public is not None:
-                print("pointify-regular-diamond-diagnostic phase=inventory-target-proof result="
-                      + _historical_diagnostic_reason(error), flush=True)
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
-        if diamond_public is not None:
-            rows = report.get("rows", [])
-            # If a batch also contains other genuine requested rows, they are
-            # never probed. A missing, duplicate or unrequested response is inert.
-            exact_batch = (type(rows) is list and len(rows) == len(targets)
-                           and all(type(row) is dict and _valid(row.get("publicId"), ALIAS)
-                                   and row.get("type") == "native-regular" for row in rows)
-                           and {row["publicId"] for row in rows} == {target["publicId"] for target in targets})
-            proven = [row for row in rows if row.get("publicId") == diamond_public
-                      and row.get("status") == "verified"] if exact_batch else []
-            if len(proven) == 1:
-                _run_diamond_readonly_diagnostic(db_factory, diamond_source, diamond_public)
-            else:
-                print("pointify-regular-diamond-diagnostic phase=inventory-target-proof result=not-verified", flush=True)
         if requested:
             if any(row.get("type") == "native-regular" and row.get("publicId") == HISTORICAL_DIAGNOSTIC_PUBLIC_ID
                    and row.get("status") == "verified" for row in report.get("rows", [])):

@@ -7,13 +7,13 @@ permissions:
   contents: read
 jobs:
   exact-transport-fixture:
-    if: github.repository == 'alroy214/Pointify' && github.event_name == 'push' && github.ref == 'refs/heads/review/regular-receipt-framing' && github.run_attempt == 1 && github.event.before == '87c9f8045f8754be25bf37aaf858612543ee56b3'
+    if: github.repository == 'alroy214/Pointify' && github.event_name == 'push' && github.ref == 'refs/heads/review/regular-receipt-framing' && github.run_attempt == 1 && github.event.before == '51afda655232c4079b91a6ef11db2ac081155cc9'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 87c9f8045f8754be25bf37aaf858612543ee56b3
+          ref: 51afda655232c4079b91a6ef11db2ac081155cc9
           persist-credentials: false
       - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "87c9f8045f8754be25bf37aaf858612543ee56b3" ]]
+          [[ "$(git rev-parse HEAD)" == "51afda655232c4079b91a6ef11db2ac081155cc9" ]]
           sha256sum scripts/stage_typed_regular_candidate.py scripts/test_stage_typed_regular_candidate.py scripts/current_regular_review_framing.py scripts/test_current_regular_review_framing.py scripts/plan_typed_regular_gallery_event.py scripts/test_plan_typed_regular_gallery_event.py
           python_bin="$(command -v python)"
           fixture_home="$RUNNER_TEMP/pointify-review-transport-fixture"

@@ -237,3 +237,20 @@ def resolve_creator_enrollment(db, tx, alias):
         raise CreatorEnrollmentUnavailable()
     owner, = db.read(tx, _private_owner_path(uid, generation), require_complete=True)
     return _scope(alias, owner, reverse, uid, generation, name)
+
+
+def resolve_existing_creator_enrollment_for_owner(db, tx, uid):
+    """Read an already enrolled, current owner; no alias creation or public eligibility.
+
+    The caller must prove exact public source ownership and the current public
+    inventory in this same transaction before returning public data.
+    """
+    generation, name = _owner(db, tx, uid)
+    (owner,) = db.read(tx, _private_owner_path(uid, generation), require_complete=True)
+    alias = owner.fields.get("alias") if owner is not None else None
+    if not _check(alias, ALIAS):
+        raise CreatorEnrollmentUnavailable()
+    (reverse,) = db.read(tx, _alias_path(alias), require_complete=True)
+    if reverse is None or type(reverse.fields.get("generation")) is not int:
+        raise CreatorEnrollmentUnavailable()
+    return _scope(alias, owner, reverse, uid, generation, name)

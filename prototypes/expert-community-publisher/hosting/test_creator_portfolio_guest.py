@@ -31,6 +31,82 @@ class GuestCreatorReaderTest(unittest.TestCase):
                 self.assertTrue(callable(create_app()))
                 self.assertEqual(expected, mount.called)
 
+    def test_expert_source_alias_mount_requires_separate_explicit_preview_opt_in(self):
+        from render_wsgi import _EXPERT_CREATOR_SOURCE_ALIAS
+        both = {_CREATOR_GUEST_RUNTIME: "1", _EXPERT_CREATOR_SOURCE_ALIAS: "1"}
+        for preview, environment, expected_mount, expected_alias in (
+            (True, _PREVIEW_RENDER, False, False),
+            (True, _PREVIEW_RENDER | {_CREATOR_GUEST_RUNTIME: "1"}, True, False),
+            (True, _PREVIEW_RENDER | {_EXPERT_CREATOR_SOURCE_ALIAS: "1"}, False, False),
+            (True, _PREVIEW_RENDER | both, True, True),
+            (True, _PREVIEW_RENDER | both | {_EXPERT_CREATOR_SOURCE_ALIAS: "01"}, True, False),
+            (True, _PREVIEW_RENDER | both | {"RENDER_SERVICE_ID": "other"}, False, False),
+            (False, _PREVIEW_RENDER | both, False, False),
+        ):
+            with (
+                self.subTest(preview=preview, expected_alias=expected_alias),
+                patch.dict(os.environ, environment, clear=True),
+                patch("render_wsgi.enabled", return_value=preview),
+                patch("render_wsgi.staged_worker"),
+                patch("creator_portfolio_guest.make_creator_guest_wsgi") as mount,
+            ):
+                self.assertTrue(callable(create_app()))
+                self.assertEqual(expected_mount, mount.called)
+                if expected_mount:
+                    self.assertIs(mount.call_args.kwargs["enable_source_alias"], expected_alias)
+
+    def test_expert_source_alias_uses_exact_current_real_fixture_and_no_writes(self):
+        db, alias, disabled_app = self.fixture()
+        owner = sha256(UID.encode("ascii")).hexdigest()
+        (path, row), = [(key, value) for key, value in db.rows.items()
+                        if key[0] == "expertV2PublicMedia" and value.fields.get("ownerKey") == owner]
+        publication, image_digest = path[1], row.fields["sha256"]
+        suffix = "expert/" + publication + "/" + image_digest
+        self.assertEqual(self.json(disabled_app, "source", suffix), ("404 Not Found", {"status": "not_found"}))
+        reader = make_creator_guest_wsgi(lambda: db, enable_source_alias=True)
+        app = create_render_wsgi(lambda *_: [], creator_guest=reader)
+        original = dict(db.rows)
+        with patch.object(db, "transact", wraps=db.transact) as transactions:
+            status, headers, raw = self.get(app, "source", suffix)
+            self.assertEqual(status, "200 OK")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(json.loads(raw), {"publicationId": publication, "sha256": image_digest,
+                                               "alias": alias, "name": "@lunar_otter_1234"})
+            transactions.assert_called_once()
+            self.assertIs(transactions.call_args.kwargs.get("read_only"), True)
+        self.assertEqual(db.rows, original)
+        self.assertNotIn(UID, raw.decode("ascii"))
+        self.assertNotIn("cursorKey", raw.decode("ascii"))
+        for altered in ({"status": "hidden"}, {"publicationVisibility": "hidden"}, {"sha256": "f" * 64}):
+            with self.subTest(altered=altered):
+                db.rows[path] = Document(row.version, row.fields | altered)
+                self.assertEqual(self.json(app, "source", suffix), ("404 Not Found", {"status": "not_found"}))
+        db.rows[path] = row
+        self.assertEqual(self.json(app, "source", "expert/" + publication + "/" + "f" * 64)[0], "404 Not Found")
+        self.assertEqual(self.json(app, "source", "expert/" + "f" * 64 + "/" + image_digest)[0], "404 Not Found")
+        self.assertEqual(self.get(app, "source", suffix, method="POST")[0], "404 Not Found")
+        self.assertEqual(self.get(app, "source", suffix, query="owner=" + UID)[0], "404 Not Found")
+        reverse = ("creatorPortfolioAliasEnrollments", alias)
+        binding = db.rows.pop(reverse)
+        self.assertEqual(self.json(app, "source", suffix)[0], "404 Not Found")
+        db.rows[reverse] = Document(binding.version, binding.fields | {"uid": "NotOwner"})
+        self.assertEqual(self.json(app, "source", suffix)[0], "404 Not Found")
+        db.rows[reverse] = binding
+        generation = ("communityAccountErasureAccountGenerations", UID)
+        original_generation = db.rows[generation]
+        db.rows[generation] = Document(AT, {"createdAtMs": 1740000000001})
+        self.assertEqual(self.json(app, "source", suffix)[0], "404 Not Found")
+        db.rows[generation] = original_generation
+        hidden = ("communityAccountVisibility", owner)
+        db.rows[hidden] = Document(AT, {"state": "hidden"})
+        self.assertEqual(self.json(app, "source", suffix)[0], "404 Not Found")
+        db.rows.clear()
+        db.rows.update(original)
+        # An incomplete Expert creator's sibling Regular proof must not return a partial identity.
+        with patch("creator_portfolio_guest._regular", side_effect=TimeoutError("synthetic private detail")):
+            self.assertEqual(self.json(app, "source", suffix), ("503 Service Unavailable", {"status": "unavailable"}))
+        self.assertEqual(db.rows, original)
+
     def fixture(self):
         synthetic = SharedCreatorPublicationTest()
         db = synthetic.new_fixture()

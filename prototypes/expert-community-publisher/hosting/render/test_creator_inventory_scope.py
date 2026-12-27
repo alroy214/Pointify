@@ -431,41 +431,148 @@ class DiamondReadOnlyDiagnosticTest(TestCase):
         target = {"type":"native-regular", "publicId":PUBLIC}
         batch = body | {"expectedRevision": REV, "targets": [target]}
         report = {"schema": 1, "creatorAlias": alias, "rows": []}
-        proved = report | {"rows": [target | {"status": "verified"}]}
+        verified = target | {"creatorAlias":alias, "revision":REV, "status":"verified",
+                             "pngSha256":"a"*64, "profileSha256":"b"*64}
+        proved = report | {"kind":"creator-regular-exact-proof-scope", "revision":REV, "rows":[verified]}
         db = FakeDB()
-        def run(data=body, approved=source, reviewed=alias, auth=True, enabled=True, result=report):
+        def run(data=body, approved=source, reviewed=alias, auth=True, enabled=True,
+                result=report, target_result=None):
             raw = json.dumps(data).encode("ascii")
             env = {"PATH_INFO": inventory.ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
                    "CONTENT_LENGTH": str(len(raw)), "wsgi.input": BytesIO(raw), "HTTP_AUTHORIZATION": "Bearer synthetic"}
-            statuses = []
+            statuses, order = [], []
+            def scoped_read(*args, **kwargs):
+                if kwargs.get("_diagnostic_public") is not None:
+                    order.append("target")
+                    self.assertEqual(kwargs["_diagnostic_public"], PUBLIC)
+                    self.assertEqual(kwargs["targets"], tuple(data["targets"]))
+                    self.assertEqual(kwargs["expected_revision"], REV)
+                    if isinstance(target_result, Exception):
+                        raise target_result
+                    return proved if target_result is None else target_result
+                order.append("full")
+                if isinstance(result, Exception):
+                    raise result
+                return result
+            def diagnose(*args):
+                order.append("probe")
+                self.assertEqual(args[1:], (source, PUBLIC))
+                return False
             with patch("regular_gallery_github_read._verify", return_value=auth), \
-                 patch.object(inventory, "read_creator_inventory_scope", return_value=result) as read, \
+                 patch.object(inventory, "read_creator_inventory_scope", side_effect=scoped_read), \
                  patch.object(inventory, "_diamond_diagnostic_binding", return_value=("d"*64, PUBLIC)), \
-                 patch.object(inventory, "_run_diamond_readonly_diagnostic", return_value=False) as probe:
+                 patch.object(inventory, "_run_diamond_readonly_diagnostic", side_effect=diagnose):
                 app = inventory._make_inventory(lambda: db, object(), enabled=enabled, reviewed_alias=reviewed,
                                                 diamond_source=approved)
                 response = json.loads(b"".join(app(env, lambda status, _: statuses.append(status))))
-                if probe.call_count:
-                    self.assertEqual(probe.call_args.args[1:], (source, PUBLIC))
-                return statuses[0], response, read.call_count, probe.call_count
-        self.assertEqual(run(), ("200 OK", report, 1, 0))
-        self.assertEqual(run(data=batch, result=proved), ("200 OK", proved, 1, 1))
-        self.assertEqual(run(), ("200 OK", report, 1, 0))
-        self.assertEqual(run(data=batch, result=proved, approved=None)[2:], (1, 0))
-        self.assertEqual(run(data=batch, result=proved, approved="a"*40)[2:], (1, 0))
-        self.assertEqual(run(auth=False)[2:], (0, 0))
-        self.assertEqual(run(enabled=False)[2:], (0, 0))
-        self.assertEqual(run(reviewed=ALIAS, data=body | {"creatorAlias": ALIAS})[2:], (1, 0))
-        self.assertEqual(run(data=batch, result=report)[2:], (1, 0))
-        self.assertEqual(run(data=batch, result=proved | {"rows":[target | {"status":"unresolved"}]})[2:], (1, 0))
-        self.assertEqual(run(data=batch, result=proved | {"rows":proved["rows"]*2})[2:], (1, 0))
+                return statuses[0], response, order
+        self.assertEqual(run(), ("200 OK", report, ["full"]))
+        self.assertEqual(run(data=batch, result=proved), ("200 OK", proved, ["target", "probe", "full"]))
+        self.assertEqual(run(), ("200 OK", report, ["full"]))
+        self.assertEqual(run(data=batch, result=proved, approved=None)[2], ["full"])
+        self.assertEqual(run(data=batch, result=proved, approved="a"*40)[2], ["full"])
+        self.assertEqual(run(auth=False)[2], [])
+        self.assertEqual(run(enabled=False)[2], [])
+        self.assertEqual(run(reviewed=ALIAS, data=body | {"creatorAlias": ALIAS})[2], ["full"])
+        for malformed in (report, proved | {"rows":[verified | {"status":"unresolved"}]},
+                          proved | {"rows":proved["rows"]*2}, proved | {"revision":"f"*64},
+                          proved | {"rows":[verified | {"creatorAlias":ALIAS}]},
+                          proved | {"rows":[verified | {"pngSha256":"wrong"}]}):
+            self.assertEqual(run(data=batch, target_result=malformed)[2], ["target", "full"])
         other = {"type":"native-regular", "publicId":"f"*32}
-        self.assertEqual(run(data=batch, result=proved | {"rows":proved["rows"]+[other | {"status":"verified"}]})[2:], (1, 0))
-        self.assertEqual(run(data=batch | {"targets":[target, other]}, result=proved)[2:], (1, 0))
-        self.assertEqual(run(data=batch | {"targets":[target, other]}, result=proved | {"rows":proved["rows"]+[other | {"status":"verified"}]})[2:], (1, 1))
-        self.assertEqual(run(data=batch | {"targets":[target, target]}, result=proved)[2:], (0, 0))
-        self.assertEqual(run(data=batch | {"targets":[target | {"publicId":"f"*32}]}, result=proved)[2:], (1, 0))
-        self.assertEqual(run(data=batch | {"targets":[target | {"type":"legacy-regular"}]}, result=proved)[2:], (1, 0))
+        full = proved | {"rows":proved["rows"]+[verified | other]}
+        two = batch | {"targets":[target, other]}
+        self.assertEqual(run(data=two, result=full), ("200 OK", full, ["target", "probe", "full"]))
+        # A failure of an unrelated asset in the normal full batch cannot hide
+        # the earlier independently verified target diagnostic. Response stays 503.
+        self.assertEqual(run(data=two, result=TimeoutError("synthetic unrelated")),
+                         ("503 Service Unavailable", {"status":"unavailable"}, ["target", "probe", "full"]))
+        # A ghost/foreign member is rejected by the entire key membership proof.
+        self.assertEqual(run(data=two, target_result=inventory.Unavailable())[2], ["target", "full"])
+        self.assertEqual(run(data=batch | {"targets":[target, target]})[2], [])
+        self.assertEqual(run(data=batch | {"targets":[other]})[2], ["full"])
+        self.assertEqual(run(data=batch | {"targets":[target | {"type":"legacy-regular"}]})[2], ["full"])
+        self.assertEqual(db.transactions, [])
+
+    def test_target_only_proof_validates_all_current_keys_before_read(self):
+        other = "f"*32
+        keys = ({"type":"native-regular", "publicId":PUBLIC}, {"type":"native-regular", "publicId":other})
+        other_row = inventory._Candidate("native-regular", other, "synthetic-unrelated", DATE, DATE)
+        with fixture() as (db, row), patch.object(inventory, "_enumerate", return_value=(SCOPE, {PUBLIC:row, other:other_row}, REV, 0)), \
+             patch.object(inventory, "read_current_regular_catalog_assets", return_value=asset()) as read:
+            result = inventory.read_creator_inventory_scope(db, ALIAS, expected_revision=REV,
+                            targets=keys, _diagnostic_public=PUBLIC)
+            self.assertEqual([x["publicId"] for x in result["rows"]], [PUBLIC])
+            read.assert_called_once_with(db, "synthetic-read-tx", row.internal_id, source_version=row.version, published_at=row.published)
+            self.assertEqual(db.transactions, [True])
+        with fixture() as (db, _), patch.object(inventory, "read_current_regular_catalog_assets") as read:
+            for bad_rev, bad_keys in ((REV, keys), ("f"*64, keys[:1]),
+                                      (REV, keys[:1]*2), (REV, (keys[0] | {"type":"legacy-regular"},))):
+                with self.assertRaises(inventory.Unavailable):
+                    inventory.read_creator_inventory_scope(db, ALIAS, expected_revision=bad_rev,
+                                targets=bad_keys, _diagnostic_public=PUBLIC)
+            read.assert_not_called()
+            self.assertTrue(all(db.transactions))
+
+    def test_enumerate_batches_existing_head_stable_reads_without_reordering(self):
+        db = FakeDB()
+        rows = [("synthetic-a", DATE, DATE), ("synthetic-b", DATE, DATE)]
+        proof = NS(version=DATE)
+        calls = []
+        def read(tx, *paths, mask, require_complete):
+            calls.append(paths)
+            self.assertEqual(mask, ["schema"])
+            self.assertIs(require_complete, True)
+            return proof, proof, None, None
+        db.read = read
+        with patch.object(inventory, "resolve_creator_enrollment", return_value=SCOPE), \
+             patch.object(inventory, "_regular_rows", return_value=iter(rows)):
+            _, candidates, revision, unresolved = inventory._enumerate(db, "tx", ALIAS, lambda:None)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls[0]), 4)
+        self.assertEqual([calls[0][i] for i in (0,2)], [("regularGalleryHeads", row[0]) for row in rows])
+        self.assertEqual([row.kind for row in candidates.values()], ["native-regular", "legacy-regular"])
+        self.assertEqual(unresolved, 0)
+        self.assertTrue(inventory._valid(revision, inventory.HEX))
+
+    def test_full_ten_slot_inventory_preserves_membership_across_two_bounded_reads(self):
+        db = FakeDB()
+        rows = [("synthetic-slot-" + str(slot), DATE, DATE) for slot in range(1, 11)]
+        proof = NS(version=DATE)
+        paths, values, expected = [], {}, []
+        for index, (ident, version, published) in enumerate(rows):
+            stable = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+            head_path, stable_path = ("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable)
+            paths.extend((head_path, stable_path))
+            legacy = index == 8
+            values[head_path] = values[stable_path] = None if legacy else proof
+            expected.append([inventory._opaque(SCOPE, "regular", ident),
+                             "legacy-regular" if legacy else "native-regular", version, published,
+                             "" if legacy else DATE, "" if legacy else DATE])
+        calls = []
+        short_second = False
+        def read(tx, *requested, mask, require_complete):
+            self.assertEqual(tx, "tx")
+            self.assertEqual(mask, ["schema"])
+            self.assertIs(require_complete, True)
+            calls.append(requested)
+            self.assertLessEqual(len(requested), 16)
+            result = [values[path] for path in requested]
+            return result[:-1] if short_second and len(calls) == 2 else result
+        db.read = read
+        with patch.object(inventory, "resolve_creator_enrollment", return_value=SCOPE), \
+             patch.object(inventory, "_regular_rows", side_effect=lambda *args: iter(rows)):
+            _, candidates, revision, unresolved = inventory._enumerate(db, "tx", ALIAS, lambda:None)
+            self.assertEqual(calls, [tuple(paths[:16]), tuple(paths[16:])])
+            self.assertEqual(list(candidates), [row[0] for row in expected])
+            self.assertEqual([candidate.kind for candidate in candidates.values()], [row[1] for row in expected])
+            self.assertEqual(revision, inventory._revision(SCOPE, expected))
+            self.assertEqual(unresolved, 0)
+            calls.clear()
+            short_second = True
+            with self.assertRaises(inventory.Unavailable):
+                inventory._enumerate(db, "tx", ALIAS, lambda:None)
+            self.assertEqual(calls, [tuple(paths[:16]), tuple(paths[16:])])
         self.assertEqual(db.transactions, [])
 
     def test_same_begun_predicate_read_only_and_no_reopen_of_other_phases(self):

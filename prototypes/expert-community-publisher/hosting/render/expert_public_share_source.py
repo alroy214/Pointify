@@ -11,6 +11,7 @@ from expert_public_share_projection import (
 )
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
+from firebase_gallery_vector import Unavailable as InvalidAsset
 from firebase_library_exact_top import _exact_expert
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, PrivateCatalogRow, _transaction
 from firebase_library_visibility_review import _current_public_row
@@ -100,7 +101,7 @@ def read_current_expert_source(db_factory, guest_read, publication_id, digest, *
         after = guest_read(publication_id)
         _require(_bytes(after, MAX_FILE_BYTES) and after == before)
         return witness
-    except (Unavailable, FirestoreError, AttributeError, KeyError, TypeError, ValueError,
+    except (Unavailable, InvalidAsset, FirestoreError, AttributeError, KeyError, TypeError, ValueError,
             OverflowError, OSError):
         return None
 
@@ -133,6 +134,6 @@ def prove_current_share_link(publication_id, digest, read_source, read_public, *
         _require(type(after) is SourceWitness and after == before)
         return resolve_share_link(publication_id, digest, after, observed, (receipt,),
                                   enabled=True, expected_key=expected_key)
-    except (Unavailable, FirestoreError, AttributeError, KeyError, TypeError, ValueError,
+    except (Unavailable, InvalidAsset, FirestoreError, AttributeError, KeyError, TypeError, ValueError,
             OverflowError, OSError):
         return None

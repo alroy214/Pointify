@@ -70,8 +70,11 @@ def main():
     bundle=b"".join(parts)
     if size!=len(bundle):
         raise RuntimeError("producer bundle size mismatch")
+    root=client/"prototypes/expert-community-publisher"
+    paths=(client/"scripts",root,root/"recipe-v2",root/"hosting",root/"hosting/render",
+           root/"hosting/vercel",client/"prototypes/regular-gallery-final-artifact")
     env={"HOME":os.environ["HOME"],"PATH":os.environ["PATH"],"PYTHONNOUSERSITE":"1",
-         "PYTHONPATH":str(client/"scripts")}
+         "PYTHONPATH":os.pathsep.join(str(path) for path in paths)}
     subprocess.run([sys.executable,"-c",CLIENT_ASSERTIONS],cwd=client,env=env,input=bundle,check=True)
 
 

@@ -10,15 +10,17 @@ jobs:
   publish:
     if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     environment: pointify-pixel-otter-once
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # Reviewer must confirm exact live owner inventory is clear, automatic sender/receiver
-      # chain is active, and this branch is dispatched only once. Clear the authorization
+      # Reviewer must independently confirm the current verified owner inventory, a free
+      # native slot (including hidden occupancy), exact recipe absence, atomic create-only
+      # allocator and live automatic chain before setting this branch-specific pin.
+      # Dispatch exactly once. Clear the authorization
       # SHA immediately after the run; do not retry ambiguous native writes.
       - name: Require new exact review before account material
         env:
@@ -38,17 +40,17 @@ jobs:
       - name: Download exact public release and validate signature
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk' --output "$RUNNER_TEMP/pointify-1559.apk"
-          test "$(stat -c %s "$RUNNER_TEMP/pointify-1559.apk")" = 6331121
-          printf '%s  %s\n' 'ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703' "$RUNNER_TEMP/pointify-1559.apk" | sha256sum -c -
+          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52062862280-1/Pointify.0.2.56.Preview.2333.apk' --output "$RUNNER_TEMP/pointify-2333.apk"
+          test "$(stat -c %s "$RUNNER_TEMP/pointify-2333.apk")" = 6437617
+          printf '%s  %s\n' '47fda6c31d71ad9801954b232964057e4b3f48de31288194d2ecbf23db4acf54' "$RUNNER_TEMP/pointify-2333.apk" | sha256sum -c -
           tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
           test -x "$tools"
-          "$tools" verify "$RUNNER_TEMP/pointify-1559.apk"
+          "$tools" verify "$RUNNER_TEMP/pointify-2333.apk"
           # Signature verification and certificate identity are independent checks.
           # Avoid parsing changing apksigner console labels. The exact APK has
           # one v2 signer and its exact certificate DER digest is pinned here.
-          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-2333.apk" <<'PY'
           from hashlib import sha256
           from pathlib import Path
           from struct import unpack_from
@@ -96,10 +98,10 @@ jobs:
           assert sha256(cert).hexdigest() == '5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
           print('Exact v2 signer certificate verified')
           PY
-          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-1559.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='101559' versionName='0.2.34-preview-1559'"
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-2333.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='102333' versionName='0.2.56-preview-2333'"
       - name: Fail closed before emulator if signed APK lacks native automatic gallery configuration
         run: |
-          python3 -I - "$RUNNER_TEMP/pointify-1559.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-2333.apk" <<'PY'
           import json, sys
           from zipfile import ZipFile
           with ZipFile(sys.argv[1]) as apk:
@@ -115,7 +117,10 @@ jobs:
               )
               if any(config.get(name) is not True for name in required) or config.get(
                   "regularFinalizationOrigin"
-              ) != "https://pointify-expert-preview-backup.onrender.com":
+              ) != "https://pointify-expert-preview-backup.onrender.com" or any(
+                  config.get(name) != "https://pointify-expert-preview-backup.onrender.com"
+                  for name in ("expertPublicationOrigin", "nativeVisibilityOrigin")
+              ):
                   raise SystemExit("Required native automatic gallery configuration is absent")
           print("Exact signed Preview contains required native Regular automatic receipt flags and origin")
           PY
@@ -126,50 +131,319 @@ jobs:
           sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
           import rehearse_pixel_otter_inventory as p
 
-          def native_login(email, password):
-              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
-              tree = p.body()
-              if not p.find(tree, 'Sign in'):
-                  p.you(tree, hold=True)
-                  tree = p.body()
-              if p.find(tree, 'My profile'):
-                  p.tap_action(p.nearest_action(tree,'My profile','profile'),'open profile')
-                  tree = p.body()
-              if not any(n.get('class') == 'android.widget.EditText' for n in tree.iter()):
-                  p.tap_action(p.nearest_action(tree,'Sign in','account entry'),'open sign in')
-                  tree = p.body()
-              fields = [n for n in tree.iter('node') if n.get('package') == p.PACKAGE and n.get('class') == 'android.widget.EditText' and n.get('enabled') == 'true']
-              if len(fields) != 2 or not p.find(tree,'Email') or not p.find(tree,'Password'):
-                  raise ValueError('account form unavailable')
-              fields.sort(key=lambda n:p.center(n)[1])
-              for field, value in zip(fields,(email,password)):
-                  x,y = p.center(field)
-                  # Shell source is passed only over stdin. The emulator is ephemeral;
-                  # no UI dump, stdout, screenshot or secret-valued process argv reaches CI logs.
-                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
-                  p.restore_empty_form_geometry()
-              tree = p.body()
-              p.tap_action(p.nearest_action(tree,'Sign in','submit sign in'),'submit native sign in')
-              del tree, fields, email, password
-              for _ in range(30):
-                  time.sleep(1)
+          def login_stage(name, phase='native_account_check'):
+              p.mark(phase)
+              print('native-login-stage='+name,flush=True)
+
+          def observe(predicate, reason, seconds=60):
+              deadline=time.monotonic()+seconds
+              while time.monotonic()<deadline:
                   try:
-                      p.prove_native_account()
-                      return
+                      tree=p.body()
+                      result=predicate(tree)
+                      if result is not None: return tree,result
                   except p.Incomplete:
                       pass
-              raise ValueError('verified account unavailable')
+                  time.sleep(.8)
+              raise p.StageStop(reason)
+
+          def same_field_label(tree, field, label):
+              # Compose may merge a floating label into its editable semantics, or
+              # expose a descendant/sibling label in the same field container.
+              matches=p.find(tree,label)
+              if len(matches)!=1: return False
+              name=matches[0]
+              if name is field or any(n is name for n in field.iter()): return True
+              if p.inside(name,field): return True
+              parents={child:parent for parent in tree.iter() for child in parent}
+              parent=parents.get(field)
+              for _ in range(2):
+                  if parent is None or parent.get('package')!=p.PACKAGE: break
+                  contained=[n for n in parent.iter('node') if n.get('package')==p.PACKAGE and
+                             n.get('class')=='android.widget.EditText']
+                  if len(contained)==1 and contained[0] is field and any(n is name for n in parent.iter()):
+                      return p.inside(name,parent) and p.inside(field,parent)
+                  parent=parents.get(parent)
+              return False
+
+          def login_fields(tree):
+              fields=[node for node in tree.iter('node') if node.get('package')==p.PACKAGE and
+                      node.get('class')=='android.widget.EditText']
+              if len(fields)!=2 or any(n.get('enabled')!='true' for n in fields): return None
+              notice=[n for n in tree.iter('node') if n.get('package')==p.PACKAGE and
+                      'Sign in to share designs, star and react, or edit your profile.' in
+                      (n.get('text'),n.get('content-desc'))]
+              parents={child:parent for parent in tree.iter() for child in parent}
+              def static_heading(n):
+                  if n.get('class')!='android.widget.TextView' or n.get('clickable')=='true': return False
+                  parent=parents.get(n)
+                  for _ in range(3):
+                      if parent is None: break
+                      if parent.get('clickable')=='true' and p.inside(n,parent): return False
+                      parent=parents.get(parent)
+                  return True
+              headers=[n for n in p.find(tree,'Sign in') if static_heading(n)]
+              if len(headers)!=1 or len(notice)!=1: return None
+              email=[n for n in fields if same_field_label(tree,n,'Email')]
+              password=[n for n in fields if same_field_label(tree,n,'Password')]
+              if len(email)!=1 or len(password)!=1 or email[0] is password[0]: return None
+              email,password=email[0],password[0]
+              if email.get('password')=='true' or password.get('password')=='false': return None
+              try:
+                  if not p.center(headers[0])[1]<p.center(notice[0])[1]<p.center(email)[1]<p.center(password)[1]:
+                      return None
+              except (p.Incomplete,ValueError): return None
+              return [email,password]
+
+          def native_action(tree,label):
+              try: return p.nearest_action(tree,label,'exact native account UI')
+              except p.Incomplete: return None
+
+          def login_route(tree):
+              if login_fields(tree) is not None: return ('form',None)
+              if any(n.get('package')==p.PACKAGE and n.get('class')=='android.widget.EditText'
+                     for n in tree.iter('node')): return None
+              for label in ('Sign in','My profile','You'):
+                  node=native_action(tree,label)
+                  if node is not None: return (label,node)
+              return None
+
+          def exact_owner_profile(tree):
+              expected='@pixel_otter_0260'
+              if not p.exact_handle_visible(tree,expected): return False
+              titles=p.find(tree,'My profile')
+              handles=p.find(tree,expected)
+              edit=native_action(tree,'Edit profile')
+              if len(titles)!=1 or len(handles)!=1 or edit is None: return False
+              # Public creator cards cannot expose the current Account's edit-profile
+              # control; require the exact current profile header and adjacent identity.
+              header,handle=titles[0],handles[0]
+              try:
+                  _,top=p.center(header); x,y=p.center(handle); ex,ey=p.center(edit)
+                  return top<y<ey and ey-y<=300 and abs(x-ex)<=220
+              except (p.Incomplete,ValueError): return False
+
+          def login_locator_self_test():
+              import xml.etree.ElementTree as ET
+              root=ET.Element('hierarchy')
+              def node(text,cls,bounds,enabled='true',clickable='false',password='false'):
+                  return ET.SubElement(root,'node',{'package':p.PACKAGE,'class':cls,'text':text,
+                                                    'bounds':bounds,'enabled':enabled,'clickable':clickable,
+                                                    'password':password})
+              title=node('Sign in','android.widget.TextView','[20,100][500,150]')
+              notice=node('Sign in to share designs, star and react, or edit your profile.',
+                          'android.widget.TextView','[20,160][500,195]')
+              email=node('Email','android.widget.EditText','[20,200][500,300]')
+              password=node('Password','android.widget.EditText','[20,340][500,440]',password='true')
+              assert login_fields(root)==[email,password] and login_route(root)[0]=='form'
+              password.set('enabled','false'); assert login_fields(root) is None
+              password.set('enabled','true'); password.set('password','false'); assert login_fields(root) is None
+              password.set('password','true')
+              email.set('text','Password'); password.set('text','Email'); assert login_fields(root) is None
+              email.set('text','Email'); password.set('text','Password')
+              extra=node('other','android.widget.EditText','[20,460][500,560]')
+              assert login_fields(root) is None; root.remove(extra)
+              email.set('text','unrelated'); unrelated=node('Email','android.widget.TextView','[20,700][500,750]')
+              assert login_fields(root) is None; root.remove(unrelated); email.set('text','Email')
+              title.set('text','Different screen'); assert login_fields(root) is None
+              title.set('text','Sign in'); root.remove(notice); assert login_fields(root) is None
+              root.remove(title); root.remove(email); root.remove(password)
+              you=node('You','android.widget.Button','[20,1600][120,1730]',clickable='true')
+              assert native_action(root,'You') is you
+              dup=node('You','android.widget.Button','[160,1600][260,1730]',clickable='true')
+              assert native_action(root,'You') is None
+              root.remove(dup); root.remove(you)
+              assert not exact_owner_profile(root)
+              own=node('@pixel_otter_0260','android.widget.TextView','[220,300][520,340]')
+              assert not exact_owner_profile(root) # unrelated public card
+              header=node('My profile','android.widget.TextView','[20,100][500,150]')
+              assert not exact_owner_profile(root) # heading without editable owner identity
+              edit=node('Edit profile','android.widget.Button','[220,360][520,410]',clickable='true')
+              assert exact_owner_profile(root)
+              header.set('text','Creator profile'); assert not exact_owner_profile(root)
+              header.set('text','My profile')
+              foreign=node('@foreign_user_1234','android.widget.TextView','[20,500][500,540]')
+              assert not exact_owner_profile(root)
+              print('native-login-locator synthetic exact/duplicate/disabled/foreign/wrong-screen checks passed',flush=True)
+
+          def native_login(email, password):
+              login_stage('launch','native_launcher_start')
+              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
+              login_stage('await_account_surface')
+              tree,(route,node)=observe(login_route,'account_initial_surface_unavailable')
+              # Reviewed 2261 signed-out Account single tap requests the existing login dialog; 2333 must pass the same visible guard.
+              # Only explicitly visible enabled controls, at most one tap per route.
+              if route=='You':
+                  login_stage('open_account_tab')
+                  p.tap_action(node,'open unique account tab once')
+                  tree,(route,node)=observe(lambda t: (r if (r:=login_route(t)) and r[0]!='You' else None),
+                                            'account_tab_route_unavailable')
+              if route=='My profile':
+                  login_stage('open_profile_route')
+                  p.tap_action(node,'open unique profile once')
+                  tree,(route,node)=observe(lambda t: (r if (r:=login_route(t)) and r[0] in ('Sign in','form') else None),
+                                            'account_profile_route_unavailable')
+              if route=='Sign in':
+                  login_stage('open_sign_in_route')
+                  p.tap_action(node,'open unique sign in once')
+              login_stage('await_exact_login_form')
+              tree,fields=observe(login_fields,'account_exact_form_unavailable')
+              for index,value in enumerate((email,password)):
+                  login_stage('enter_email_once' if index==0 else 'enter_password_once')
+                  tree,fields=observe(login_fields,'account_form_geometry_unavailable')
+                  x,y=p.center(fields[index])
+                  # Protected secret values only over stdin, never log XML, raw exceptions or input.
+                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
+                  p.restore_empty_form_geometry()
+              del tree,fields,email,password
+              login_stage('await_enabled_submit')
+              def submit(tree):
+                  return native_action(tree,'Sign in') if login_fields(tree) is not None else None
+              tree,node=observe(submit,'account_submit_unavailable')
+              login_stage('submit_once')
+              p.tap_action(node,'submit native sign in exactly once')
+              login_stage('await_exact_owner_handle')
+              observe(lambda t: True if exact_owner_profile(t) else None,
+                      'account_identity_unconfirmed',seconds=90)
+              login_stage('exact_owner_verified','native_account_confirmed')
 
           def library_screen(tree):
               return bool(p.find(tree,'Edit new cursor') and p.find(tree,'My designs'))
 
           # Single distinct native Regular recipe, no user-supplied local or public name.
-          # Before dispatch, reviewer verifies exact owner inventory and automatic writer chain.
-          RECIPE = ('Ring', '26D9C3', '7357D8', 40, 2.8, 50, 50)
+          # Before dispatch, reviewer verifies exact owner inventory, available slot and recipe absence,
+          # active automatic writer chain, and signed 2333 source 2843d694f42f231f2dc475477d1d185b48509589.
+          RECIPE = ('Diamond', '48B8FF', '28164C', 38, 3.0, 50, 50)
+
+          # Reviewed 2261 ValueSlider, unchanged by 2333 source comparison: one label/value Row immediately above
+          # Material3 SeekBar with contentDescription=label. Native callback snaps
+          # every explicit touch to displayed precision; never infer an unlabeled track.
+          GEOMETRY=(('outline_width','Outline width',3.0,r'[0-4]\.[0-9]'),
+                    ('size','Size',38,r'[0-9]{1,2}'),
+                    ('horizontal','Horizontal',50,r'[0-9]{1,2}%'),
+                    ('vertical','Vertical',50,r'[0-9]{1,2}%'))
+
+          def geometry_observation(tree,label,pattern):
+              import re
+              caps=[n for n in p.find(tree,label) if n.get('class')=='android.widget.TextView' and
+                    n.get('text')==label]
+              bars=[n for n in p.find(tree,label) if n.get('class')=='android.widget.SeekBar' and
+                    n.get('enabled')=='true' and label in p.tags(n)]
+              if len(caps)>1 or len(bars)>1: return 'ambiguous',None
+              if len(caps)!=1 or len(bars)!=1: return 'partial',None
+              cap,bar=caps[0],bars[0]
+              cl,ct,cr,cb=p.bounds(cap)
+              left,top,right,bottom=p.bounds(bar)
+              if not (0<=cl<cr<=1080 and 0<=ct<cb<=1920 and 0<=left<right<=1080 and
+                      0<=top<bottom<=1920 and right-left>=200 and bottom-top>=64): return 'partial',None
+              # The label and right-aligned value share one row; the SeekBar is
+              # the next full-height control under that row, not a different slider.
+              if not (-8<=top-cb<=180 and left-16<=cl<=right and cr<=right+16): return 'partial',None
+              values=[]
+              for n in tree.iter('node'):
+                  if n.get('package')!=p.PACKAGE or n.get('class')!='android.widget.TextView': continue
+                  text=n.get('text','')
+                  if not re.fullmatch(pattern,text): continue
+                  vl,vt,vr,vb=p.bounds(n)
+                  if (0<=vl<vr<=1080 and 0<=vt<vb<=1920 and vl>=cr-5 and vr<=right+16 and
+                      max(ct,vt)<min(cb,vb) and abs(p.center(n)[1]-p.center(cap)[1])<=20):
+                      values.append(text)
+              if len(values)>1: return 'ambiguous',None
+              if len(values)!=1: return 'partial',None
+              value=float(values[0].removesuffix('%'))
+              return 'exact',((left,top,right,bottom),value)
+
+          def geometry_scroll(direction):
+              # At pinned width1080/density320 the source detail scroll Column has
+              # at least 16dp horizontal padding. x20px is inside scrollable gutter,
+              # outside every slider/shape/control; vertical discovery cannot edit them.
+              start,end=(1420,910) if direction=='down' else (910,1420)
+              p.adb('shell','input','swipe','20',str(start),'20',str(end),'420',
+                    phase='discover visible geometry row only')
+              time.sleep(.5)
+
+          def locate_geometry(label,pattern):
+              # A visible heading alone can precede a clipped SeekBar. Use overlapping
+              # scroll discovery in both directions; no touch while pair is partial.
+              moves=(None,)+('down',)*7+('up',)*12+('down',)*7
+              for move in moves:
+                  if move: geometry_scroll(move)
+                  status,found=geometry_observation(p.body(),label,pattern)
+                  if status=='ambiguous': raise p.StageStop('editor_slider_touch_unproven')
+                  if status=='exact': return found
+              raise p.StageStop('editor_slider_caption_unavailable')
+
+          def read_same_geometry(label,pattern,original):
+              # Allow only bounded read-only UI stabilization after one touch;
+              # any ambiguous or moved control fails closed.
+              previous=None
+              for _ in range(5):
+                  status,found=geometry_observation(p.body(),label,pattern)
+                  if status=='ambiguous': raise p.StageStop('editor_slider_touch_unproven')
+                  if status=='exact':
+                      if found[0]!=original: raise p.StageStop('editor_slider_touch_unproven')
+                      if previous==found[1]: return found[1]
+                      previous=found[1]
+                  else: previous=None
+                  time.sleep(.65)
+              raise p.StageStop('editor_slider_touch_unproven')
+
+          def set_exact_geometry(code,label,target,pattern):
+              print('native-geometry-stage='+code+':discover',flush=True)
+              original,_=locate_geometry(label,pattern)
+              left,top,right,bottom=original
+              lo,hi=left+2,right-2
+              print('native-geometry-stage='+code+':touch',flush=True)
+              for _ in range(11):
+                  if lo>hi: break
+                  x=(lo+hi)//2
+                  p.touch(x,(top+bottom)//2)
+                  observed=read_same_geometry(label,pattern,original)
+                  if observed==target:
+                      print('native-geometry-stage='+code+':exact-native-readback',flush=True)
+                      return
+                  if observed<target: lo=x+1
+                  else: hi=x-1
+              raise p.StageStop('editor_slider_touch_unproven')
+
+          def verify_geometry():
+              # Final independently reobserved four exact snapped values after all
+              # edits. Discovery is read/scroll only and never alters the recipe.
+              for code,label,target,pattern in GEOMETRY:
+                  _,value=locate_geometry(label,pattern)
+                  if value!=target: raise p.StageStop('editor_slider_touch_unproven')
+                  print('native-geometry-stage='+code+':final-exact',flush=True)
+
+          def geometry_locator_self_test():
+              import xml.etree.ElementTree as ET
+              root=ET.Element('hierarchy')
+              def node(text,cls,bounds,desc='',enabled='true'):
+                  return ET.SubElement(root,'node',{'package':p.PACKAGE,'class':cls,'text':text,
+                                                    'content-desc':desc,'bounds':bounds,'enabled':enabled})
+              label=node('Outline width','android.widget.TextView','[20,120][750,160]')
+              value=node('3.0','android.widget.TextView','[900,120][1000,160]')
+              slider=node('','android.widget.SeekBar','[20,175][1020,275]','Outline width')
+              pattern=GEOMETRY[0][3]
+              assert geometry_observation(root,'Outline width',pattern)==('exact',((20,175,1020,275),3.0))
+              slider.set('bounds','[20,175][1020,200]'); assert geometry_observation(root,'Outline width',pattern)[0]=='partial'
+              slider.set('bounds','[20,175][1020,275]'); slider.set('content-desc','Size')
+              assert geometry_observation(root,'Outline width',pattern)[0]=='partial'; slider.set('content-desc','Outline width')
+              slider.set('enabled','false'); assert geometry_observation(root,'Outline width',pattern)[0]=='partial'; slider.set('enabled','true')
+              wrong=node('3.1','android.widget.TextView','[900,360][1000,400]')
+              assert geometry_observation(root,'Outline width',pattern)[1][1]==3.0; root.remove(wrong)
+              duplicate=node('3.1','android.widget.TextView','[900,120][1000,160]')
+              assert geometry_observation(root,'Outline width',pattern)[0]=='ambiguous'; root.remove(duplicate)
+              value.set('text','3.1'); assert geometry_observation(root,'Outline width',pattern)[1][1]!=GEOMETRY[0][2]
+              print('native-geometry-locator synthetic exact/partial/disabled/foreign/ambiguous/wrong-value checks passed',flush=True)
 
           def create_in_native_editor():
               shape, fill, outline, size, stroke, hot_x, hot_y = RECIPE
-              p.open_verified_native_library()
+              login_stage('leave_verified_account','native_account_confirmed')
+              p.adb('shell','input','keyevent','KEYCODE_BACK',phase='leave verified native profile once')
+              observe(lambda t: True if native_action(t,'Pointers') is not None else None,
+                      'verified_library_route_unavailable')
+              p.mark('native_library_open')
+              p.open_full_library()
               p.mark('native_editor_open')
               p.same_screen(library_screen,attempts=16)
               p.editor_tap(('Edit new cursor',),directions=('down',)*4)
@@ -180,20 +454,15 @@ jobs:
               p.mark('native_editor_outline')
               p.color('Outline',outline)
               p.mark('native_editor_geometry')
-              for caption,value,pattern in (
-                  ('Outline width',stroke,r'[0-4]\.[0-9]'),
-                  ('Size',size,r'[0-9]{1,2}'),
-                  ('Horizontal',hot_x,r'[0-9]{1,2}%'),
-                  ('Vertical',hot_y,r'[0-9]{1,2}%'),
-              ):
-                  p.locate_visible_slider_region(caption)
-                  p.set_visible_snapped_control(caption,value,pattern)
+              for code,caption,value,pattern in GEOMETRY:
+                  set_exact_geometry(code,caption,value,pattern)
+              verify_geometry()
               # Do not enter a title or use a Save-as dialog. The released Studio
               # saveForPublication generates a UUID and app-owned default title;
               # the regular publication service supplies its own public name.
               for _ in range(7):
                   if p.editor_find(('Share',)): break
-                  p.swipe('up')
+                  geometry_scroll('up')
               else:
                   raise p.StageStop('existing_design_control_unconfirmed')
               p.mark('native_local_proof')
@@ -203,7 +472,7 @@ jobs:
               # library row or an unrelated icon. Accept only the corresponding known Community action.
               parents = {child: parent for parent in tree.iter() for child in parent}
               matched = set()
-              for caption in ('Share to Community', 'Hide', 'Hide from Community'):
+              for caption in ('Publish cursor', 'Hide', 'Hide cursor', 'Hide from Community'):
                   for title in p.find(tree,caption):
                       node = title
                       for _ in range(4):
@@ -218,60 +487,131 @@ jobs:
               if library_screen(tree):
                   raise p.StageStop('existing_design_control_unconfirmed')
               p.tap_action(p.nearest_action(tree,'Share','native editor Share menu'),'open Share only')
-              return p.same_screen(lambda t: bool(p.find(t,'Share to Community') or p.find(t,'Hide') or p.find(t,'Hide from Community') or p.find(t,'Cancel upload')),attempts=12)
+              return p.same_screen(lambda t: bool(p.find(t,'Publish cursor') or p.find(t,'Hide') or p.find(t,'Hide cursor') or p.find(t,'Hide from Community') or p.find(t,'Cancel upload')),attempts=12)
 
           def publish_new_design():
               tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not library_screen(t),attempts=16)
               p.mark('native_share_open')
               menu = open_editor_share(tree)
-              forbidden = ('Published','Hidden','Publishing','Checking…','Publication status not verified','Could not verify. Tap to try again.')
+              forbidden = ('Published','Hidden','Publishing','Uploading cursor to Community...','Uploading cursor to Community…','Checking…','Checking status','Status unknown','Refresh status','Publication status not verified','Could not verify. Tap to try again.','Update cursor','Restore cursor')
               if any(p.find(menu,status) for status in forbidden):
                   raise p.StageStop('existing_design_control_unconfirmed')
-              if len(p.find(menu,'Share to Community')) != 1:
+              if len(p.find(menu,'Publish cursor')) != 1:
                   raise p.StageStop('existing_design_control_unconfirmed')
-              action = p.nearest_action(menu,'Share to Community','single enabled native publish')
+              action = p.nearest_action(menu,'Publish cursor','single enabled native publish')
               p.mark('native_publish_tap')
+              print('native-new-diamond-publish-tap=one',flush=True)
               p.tap_action(action,'submit exactly one new native regular design')
               # Never try another publish tap, hide, or retry, even on ambiguous result.
 
           def app_acknowledged():
-              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=24)
+              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Publish cursor'),attempts=24)
               menu = open_editor_share(tree)
               for _ in range(60):
                   if menu_item_status(menu,'Published'):
                       p.adb('shell','input','keyevent','KEYCODE_BACK',phase='dismiss receipt menu only')
-                      p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=12)
+                      p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Publish cursor'),attempts=12)
                       return True
                   time.sleep(2)
                   menu = p.body()
-              flags = [x for x in ('Published','Hidden','Publishing','Checking…','Publication status not verified','Share to Community','Hide','Hide from Community') if p.find(menu,x)]
+              flags = [x for x in ('Published','Hidden','Publishing','Checking…','Publication status not verified','Publish cursor','Hide','Hide cursor', 'Hide from Community') if p.find(menu,x)]
               print('native-receipt-visible-state='+','.join(flags),flush=True)
+              return False
+
+          def inspect_public():
+              import json, re, struct
+              shape, fill, outline, size, stroke, x, y = RECIPE
+              def f32(value):
+                  return struct.unpack('!f', struct.pack('!f', value))[0]
+              colors = [int('ff' + value, 16) - (1 << 32) for value in (fill, outline)]
+              ref = json.loads(p.github_bytes('https://api.github.com/repos/alroy214/Pointify/git/ref/heads/main',8192))
+              commit = ref['object']['sha']
+              if ref.get('ref') != 'refs/heads/main' or not re.fullmatch('[0-9a-f]{40}',commit):
+                  raise ValueError('public inventory revision invalid')
+              docs = 'https://raw.githubusercontent.com/alroy214/Pointify/'+commit+'/docs/community-cursor-library/'
+              creator = p.github_bytes(docs+'creators/pixel_otter_0260/README.md',65536).decode()
+              if not creator.startswith('# pixel_otter_0260\n'):
+                  raise ValueError('public creator identity invalid')
+              regular = re.search(r'(?ms)^## Regular\s*\n(.*?)(?=^## |\Z)',creator)
+              if regular is None: raise ValueError('public Regular inventory absent')
+              stems = set(re.findall(r'\.\./\.\./cursors/(cursor-[0-9a-f]{64})\.md',regular[1]))
+              if len(stems)>25: raise ValueError('public inventory bound exceeded')
+              releases = 'https://github.com/alroy214/Pointify/releases/download/community-cursor-library/'
+              matched=[]
+              for stem in sorted(stems):
+                  profile=json.loads(p.github_bytes(releases+stem+'.pointify',200000,asset=True))
+                  values=[profile.get(k) for k in ('size','stroke','opacity','x','y')]
+                  if not (profile.get('format')=='pointify-profile' and profile.get('version')==1 and
+                          profile.get('shape')==shape and [profile.get('fill'),profile.get('outline')]==colors and
+                          'image' in profile and profile['image'] is None and
+                          all(type(v) in (int,float) and abs(v)<=100 for v in values) and
+                          list(map(f32,values))==list(map(f32,(size,stroke,1,x/100,y/100)))): continue
+                  page=p.github_bytes(docs+'cursors/'+stem+'.md',12000).decode()
+                  if not (page.startswith('# ') and 'Type: Regular\n' in page and
+                          '[`pixel_otter_0260`](../creators/pixel_otter_0260/)' in page and
+                          releases+stem+'.pointify' in page and releases+stem+'.png' in page):
+                      raise ValueError('exact public artwork missing creator page or links')
+                  image=p.github_bytes(releases+stem+'.png',512000,asset=True)
+                  if not image.startswith(b'\x89PNG\r\n\x1a\n'): raise ValueError('exact public PNG invalid')
+                  matched.append(stem)
+              if len(matched)>1: raise ValueError('duplicate exact public vector')
+              return commit, stems, matched
+
+          def await_public(baseline):
+              # Keep the same process and foreground editor alive through its durable wake.
+              # No navigation, refresh, Retry, second Share, or direct mutation after the receipt.
+              deadline=time.monotonic()+360
+              earliest=time.monotonic()+180
+              while time.monotonic()<deadline:
+                  tree=p.body()
+                  if not p.find(tree,'Share') or library_screen(tree):
+                      raise ValueError('same native foreground editor not verified')
+                  if time.monotonic()>=earliest:
+                      try:
+                          commit,stems,matched=inspect_public()
+                      except p.Incomplete:
+                          time.sleep(15); continue
+                      if not baseline.issubset(stems): raise ValueError('previous public entries changed')
+                      if matched:
+                          if matched[0] in baseline or stems-baseline!={matched[0]}:
+                              raise ValueError('new public inventory not exact')
+                          print('native-new-diamond-public='+commit+'/'+matched[0],flush=True)
+                          return True
+                  time.sleep(15)
+              print('native-new-diamond-public=pending; no additional native action',flush=True)
               return False
 
           def run():
               email,password,_ = p.take_access(os.environ)
+              _, baseline, existing = inspect_public()
+              if existing: raise ValueError('exact vector already public; no native action')
               p.adb('shell','wm','size','1080x1920')
               p.adb('shell','wm','density','320')
               p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
-              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-1559.apk',timeout=60)
+              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-2333.apk',timeout=60)
               p.mark('native_account_check')
               native_login(email,password)
               del email,password
-              print('native-recipe=Ring/26D9C3/7357D8/40/2.8/50/50',flush=True)
+              print('native-recipe=Diamond/48B8FF/28164C/38/3.0/50/50',flush=True)
               create_in_native_editor()
               publish_new_design()
               p.mark('native_owner_receipt')
               if not app_acknowledged():
                   raise p.StageStop('new_native_not_verified')
-              print('native-single-acknowledged; automatic downstream must be proven independently',flush=True)
+              print('native-single-acknowledged; downstream proof pending',flush=True)
+              if not await_public(baseline):
+                  raise p.StageStop('new_native_not_verified')
 
           try:
-              run()
+              login_locator_self_test()
+              geometry_locator_self_test()
+              if sys.argv[1:] != ['--self-test']: run()
           except Exception as exc:
               print(p.redacted_failure(exc),flush=True)
               sys.exit(1)
           PY
           python3 -m py_compile "$RUNNER_TEMP/publish-one-native.py"
+          python3 "$RUNNER_TEMP/publish-one-native.py" --self-test
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -290,4 +630,4 @@ jobs:
           script: python3 "$RUNNER_TEMP/publish-one-native.py"
       - name: Remove temporary app and script
         if: always()
-        run: rm -f "$RUNNER_TEMP/pointify-1559.apk" "$RUNNER_TEMP/publish-one-native.py"
+        run: rm -f "$RUNNER_TEMP/pointify-2333.apk" "$RUNNER_TEMP/publish-one-native.py"

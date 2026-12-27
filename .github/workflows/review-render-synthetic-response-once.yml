@@ -1,0 +1,150 @@
+name: Review one synthetic Render edge response
+on:
+  push:
+    branches:
+      - review/triangle-edge-framing-probe
+    paths:
+      - .github/diagnostics/triangle-edge-probe-once.txt
+permissions:
+  contents: read
+jobs:
+  synthetic-response:
+    if: github.run_attempt == 1 && github.actor == 'alroy214' && github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          path: trigger-tree
+          persist-credentials: false
+      - name: Require one marker added after the isolated source-only commit
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          cd trigger-tree
+          test "$(git rev-parse HEAD^)" = "$PUSH_BEFORE"
+          test "$(git rev-parse HEAD^^)" = 894f55421243990399c2f8920ce8aac8fe425f19
+          test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t.github/diagnostics/triangle-edge-probe-once.txt')"
+          test "$(git diff-tree --no-commit-id --name-status -r HEAD^)" = "$(printf 'A\t.github/workflows/review-render-synthetic-response-once.yml')"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 88999728a8735992caa3015ee1d1711ec394d8ba
+          path: frozen-client
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: f5fd0524fbf0ce54369b724a05f5480a480039c5
+          path: candidate
+          persist-credentials: false
+      - name: Verify immutable source, run one bounded synthetic framing probe
+        run: |
+          set -euo pipefail
+          test "$(git -C frozen-client rev-parse HEAD)" = 88999728a8735992caa3015ee1d1711ec394d8ba
+          test "$(git -C candidate rev-parse HEAD)" = f5fd0524fbf0ce54369b724a05f5480a480039c5
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" PYTHONNOUSERSITE=1 timeout 245s python3 -I - <<'PY'
+          import ast, json, re, time
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+          class Unavailable(Exception):
+              pass
+
+          def load_exact(path, namespace, names):
+              tree = ast.parse(Path(path).read_text(encoding='utf-8'))
+              found = {}
+              for node in tree.body:
+                  name = getattr(node, 'name', None)
+                  if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                      name = getattr(node.targets[0], 'id', None)
+                  if name in names:
+                      assert name not in found
+                      found[name] = node
+              assert set(found) == set(names)
+              nodes = [node for node in tree.body if any(node is item for item in found.values())]
+              exec(compile(ast.Module(body=nodes, type_ignores=[]), path, 'exec'), namespace)
+
+          ns = dict(json=json, re=re, Unavailable=Unavailable, HTTPRedirectHandler=HTTPRedirectHandler,
+                    ProxyHandler=ProxyHandler, Request=Request, build_opener=build_opener)
+          load_exact('frozen-client/scripts/regular_render_gallery_preflight.py', ns, {'_NoRedirect'})
+          load_exact('frozen-client/scripts/stage_typed_regular_candidate.py', ns,
+                     {'REVIEW_ENDPOINT', '_need', '_pairs', '_post_current_review'})
+          probe = dict(json=json)
+          load_exact('candidate/prototypes/expert-community-publisher/hosting/render/regular_review_edge_probe.py',
+                     probe, {'ROUTE', 'PUBLIC_TOKEN', 'BODY', 'MAX_SECONDS'})
+          endpoint = 'https://pointify-expert-preview-backup.onrender.com/api/expert/v2/gallery/current-regular-review'
+          assert ns['REVIEW_ENDPOINT'] == endpoint
+          assert probe['ROUTE'] == '/api/expert/v2/gallery/current-regular-review'
+          assert probe['PUBLIC_TOKEN'] == 'pointify-synthetic-edge-probe-v1'
+          assert probe['BODY'] == json.dumps({'edgeProbe':'pointify-render-regular-review-framing-v1',
+                     'padding':'x'*384}, separators=(',', ':'), sort_keys=True).encode('ascii')
+          assert probe['MAX_SECONDS'] == 600
+
+          marker = Path('trigger-tree/.github/diagnostics/triangle-edge-probe-once.txt').read_bytes()
+          assert re.fullmatch(rb'[0-9]{10}\n?', marker)
+          expiry = int(marker)
+          calls = 0
+          evidence = dict(request_attempted=False)
+
+          def framing(reply):
+              headers = reply.headers
+              lengths = headers.get_all('Content-Length', [])
+              evidence.update(status_200=reply.status == 200, exact_url=reply.geturl() == endpoint,
+                  json_type=headers.get_content_type() == 'application/json',
+                  content_encoding=bool(headers.get_all('Content-Encoding')),
+                  transfer_encoding=bool(headers.get_all('Transfer-Encoding')),
+                  content_length_count=min(len(lengths), 2),
+                  content_length_valid=(len(lengths)==1 and bool(re.fullmatch(r'[1-9][0-9]{0,2}', lengths[0]))
+                                        and int(lengths[0]) <= 256))
+
+          class ObservedReply:
+              def __init__(self, reply):
+                  self.reply = reply
+              def __enter__(self):
+                  return self
+              def __exit__(self, *args):
+                  return self.reply.__exit__(*args)
+              def __getattr__(self, name):
+                  return getattr(self.reply, name)
+              def read(self, limit):
+                  data = self.reply.read(limit)
+                  category = 'empty' if not data else ('bounded' if len(data) <= 256 else 'oversize')
+              if 'first_read' not in evidence:
+                  evidence['first_read'] = category
+              else:
+                  evidence['tail_read'] = category
+                  return data
+
+          def one_request(req, timeout):
+              global calls
+              assert calls == 0 and timeout == 240
+              assert req.full_url == endpoint and req.get_method() == 'POST' and req.data == probe['BODY']
+              assert 300 <= expiry - time.time() <= 600, 'expired or insufficient rollback margin'
+              calls += 1
+              evidence['request_attempted'] = True
+              print(json.dumps({'request_attempted': True}), flush=True)
+              try:
+                  reply = build_opener(ProxyHandler({}), ns['_NoRedirect']()).open(req, timeout=timeout)
+              except HTTPError as error:
+                  framing(error)
+                  error.close()
+                  raise
+              framing(reply)
+              return ObservedReply(reply)
+
+          try:
+              result = ns['_post_current_review'](probe['PUBLIC_TOKEN'], probe['BODY'], one_request)
+              evidence['recorded_exact'] = type(result) is dict and result == {'status':'recorded'}
+              assert evidence['recorded_exact'] and calls == 1
+          except Exception as error:
+              evidence['result'] = 'FAIL'
+              evidence['failure_category'] = type(error).__name__ if type(error).__name__ in {
+                  'Unavailable','AssertionError','HTTPError','URLError','TimeoutError','JSONDecodeError','ValueError'} else 'Other'
+              print(json.dumps(evidence, sort_keys=True), flush=True)
+              raise SystemExit(1)
+          evidence['result'] = 'PASS'
+          print(json.dumps(evidence, sort_keys=True), flush=True)
+          PY

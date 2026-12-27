@@ -6,7 +6,7 @@ from base64 import b64encode
 from dataclasses import dataclass
 from hashlib import sha256
 from time import monotonic
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import Request
 import os
 import json
 import re
@@ -22,7 +22,8 @@ from prepare_regular_gallery_workflow import _mint_job_token
 from publish_github_gallery import GitHub
 from refresh_managed_public_cursor_library import ManagedPublicRelease
 from stage_event_cursor_library_workflow import EVENT_IDENTITY, AUDIENCE
-from regular_render_gallery_preflight import _NoRedirect, _TOKEN
+from regular_render_gallery_preflight import _TOKEN
+from current_regular_review_framing import post_current_review_raw
 from refresh_managed_public_cursor_library import LEDGER, ManagedPublicCandidate, _ledger_ids, _ledger_text, _row_identity
 from render_creator_github_files import LIBRARY_DIR
 from selective_public_library_recovery import BROWSED
@@ -336,7 +337,14 @@ def _review_check(ok, label):
 
 
 def _post_current_review(token, body, request):
-    open_request = request or build_opener(ProxyHandler({}), _NoRedirect()).open
+    if request is None:
+        try:
+            result_bytes = post_current_review_raw(token, body)
+        except Exception:
+            print("Pointify review response rejected (transport).", flush=True)
+            raise Unavailable() from None
+        return _decode_review_response(result_bytes)
+    open_request = request
     req = Request(REVIEW_ENDPOINT, method="POST", data=body, headers={
         "Authorization":"Bearer "+token, "Content-Type":"application/json",
         "Accept":"application/json", "Cache-Control":"no-store",
@@ -348,9 +356,8 @@ def _post_current_review(token, body, request):
             _review_check(not reply.headers.get_all("Content-Encoding"), "content-encoding")
             lengths = reply.headers.get_all("Content-Length", [])
             encodings = reply.headers.get_all("Transfer-Encoding", [])
-            # Preserve the frozen fixed-length response contract. The stdlib
-            # decoder does not prove complete chunk/trailer framing; never read
-            # or accept a transfer-encoded response here.
+            # Injected decoded responses keep the fixed-length contract.
+            # Only the production raw TLS path proves complete chunk framing.
             if encodings:
                 _review_check(not lengths, "ambiguous-framing")
                 _review_check(len(encodings) == 1 and encodings[0].strip().lower() == "chunked",
@@ -369,6 +376,10 @@ def _post_current_review(token, body, request):
     except Exception:
         print("Pointify review response rejected (transport).", flush=True)
         raise Unavailable() from None
+    return _decode_review_response(result_bytes)
+
+
+def _decode_review_response(result_bytes):
     try:
         return json.loads(result_bytes, object_pairs_hook=_pairs)
     except Exception:

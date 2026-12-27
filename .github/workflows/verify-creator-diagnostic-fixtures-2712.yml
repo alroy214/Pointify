@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - lane: atomic-producer
-            source: eeca2e77082eac4f8bea767e0ce7f85eea8ff485
+            source: 61eee48c89b0866ca6e4756f8c196c733a02efae
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -26,6 +26,14 @@ jobs:
         env:
           EXPECTED_SOURCE: ${{ matrix.source }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+      - name: Checkout exact separately reviewed client
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 98930db5dfa73628ba6f0b48a4caf30551383a53
+          path: client-v2
+      - name: Verify exact client checkout
+        run: test "$(git -C client-v2 rev-parse HEAD)" = "98930db5dfa73628ba6f0b48a4caf30551383a53"
       - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
           python-version: '3.12'
@@ -48,3 +56,6 @@ jobs:
             "$python_bin" -m unittest -v \
             test_stage_expert_attribution_v2 test_firebase_library_expert_attribution_scope test_firebase_library_exact_top test_stage_public_cursor_library test_public_cursor_library_manifest_wsgi \
             test_firebase_library_legacy_assets test_firebase_library_legacy_witness test_firebase_library_legacy_review test_regular_gallery_github_library test_creator_portfolio_guest
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
+            "$python_bin" "$PWD/scripts/check_expert_attribution_v2_client.py" --client-checkout "$PWD/client-v2"

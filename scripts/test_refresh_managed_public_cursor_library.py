@@ -45,6 +45,7 @@ class Release:
 class Candidate:
     def __init__(self, context, trace):
         self.context, self.trace, self.staged = context, trace, None
+        self.index = "# Community cursor library\n"
 
     def assert_current_main(self):
         pass
@@ -54,6 +55,9 @@ class Candidate:
 
     def read_context(self):
         return self.context
+
+    def read_existing_index(self):
+        return self.index
 
     def preflight(self, files, stale):
         pass

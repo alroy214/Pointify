@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.56",
+      "versionName": "0.2.56-preview-2333",
+      "versionCode": 102333,
+      "title": "Pointify Preview 2333",
+      "notes": "Signed combined Preview from PR #613: retains verified Expert detail artwork, thumbnails and star state across navigation; uses localized sample credit only for built-in samples; simplifies navigation press feedback. Includes real API 29 tablet handoff regression fix. Native Preview Community UI and API 29/31/35/37 validation passed. Live creator attribution, gallery publication and physical device acceptance remain separate. Preview only.",
+      "published": "2026-12-27T05:51:33Z",
+      "bytes": 6437617,
+      "sha256": "47fda6c31d71ad9801954b232964057e4b3f48de31288194d2ecbf23db4acf54",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52062862280-1/Pointify.0.2.56.Preview.2333.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-52062862280-1"
+    },
+    {
+      "version": "0.2.56",
       "versionName": "0.2.56-preview-2316",
       "versionCode": 102316,
       "title": "Pointify Preview 2316",

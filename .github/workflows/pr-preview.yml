@@ -40,9 +40,17 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      # A selective rerun may inherit the successful producer from an earlier attempt.
+      - name: Require the shared APK producer artifact
+        env:
+          SHARED_APK_ARTIFACT_ID: ${{ needs.validate.outputs.shared_apk_artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARED_APK_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
       - uses: actions/download-artifact@v8
         with:
-          name: Pointify-shared-test-apks-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.validate.outputs.shared_apk_artifact_id }}
+          digest-mismatch: error
           path: ci-apks
       - name: Verify tested APK checksums
         run: |
@@ -115,4 +123,3 @@ jobs:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
           printf 'Unsigned-for-distribution candidate (ZIP): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
-

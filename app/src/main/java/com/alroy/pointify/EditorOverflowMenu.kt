@@ -158,7 +158,8 @@ internal fun EditorShareMenu(
                                 R.string.editor_community_hint_unknown
                             else -> status
                         }
-                        val title = communityActionLabel ?: if (shareToCommunity == null && communityStatus != null) {
+                        val showStatus = shareToCommunity == null && communityStatus != null
+                        val title = communityActionLabel ?: if (showStatus) {
                             hint ?: R.string.editor_share_to_community
                         } else {
                             R.string.editor_share_to_community

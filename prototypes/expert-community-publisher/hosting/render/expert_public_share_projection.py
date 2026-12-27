@@ -18,6 +18,7 @@ MAX_DETAIL_BYTES = 64_000
 MAX_ASSETS = 512
 ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
 ROUTE = "/api/expert/v2/gallery/share/expert"
+LIBRARY_RELEASE = "https://github.com/alroy214/Pointify/releases/download/community-cursor-library/"
 
 
 def _require(ok):
@@ -84,6 +85,21 @@ class ReleaseReadback:
 
 
 @dataclass(frozen=True, repr=False)
+class ReleaseMetadataReadback:
+    """Official fixed-release metadata, not downloaded binary bytes.
+
+    The existing writer verifies GitHub's uploaded asset id, size and SHA-256
+    against canonical bytes. A trusted anonymous read adapter must supply the
+    current exact API rows and exact pinned Main ledger and detail page.
+    """
+    release_id: int
+    ledger: dict
+    png_metadata: dict
+    profile_metadata: dict
+    detail: bytes
+
+
+@dataclass(frozen=True, repr=False)
 class ShareReceipt:
     """Internal binding, emitted only after exact writer readback; no UID or media."""
     publication_id: str
@@ -125,7 +141,8 @@ def _source_stem(source):
 
 
 def _ledger_rows(readback):
-    _require(type(readback) is ReleaseReadback and _positive(readback.release_id))
+    _require(type(readback) in (ReleaseReadback, ReleaseMetadataReadback)
+             and _positive(readback.release_id))
     ledger = readback.ledger
     _require(type(ledger) is dict and set(ledger) == {"schema", "release", "assets"}
              and type(ledger["schema"]) is int and ledger["schema"] == 1
@@ -149,14 +166,35 @@ def _verified_asset(rows, name, ident, expected, observed):
                                 "size": len(expected)})
 
 
+def _verified_metadata_asset(rows, name, expected, observed):
+    # Same authoritative API fields as library_release_assets._asset. These
+    # are release metadata commitments, not a claim of binary download.
+    _require(type(observed) is dict and observed.get("name") == name
+             and _positive(observed.get("id")) and type(observed.get("size")) is int
+             and observed["size"] == len(expected)
+             and observed.get("digest") == "sha256:" + _digest(expected)
+             and observed.get("state") == "uploaded"
+             and observed.get("browser_download_url") == LIBRARY_RELEASE + name)
+    ident = observed["id"]
+    _require(rows.get(name) == {"id": ident, "name": name, "sha256": _digest(expected),
+                                "size": len(expected)})
+    return ident
+
+
 def _readback_receipt(source, readback):
     stem, version, published = _source_stem(source)
     rows = _ledger_rows(readback)
-    _verified_asset(rows, stem + ".png", readback.png_id, source.png, readback.png)
-    _verified_asset(rows, stem + ".pointify", readback.profile_id, source.profile, readback.profile)
+    if type(readback) is ReleaseMetadataReadback:
+        png_id = _verified_metadata_asset(rows, stem + ".png", source.png, readback.png_metadata)
+        profile_id = _verified_metadata_asset(rows, stem + ".pointify", source.profile,
+                                              readback.profile_metadata)
+    else:
+        png_id, profile_id = readback.png_id, readback.profile_id
+        _verified_asset(rows, stem + ".png", png_id, source.png, readback.png)
+        _verified_asset(rows, stem + ".pointify", profile_id, source.profile, readback.profile)
     _require(_bytes(readback.detail, MAX_DETAIL_BYTES))
     return ShareReceipt(source.publication_id, source.digest, version, stem,
-                        readback.release_id, readback.png_id, readback.profile_id,
+                        readback.release_id, png_id, profile_id,
                         _digest(source.profile), _digest(readback.detail)), published
 
 

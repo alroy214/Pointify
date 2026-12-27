@@ -424,31 +424,48 @@ class CreatorInventoryScopeTest(TestCase):
 
 
 class DiamondReadOnlyDiagnosticTest(TestCase):
-    def test_exact_protected_metadata_request_and_no_new_response_fields(self):
+    def test_exact_protected_one_native_batch_between_inert_discovery_requests(self):
         from gallery_event_review_receiver import DIAMOND_DIAGNOSTIC_SOURCE as source
         alias = inventory.HISTORICAL_DIAGNOSTIC_ALIAS
         body = {"schema": 1, "creatorAlias": alias, "expectedRevision": None, "targets": []}
+        target = {"type":"native-regular", "publicId":PUBLIC}
+        batch = body | {"expectedRevision": REV, "targets": [target]}
         report = {"schema": 1, "creatorAlias": alias, "rows": []}
+        proved = report | {"rows": [target | {"status": "verified"}]}
         db = FakeDB()
-        def run(data=body, approved=source, reviewed=alias, auth=True, enabled=True):
+        def run(data=body, approved=source, reviewed=alias, auth=True, enabled=True, result=report):
             raw = json.dumps(data).encode("ascii")
             env = {"PATH_INFO": inventory.ROUTE, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
                    "CONTENT_LENGTH": str(len(raw)), "wsgi.input": BytesIO(raw), "HTTP_AUTHORIZATION": "Bearer synthetic"}
             statuses = []
             with patch("regular_gallery_github_read._verify", return_value=auth), \
-                 patch.object(inventory, "read_creator_inventory_scope", return_value=report) as read, \
+                 patch.object(inventory, "read_creator_inventory_scope", return_value=result) as read, \
+                 patch.object(inventory, "_diamond_diagnostic_binding", return_value=("d"*64, PUBLIC)), \
                  patch.object(inventory, "_run_diamond_readonly_diagnostic", return_value=False) as probe:
                 app = inventory._make_inventory(lambda: db, object(), enabled=enabled, reviewed_alias=reviewed,
                                                 diamond_source=approved)
                 response = json.loads(b"".join(app(env, lambda status, _: statuses.append(status))))
+                if probe.call_count:
+                    self.assertEqual(probe.call_args.args[1:], (source, PUBLIC))
                 return statuses[0], response, read.call_count, probe.call_count
-        self.assertEqual(run(), ("200 OK", report, 1, 1))
-        self.assertEqual(run(approved=None)[2:], (1, 0))
-        self.assertEqual(run(approved="a"*40)[2:], (1, 0))
+        self.assertEqual(run(), ("200 OK", report, 1, 0))
+        self.assertEqual(run(data=batch, result=proved), ("200 OK", proved, 1, 1))
+        self.assertEqual(run(), ("200 OK", report, 1, 0))
+        self.assertEqual(run(data=batch, result=proved, approved=None)[2:], (1, 0))
+        self.assertEqual(run(data=batch, result=proved, approved="a"*40)[2:], (1, 0))
         self.assertEqual(run(auth=False)[2:], (0, 0))
         self.assertEqual(run(enabled=False)[2:], (0, 0))
         self.assertEqual(run(reviewed=ALIAS, data=body | {"creatorAlias": ALIAS})[2:], (1, 0))
-        self.assertEqual(run(data=body | {"expectedRevision": REV, "targets": [{"type":"native-regular", "publicId":PUBLIC}]})[2:], (1, 0))
+        self.assertEqual(run(data=batch, result=report)[2:], (1, 0))
+        self.assertEqual(run(data=batch, result=proved | {"rows":[target | {"status":"unresolved"}]})[2:], (1, 0))
+        self.assertEqual(run(data=batch, result=proved | {"rows":proved["rows"]*2})[2:], (1, 0))
+        other = {"type":"native-regular", "publicId":"f"*32}
+        self.assertEqual(run(data=batch, result=proved | {"rows":proved["rows"]+[other | {"status":"verified"}]})[2:], (1, 0))
+        self.assertEqual(run(data=batch | {"targets":[target, other]}, result=proved)[2:], (1, 0))
+        self.assertEqual(run(data=batch | {"targets":[target, other]}, result=proved | {"rows":proved["rows"]+[other | {"status":"verified"}]})[2:], (1, 1))
+        self.assertEqual(run(data=batch | {"targets":[target, target]}, result=proved)[2:], (0, 0))
+        self.assertEqual(run(data=batch | {"targets":[target | {"publicId":"f"*32}]}, result=proved)[2:], (1, 0))
+        self.assertEqual(run(data=batch | {"targets":[target | {"type":"legacy-regular"}]}, result=proved)[2:], (1, 0))
         self.assertEqual(db.transactions, [])
 
     def test_same_begun_predicate_read_only_and_no_reopen_of_other_phases(self):
@@ -481,7 +498,7 @@ class DiamondReadOnlyDiagnosticTest(TestCase):
 
     def test_diagnostic_only_calls_read_only_then_selective_get_proof(self):
         from gallery_event_review_receiver import DIAMOND_DIAGNOSTIC_SOURCE as source
-        raw, stable = "synthetic", "d"*64
+        raw, stable = json.dumps({"creatorAlias":inventory.HISTORICAL_DIAGNOSTIC_ALIAS, "publicationId":PUBLIC}), "d"*64
         candidate = NS(dispatch_inputs=lambda: {"event": raw})
         emitted = []
         def emit(message, *, flush):
@@ -492,7 +509,7 @@ class DiamondReadOnlyDiagnosticTest(TestCase):
             self.assertEqual((raw_arg, source_arg, diagnostic), (raw, source, True))
             note("old-run-path")
             return denied_closure
-        with patch.object(inventory, "_diamond_diagnostic_binding", return_value=stable), \
+        with patch.object(inventory, "_diamond_diagnostic_binding", return_value=(stable, PUBLIC)), \
              patch("regular_event_v2_adapter.prepare_from_committed", return_value=candidate), \
              patch("regular_downstream_outcome.diamond_exact_wire", return_value=True) as wire, \
              patch("regular_downstream_outcome.verify_diamond_owner_preclaim", return_value=True) as claim_read, \
@@ -501,17 +518,17 @@ class DiamondReadOnlyDiagnosticTest(TestCase):
              patch("regular_event_runtime.make_gallery_event_sender") as sender, \
              patch.object(inventory, "gallery_deadline_scope", side_effect=lambda _: nullcontext()):
             db = FakeDB()
-            self.assertIsNone(inventory._run_diamond_readonly_diagnostic(lambda: db, "a"*40, github=object(), emit=emit))
+            self.assertIsNone(inventory._run_diamond_readonly_diagnostic(lambda: db, "a"*40, PUBLIC, github=object(), emit=emit))
             wire.return_value = False
-            self.assertFalse(inventory._run_diamond_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
+            self.assertFalse(inventory._run_diamond_readonly_diagnostic(lambda: db, source, PUBLIC, github=object(), emit=emit))
             self.assertTrue(emitted[-1].endswith("phase=wire-pin result=proof-rejected"))
             proof.assert_not_called()
             wire.return_value = True
-            self.assertTrue(inventory._run_diamond_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
+            self.assertTrue(inventory._run_diamond_readonly_diagnostic(lambda: db, source, PUBLIC, github=object(), emit=emit))
             self.assertEqual(claim_read.call_count, 2)
             self.assertTrue(emitted[-1].endswith("phase=all-preclaim-passed"))
             claim_read.return_value = False
-            self.assertFalse(inventory._run_diamond_readonly_diagnostic(lambda: db, source, github=object(), emit=emit))
+            self.assertFalse(inventory._run_diamond_readonly_diagnostic(lambda: db, source, PUBLIC, github=object(), emit=emit))
             self.assertTrue(emitted[-1].endswith("phase=claim-current result=proof-rejected"))
             proof.assert_called_once()
             claim.assert_not_called()

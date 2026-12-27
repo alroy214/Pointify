@@ -535,6 +535,46 @@ class DiamondReadOnlyDiagnosticTest(TestCase):
         self.assertEqual(unresolved, 0)
         self.assertTrue(inventory._valid(revision, inventory.HEX))
 
+    def test_full_ten_slot_inventory_preserves_membership_across_two_bounded_reads(self):
+        db = FakeDB()
+        rows = [("synthetic-slot-" + str(slot), DATE, DATE) for slot in range(1, 11)]
+        proof = NS(version=DATE)
+        paths, values, expected = [], {}, []
+        for index, (ident, version, published) in enumerate(rows):
+            stable = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+            head_path, stable_path = ("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable)
+            paths.extend((head_path, stable_path))
+            legacy = index == 8
+            values[head_path] = values[stable_path] = None if legacy else proof
+            expected.append([inventory._opaque(SCOPE, "regular", ident),
+                             "legacy-regular" if legacy else "native-regular", version, published,
+                             "" if legacy else DATE, "" if legacy else DATE])
+        calls = []
+        short_second = False
+        def read(tx, *requested, mask, require_complete):
+            self.assertEqual(tx, "tx")
+            self.assertEqual(mask, ["schema"])
+            self.assertIs(require_complete, True)
+            calls.append(requested)
+            self.assertLessEqual(len(requested), 16)
+            result = [values[path] for path in requested]
+            return result[:-1] if short_second and len(calls) == 2 else result
+        db.read = read
+        with patch.object(inventory, "resolve_creator_enrollment", return_value=SCOPE), \
+             patch.object(inventory, "_regular_rows", side_effect=lambda *args: iter(rows)):
+            _, candidates, revision, unresolved = inventory._enumerate(db, "tx", ALIAS, lambda:None)
+            self.assertEqual(calls, [tuple(paths[:16]), tuple(paths[16:])])
+            self.assertEqual(list(candidates), [row[0] for row in expected])
+            self.assertEqual([candidate.kind for candidate in candidates.values()], [row[1] for row in expected])
+            self.assertEqual(revision, inventory._revision(SCOPE, expected))
+            self.assertEqual(unresolved, 0)
+            calls.clear()
+            short_second = True
+            with self.assertRaises(inventory.Unavailable):
+                inventory._enumerate(db, "tx", ALIAS, lambda:None)
+            self.assertEqual(calls, [tuple(paths[:16]), tuple(paths[16:])])
+        self.assertEqual(db.transactions, [])
+
     def test_same_begun_predicate_read_only_and_no_reopen_of_other_phases(self):
         import regular_downstream_outcome as downstream
         stable, raw, key = "d"*64, "synthetic wire", downstream.DIAMOND_WIRE_KEY

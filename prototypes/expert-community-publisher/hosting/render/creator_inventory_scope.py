@@ -420,7 +420,88 @@ def _run_historical_readonly_diagnostic(db_factory, approved_source, *, github=N
         return False
 
 
-def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, diagnostic_source=None):
+def _is_diamond_diagnostic_request(reviewed_alias, revision, targets, source):
+    from gallery_event_review_receiver import DIAMOND_DIAGNOSTIC_SOURCE
+    # The existing read workflow makes discovery requests before and after. Both
+    # must stay inert; only a native proof batch may contain the one fixed slot.
+    return (source == DIAMOND_DIAGNOSTIC_SOURCE and reviewed_alias == HISTORICAL_DIAGNOSTIC_ALIAS
+            and _valid(revision, HEX) and bool(targets)
+            and all(target.get("type") == "native-regular" for target in targets))
+
+
+_DIAMOND_DIAGNOSTIC_PHASES = _HISTORICAL_DIAGNOSTIC_PHASES | frozenset((
+    "diamond-old-run", "diamond-old-jobs", "diamond-new-ref", "diamond-all-preclaim-passed",
+))
+
+
+def _diamond_diagnostic_binding(db):
+    def read(tx):
+        scope = resolve_creator_enrollment(db, tx, HISTORICAL_DIAGNOSTIC_ALIAS)
+        ident = f"{scope.uid}_8"
+        binding_key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+        binding, = db.read(tx, ("regularGalleryStableSlots", binding_key), require_complete=True)
+        if (binding is None or binding.fields.get("designId") != ident
+                or binding.fields.get("authGeneration") != scope.generation
+                or not _valid(binding.fields.get("stableId"), HEX)):
+            raise Unavailable()
+        return (binding.fields["stableId"], _opaque(scope, "regular", ident)), []
+    if getattr(db, "prefix", None) != PREFIX:
+        raise Unavailable()
+    return db.transact(read, read_only=True)
+
+
+def _run_diamond_readonly_diagnostic(db_factory, approved_source, public_id, *, github=None, emit=print):
+    from gallery_event_review_receiver import (DIAMOND_DIAGNOSTIC_SOURCE, PublicGithub,
+                                               prove_diamond_begin_failure_absence)
+    from regular_downstream_outcome import diamond_exact_wire, verify_diamond_owner_preclaim
+    from regular_event_runtime import _result, _READ_SECONDS
+    from regular_event_v2_adapter import prepare_from_committed, receive_current
+    phase = "owner-binding"
+    def note(value):
+        nonlocal phase
+        if value not in _DIAMOND_DIAGNOSTIC_PHASES:
+            raise Unavailable()
+        phase = value
+    def log(message):
+        emit("pointify-regular-diamond-diagnostic " + message, flush=True)
+    if approved_source != DIAMOND_DIAGNOSTIC_SOURCE or not _valid(public_id, ALIAS):
+        return None
+    try:
+        with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+            stable, exact_public_id = _diamond_diagnostic_binding(db_factory())
+            if exact_public_id != public_id:
+                raise Unavailable()
+            note("native-prepare")
+            candidate = prepare_from_committed(db_factory(), stable, enabled=True)
+            raw = candidate.dispatch_inputs()["event"]
+            note("wire-pin")
+            decoded = json.loads(raw)
+            if (decoded.get("creatorAlias") != HISTORICAL_DIAGNOSTIC_ALIAS
+                    or decoded.get("publicationId") != public_id or not diamond_exact_wire(raw)):
+                raise Unavailable()
+            note("claim-current")
+            if verify_diamond_owner_preclaim(db_factory(), stable, raw) is not True:
+                raise Unavailable()
+        def native(wire):
+            with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+                return _result(receive_current(db_factory(), wire, enabled=True))
+        # Only GET proof. Never invoke the returned post-claim closure; this route
+        # has no writer factory, CAS, sender, or caller-selected target.
+        prove_diamond_begin_failure_absence(raw, approved_source, native,
+                                             github or PublicGithub(), note=note, diagnostic=True)
+        with gallery_deadline_scope(monotonic() + _READ_SECONDS):
+            note("claim-current")
+            if verify_diamond_owner_preclaim(db_factory(), stable, raw) is not True:
+                raise Unavailable()
+        log("phase=all-preclaim-passed")
+        return True
+    except Exception as error:
+        log("phase=" + phase + " result=" + _historical_diagnostic_reason(error))
+        return False
+
+
+def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, diagnostic_source=None,
+                    diamond_source=None):
     from regular_gallery_github_read import _reply, _verify
     from regular_gallery_github_library import AUDIENCE, CLAIMS, OWNER_ID
 
@@ -437,6 +518,16 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
         except Exception:
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
         requested = _is_historical_diagnostic_request(reviewed_alias, revision, targets, diagnostic_source)
+        diamond_public = None
+        if _is_diamond_diagnostic_request(reviewed_alias, revision, targets, diamond_source):
+            try:
+                with gallery_deadline_scope(monotonic() + SECONDS):
+                    _, exact_public = _diamond_diagnostic_binding(db_factory())
+                if sum(target == {"type":"native-regular", "publicId":exact_public} for target in targets) == 1:
+                    diamond_public = exact_public
+            except Exception:
+                # No independently resolved target: neither token nor diagnostic.
+                pass
         try:
             with gallery_deadline_scope(monotonic() + SECONDS):
                 report = read_creator_inventory_scope(db_factory(), reviewed_alias,
@@ -445,7 +536,24 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
             if requested:
                 print("pointify-regular-historical-diagnostic phase=inventory-target-proof result="
                       + _historical_diagnostic_reason(error), flush=True)
+            if diamond_public is not None:
+                print("pointify-regular-diamond-diagnostic phase=inventory-target-proof result="
+                      + _historical_diagnostic_reason(error), flush=True)
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+        if diamond_public is not None:
+            rows = report.get("rows", [])
+            # If a batch also contains other genuine requested rows, they are
+            # never probed. A missing, duplicate or unrequested response is inert.
+            exact_batch = (type(rows) is list and len(rows) == len(targets)
+                           and all(type(row) is dict and _valid(row.get("publicId"), ALIAS)
+                                   and row.get("type") == "native-regular" for row in rows)
+                           and {row["publicId"] for row in rows} == {target["publicId"] for target in targets})
+            proven = [row for row in rows if row.get("publicId") == diamond_public
+                      and row.get("status") == "verified"] if exact_batch else []
+            if len(proven) == 1:
+                _run_diamond_readonly_diagnostic(db_factory, diamond_source, diamond_public)
+            else:
+                print("pointify-regular-diamond-diagnostic phase=inventory-target-proof result=not-verified", flush=True)
         if requested:
             if any(row.get("type") == "native-regular" and row.get("publicId") == HISTORICAL_DIAGNOSTIC_PUBLIC_ID
                    and row.get("status") == "verified" for row in report.get("rows", [])):
@@ -459,9 +567,12 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
 def make_github_creator_regular_inventory(db_factory, *, enabled=False, reviewed_alias=None):
     from os import environ
     from regular_gallery_github_read import _FixedGithubKeys
+    from gallery_event_review_receiver import DIAMOND_DIAGNOSTIC_FLAG, DIAMOND_REDRIVE_SOURCE
     return _make_inventory(db_factory, _FixedGithubKeys() if enabled is True else None,
                            enabled=enabled, reviewed_alias=reviewed_alias,
-                           diagnostic_source=environ.get(HISTORICAL_DIAGNOSTIC_FLAG))
+                           diagnostic_source=environ.get(HISTORICAL_DIAGNOSTIC_FLAG),
+                           diamond_source=(environ.get(DIAMOND_DIAGNOSTIC_FLAG)
+                                           if not environ.get(DIAMOND_REDRIVE_SOURCE) else None))
 
 # Separate source-only route. No mount, setting, or authorization expansion.
 RECOVERY_ROUTE = "/api/expert/v2/gallery/library-creator-regular-recovery-asset"

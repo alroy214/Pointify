@@ -47,6 +47,8 @@ HISTORICAL_CONTENTS_READ_SOURCE = "POINTIFY_RENDER_GALLERY_HISTORICAL_CONTENTS_R
 CURRENT_CONTENTS_READ_V1 = "POINTIFY_RENDER_GALLERY_CURRENT_CONTENTS_READ_V1"
 TRIANGLE_REDRIVE_SOURCE = "POINTIFY_RENDER_GALLERY_TRIANGLE_BEGIN_FAILURE_REDRIVE_SOURCE"
 DIAMOND_REDRIVE_SOURCE = "POINTIFY_RENDER_GALLERY_DIAMOND_BEGIN_FAILURE_REDRIVE_SOURCE"
+DIAMOND_DIAGNOSTIC_FLAG = "POINTIFY_RENDER_GALLERY_DIAMOND_CURRENT_DIAGNOSTIC_SOURCE"
+DIAMOND_DIAGNOSTIC_SOURCE = "c08a370011a9660e0abc271cce68e1bbc44cc75e"
 CURRENT_REMAINING_CORE_READS = 36
 NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
@@ -163,13 +165,17 @@ class PublicGithub:
         self._actions_run_id = TRIANGLE_RUN_ID
         self._historical_allowed = True
 
-    def begin_diamond_actions(self, raw, source, receipt):
+    def begin_diamond_actions(self, raw, source, receipt, *, diagnostic=False):
         # Exact independently observed Run9 only, approved next writer SHA, no write token.
         env = self._historical_env
         wire = _json_text(raw)
         need(not self._historical_allowed and not self._historical_contents
              and diamond_exact_wire(raw) and matches(source, r"[a-f0-9]{40}")
-             and source != DIAMOND_SOURCE and env.get(DIAMOND_REDRIVE_SOURCE) == source
+             and source != DIAMOND_SOURCE
+             and ((diagnostic is False and env.get(DIAMOND_REDRIVE_SOURCE) == source)
+                  or (diagnostic is True and source == DIAMOND_DIAGNOSTIC_SOURCE
+                      and env.get(DIAMOND_DIAGNOSTIC_FLAG) == source
+                      and not env.get(DIAMOND_REDRIVE_SOURCE)))
              and env.get(CURRENT_CONTENTS_READ_V1) == "1"
              and all(env.get(key) == value for key, value in SCOPE.items())
              and receipt["event"] == wire["event"] and receipt["locator"] == wire["event"]["wake"])
@@ -719,27 +725,40 @@ def prove_triangle_begin_failure_absence(raw, approved_source, read_native, gith
     return recheck_after_claim
 
 
-def prove_diamond_begin_failure_absence(raw, approved_source, read_native, github, *, note=lambda _: None):
+def prove_diamond_begin_failure_absence(raw, approved_source, read_native, github, *, note=lambda _: None, diagnostic=False):
     """Terminal Run9 before mutation grant; independently prove exact public absence."""
+    note("wire-pin")
     need(diamond_exact_wire(raw) and matches(approved_source, r"[a-f0-9]{40}")
          and approved_source != DIAMOND_SOURCE)
+    note("native-receipt")
     receipt = read_native(raw)
     wire = _json_text(raw)
     path = "/actions/runs/" + DIAMOND_RUN_ID
     old_branch = "automation/community-typed-event-" + DIAMOND_SOURCE + "-" + wire["event"]["wake"]
     new_branch = "automation/community-typed-event-" + approved_source + "-" + wire["event"]["wake"]
-    github.begin_diamond_actions(raw, approved_source, receipt)
+    note("actions-read-scope")
+    if diagnostic is True:
+        github.begin_diamond_actions(raw, approved_source, receipt, diagnostic=True)
+    else:
+        need(diagnostic is False)
+        github.begin_diamond_actions(raw, approved_source, receipt)
     def old_terminal():
         note("diamond-old-run")
         run = github.get(path)
+        note("old-run-identity")
         need(type(run) is dict and str(run["id"]) == DIAMOND_RUN_ID and run["run_number"] == 9
-             and run["run_attempt"] == 1 and run["event"] == "workflow_dispatch"
-             and run["status"] == "completed" and run["conclusion"] == "failure"
-             and run["head_branch"] == "main" and run["head_sha"] == DIAMOND_SOURCE
-             and run["path"] == ".github/workflows/community-cursor-library-event.yml"
-             and run["actor"]["id"] == int(ACTOR_ID) and run["actor"]["login"] == "pointify-gallery-events[bot]"
-             and run["triggering_actor"]["id"] == int(ACTOR_ID)
-             and run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
+             and run["run_attempt"] == 1 and run["event"] == "workflow_dispatch")
+        note("old-run-state")
+        need(run["status"] == "completed" and run["conclusion"] == "failure")
+        note("old-run-source")
+        need(run["head_branch"] == "main" and run["head_sha"] == DIAMOND_SOURCE)
+        note("old-run-path")
+        need(run["path"] == ".github/workflows/community-cursor-library-event.yml")
+        note("old-run-actor")
+        need(run["actor"]["id"] == int(ACTOR_ID) and run["actor"]["login"] == "pointify-gallery-events[bot]"
+             and run["triggering_actor"]["id"] == int(ACTOR_ID))
+        note("old-run-repository")
+        need(run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
         note("diamond-old-jobs")
         report = github.get(path + "/attempts/1/jobs?per_page=100")
         jobs = report["jobs"]
@@ -749,10 +768,12 @@ def prove_diamond_begin_failure_absence(raw, approved_source, read_native, githu
                     "plan-typed-regular-candidate": (161197400132, "skipped")}
         need(type(jobs) is list and len(jobs) == report["total_count"] == len(expected)
              and all(type(job) is dict and str(job["run_id"]) == DIAMOND_RUN_ID and job["status"] == "completed" for job in jobs)
-             and {job["name"]: (job["id"], job["conclusion"]) for job in jobs} == expected
-             and github.ref("main") == approved_source
-             and all(github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None
-                     for branch in (old_branch, new_branch)))
+             and {job["name"]: (job["id"], job["conclusion"]) for job in jobs} == expected)
+        note("old-main")
+        need(github.ref("main") == approved_source)
+        for label, branch in (("old-candidate-ref", old_branch), ("diamond-new-ref", new_branch)):
+            note(label)
+            need(github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None)
         return run["id"], run["run_attempt"], tuple(sorted(job["id"] for job in jobs))
     first = old_terminal()
     def exact_native(candidate):
@@ -761,6 +782,7 @@ def prove_diamond_begin_failure_absence(raw, approved_source, read_native, githu
         return value
     prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, exact_native, github, note=note)
     need(old_terminal() == first)
+    note("rate-budget")
     github.require_remaining(HISTORICAL_REMAINING_CORE_READS + 2)
     note("diamond-all-preclaim-passed")
     def recheck_after_claim():

@@ -126,6 +126,9 @@ class ExpertShareSourceTest(unittest.TestCase):
                 patch.object(share, "_exact_expert") as writer:
             self.assertIsNone(self.read(enabled=True))
             writer.assert_not_called()
+        with patch.object(share, "_current_public_row", return_value=True), \
+                patch.object(share, "_exact_expert", side_effect=share.InvalidAsset()):
+            self.assertIsNone(self.read(enabled=True))
         self.guest.side_effect = [self.source.png, b"changed"]
         with patch.object(share, "_current_public_row", return_value=True), \
                 patch.object(share, "_exact_expert", return_value=self.exact):

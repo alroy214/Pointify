@@ -284,6 +284,89 @@ class WriterTest(TestCase):
             writer.request_exact_phase(env,self.raw,"begun",mint=mint,request=malformed)
         self.assertEqual(mint.call_count, 4)
 
+    def test_review_transport_preserves_fixed_length_and_redacts_rejections(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from http.client import HTTPResponse
+
+        env = self._workflow_env()
+        token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.Zml4dHVyZQ"
+        body = b'{"status":"recorded"}'
+        base = [("Content-Type", "application/json")]
+
+        def fixed(payload, length=None):
+            return base + [("Content-Length", str(len(payload) if length is None else length))]
+
+        def fake_reply(headers, payload):
+            reply = BytesIO(payload)
+            reply.status = 200
+            reply.geturl = lambda: writer.REVIEW_ENDPOINT
+            reply.headers = Message()
+            for key, value in headers:
+                reply.headers[key] = value
+            return reply
+
+        duplicate_json = b'{"status":"recorded","status":"recorded"}'
+        cases = [
+            ("fixed", fixed(body), body, None),
+            ("chunked", base + [("Transfer-Encoding", "chunked")], body, "chunked-framing"),
+            ("missing", base, body, "content-length-count"),
+            ("both", fixed(body) + [("Transfer-Encoding", "chunked")], body, "ambiguous-framing"),
+            ("duplicate length", fixed(body) + [("Content-Length", "21")], body, "content-length-count"),
+            ("duplicate chunked", base + [("Transfer-Encoding", "chunked")] * 2, body, "unsupported-transfer-encoding"),
+            ("unsupported coding", base + [("Transfer-Encoding", "gzip, chunked")], body, "unsupported-transfer-encoding"),
+            ("content encoding", fixed(body) + [("Content-Encoding", "gzip")], body, "content-encoding"),
+            ("wrong media type", [("Content-Type", "text/plain"), ("Content-Length", "21")], body, "media-type"),
+            ("truncated fixed", fixed(body, 22), body, "body-size"),
+            ("long fixed", fixed(body, 20), body, "body-size"),
+            ("oversize fixed", fixed(body, 257), body, "content-length-invalid"),
+            ("invalid zero length", fixed(b""), b"", "content-length-invalid"),
+            ("oversize chunked", base + [("Transfer-Encoding", "chunked")], b"x" * 257, "chunked-framing"),
+            ("trailing JSON", fixed(body + b" {}"), body + b" {}", "json"),
+            ("duplicate JSON", fixed(duplicate_json), duplicate_json, "json"),
+            ("wrong schema", fixed(b'{"status":"other"}'), b'{"status":"other"}', "schema"),
+        ]
+        for label, headers, payload, reason in cases:
+            with self.subTest(label=label), redirect_stdout(StringIO()) as output:
+                transport = Mock(side_effect=lambda *_args, **_kwargs: fake_reply(headers, payload))
+                if reason is None:
+                    self.assertIs(writer.request_exact_phase(env, self.raw, "begun", mint=lambda *_: token, request=transport), True)
+                    self.assertEqual(output.getvalue(), "")
+                else:
+                    with self.assertRaises(writer.Unavailable):
+                        writer.request_exact_phase(env, self.raw, "begun", mint=lambda *_: token, request=transport)
+                    self.assertEqual(output.getvalue(), "Pointify review response rejected (" + reason + ").\n")
+                    self.assertNotIn(token, output.getvalue())
+                self.assertEqual(transport.call_count, 1)
+
+        class FixtureSocket:
+            def __init__(self, response):
+                self.response = response
+
+            def makefile(self, *_args, **_kwargs):
+                return BytesIO(self.response)
+
+        prefix = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+        full_chunk = b"15\r\n" + body + b"\r\n"
+        for label, payload in (
+            ("complete", full_chunk + b"0\r\n\r\n"),
+            ("complete trailer", full_chunk + b"0\r\nX-Note: test\r\n\r\n"),
+            ("missing final CRLF", full_chunk + b"0\r\n"),
+            ("truncated trailer", full_chunk + b"0\r\nX-Note: broken"),
+            ("truncated data", b"15\r\n" + body[:10]),
+        ):
+            with self.subTest(real_chunked=label), redirect_stdout(StringIO()) as output:
+                reply = HTTPResponse(FixtureSocket(prefix + payload))
+                reply.begin()
+                reply.geturl = lambda: writer.REVIEW_ENDPOINT
+                reply.read = Mock(wraps=reply.read)
+                transport = Mock(return_value=reply)
+                with self.assertRaises(writer.Unavailable):
+                    writer.request_exact_phase(env, self.raw, "begun", mint=lambda *_: token, request=transport)
+                reply.read.assert_not_called()
+                self.assertEqual(output.getvalue(), "Pointify review response rejected (chunked-framing).\n")
+                self.assertEqual(transport.call_count, 1)
+
     def test_begin_and_mutation_acknowledgement_precede_public_assets_and_review(self):
         env = self._workflow_env()
         def phase(_, raw, label):

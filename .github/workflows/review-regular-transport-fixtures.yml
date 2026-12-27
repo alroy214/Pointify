@@ -1,0 +1,35 @@
+name: Pointify review transport diagnostic fixtures
+on:
+  push:
+    branches: [review/regular-review-http-framing]
+    paths: [.github/workflows/review-regular-transport-fixtures.yml]
+permissions:
+  contents: read
+jobs:
+  exact-transport-fixture:
+    if: github.repository == 'alroy214/Pointify' && github.event_name == 'push' && github.ref == 'refs/heads/review/regular-review-http-framing' && github.run_attempt == 1 && github.event.before == '78b267e0fd01ef3dc251196ece110cc9ee1d014b'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 78b267e0fd01ef3dc251196ece110cc9ee1d014b
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned fixture dependency
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: 'Pillow==13.0.0'
+      - name: Run the immutable diagnostic fixture without network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "78b267e0fd01ef3dc251196ece110cc9ee1d014b" ]]
+          sha256sum scripts/stage_typed_regular_candidate.py scripts/test_stage_typed_regular_candidate.py scripts/current_regular_review_framing.py scripts/test_current_regular_review_framing.py
+          python_bin="$(command -v python)"
+          fixture_home="$RUNNER_TEMP/pointify-review-transport-fixture"
+          mkdir -p "$fixture_home"
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
+            "$python_bin" -B -m unittest -v test_stage_typed_regular_candidate test_current_regular_review_framing

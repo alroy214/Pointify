@@ -929,6 +929,37 @@ class CurrentReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):receiver.prove_diamond_begin_failure_absence(raw,receiver.DIAMOND_SOURCE,self.native,self)
         self.assertEqual(self.calls,[])
 
+    def test_diamond_diagnostic_read_lane_requires_exact_scope_and_redrive_absence(self):
+        raw = receiver.canonical(self.wire)
+        source = receiver.DIAMOND_DIAGNOSTIC_SOURCE
+        flags = receiver.SCOPE | {receiver.CURRENT_CONTENTS_READ_V1: "1",
+                                  receiver.DIAMOND_DIAGNOSTIC_FLAG: source}
+        def reader(env):
+            return receiver.PublicGithub(request=lambda *a, **k: self.fail("unexpected token access"), historical_env=env)
+        with patch.object(receiver, "diamond_exact_wire", side_effect=lambda value: value == raw):
+            # A diagnostic enable is not authority for the real redrive lane.
+            with self.assertRaises(ValueError):
+                reader(flags).begin_diamond_actions(raw, source, self.receipt)
+            for bad in ({}, flags | {receiver.DIAMOND_REDRIVE_SOURCE: source},
+                        flags | {receiver.DIAMOND_DIAGNOSTIC_FLAG: "f"*40},
+                        flags | {receiver.CURRENT_CONTENTS_READ_V1: "0"},
+                        flags | {"RENDER_SERVICE_ID":"wrong"}):
+                with self.assertRaises(ValueError):
+                    reader(bad).begin_diamond_actions(raw, source, self.receipt, diagnostic=True)
+            with self.assertRaises(ValueError):
+                reader(flags).begin_diamond_actions(raw, "f"*40, self.receipt, diagnostic=True)
+            with self.assertRaises(ValueError):
+                reader(flags).begin_diamond_actions(raw + "x", source, self.receipt, diagnostic=True)
+            valid = reader(flags)
+            valid.begin_diamond_actions(raw, source, self.receipt, diagnostic=True)
+            self.assertEqual(valid._actions_run_id, receiver.DIAMOND_RUN_ID)
+            self.assertIsNone(valid._actions_token)
+            self.assertEqual(valid._contents_paths, {"/git/ref/heads/main", "/releases/tags/community-cursor-library",
+                "/git/ref/heads/automation/community-typed-event-"+source+"-"+self.locator.wake(),
+                "/git/ref/heads/automation/community-typed-event-"+receiver.DIAMOND_SOURCE+"-"+self.locator.wake()})
+            with self.assertRaises(ValueError):
+                valid.get("/actions/runs/1")
+
     def test_ordinary_contents_postgrant_exact_proof_and_no_fallback(self):
         raw = receiver.canonical(self.wire)
         env = receiver.SCOPE | {receiver.CURRENT_CONTENTS_READ_V1:"1"}

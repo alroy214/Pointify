@@ -10,8 +10,6 @@ from hashlib import sha256
 import json
 import os
 import re
-from time import monotonic
-from urllib.request import ProxyHandler, Request, build_opener
 
 from firebase_gallery_catalog import Unavailable
 from library_release_assets import valid_github_job_bearer
@@ -20,7 +18,8 @@ from publish_github_gallery import GitHub
 from refresh_managed_public_cursor_library import (
     ManagedPublicCandidate, ManagedPublicRelease, _ledger_ids, _row_identity,
 )
-from regular_render_gallery_preflight import _NoRedirect, _TOKEN, _pairs
+from regular_render_gallery_preflight import _TOKEN, _pairs
+from current_regular_review_framing import post_current_receipt_raw
 from stage_event_cursor_library_workflow import AUDIENCE, EVENT_IDENTITY
 
 ENDPOINT = "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/gallery/library-current-regular-event"
@@ -130,28 +129,11 @@ def _read_receipt(raw, token):
     note_typed_phase("receipt-transport")
     decode_typed_event(raw)
     _require(type(token) is str and 1 <= len(token) <= 8192 and _TOKEN.fullmatch(token))
-    req = Request(ENDPOINT, method="POST", data=raw.encode("ascii"), headers={
-        "Authorization": "Bearer " + token, "Content-Type": "application/json",
-        "Accept": "application/json", "Cache-Control": "no-store",
-    })
-    deadline = monotonic() + 50
-    with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=45) as reply:
-        note_typed_phase("receipt-headers")
-        lengths = reply.headers.get_all("Content-Length", [])
-        _require(reply.status == 200 and reply.geturl() == ENDPOINT
-                 and reply.headers.get_content_type() == "application/json"
-                 and not reply.headers.get_all("Content-Encoding") and not reply.headers.get_all("Transfer-Encoding")
-                 and len(lengths) == 1 and lengths[0].isascii() and lengths[0].isdecimal()
-                 and 0 < int(lengths[0]) <= MAX_BODY)
-        note_typed_phase("receipt-body")
-        expected = int(lengths[0])
-        body = bytearray()
-        while len(body) < expected:
-            _require(monotonic() < deadline)
-            chunk = reply.read1(min(65_536, expected - len(body)))
-            _require(type(chunk) is bytes and 0 < len(chunk) <= expected - len(body) and monotonic() < deadline)
-            body.extend(chunk)
-        _require(not reply.read(1) and monotonic() < deadline)
+    # Fixed TLS endpoint, original request/response caps and deadline. The raw
+    # framer proves complete fixed-length or chunked transport before decoding.
+    body = post_current_receipt_raw(token, raw.encode("ascii"))
+    note_typed_phase("receipt-body")
+    _require(type(body) is bytes and 0 < len(body) <= MAX_BODY)
     note_typed_phase("receipt-json")
     return validate_receipt(raw, json.loads(body, object_pairs_hook=_pairs))
 

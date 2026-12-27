@@ -1,0 +1,36 @@
+name: Review Triangle strict receipt offline fixtures
+on:
+  push:
+    branches:
+      - review/triangle-continuation-contract
+    paths:
+      - .github/workflows/review-triangle-strict-receipt-fixtures.yml
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    if: github.event.before == '110d1ccc90da1622f05c53225a03af6fb648f50b' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 110d1ccc90da1622f05c53225a03af6fb648f50b
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned fixture dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all:             -r prototypes/expert-community-publisher/requirements.txt PyJWT==2.13.0
+      - name: Verify reviewed immutable source and run networkless synthetic fixtures
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 110d1ccc90da1622f05c53225a03af6fb648f50b
+          printf 'Reviewed source: %s\n' "$(git rev-parse HEAD)"
+          sha256sum prototypes/expert-community-publisher/hosting/render/regular_triangle_dispatch_framing.py prototypes/expert-community-publisher/hosting/render/regular_triangle_dispatch_receipt.py prototypes/expert-community-publisher/hosting/test_regular_triangle_dispatch_framing.py prototypes/expert-community-publisher/hosting/test_regular_triangle_dispatch_receipt.py
+          python_bin="$(command -v python)"
+          source_root="$PWD/prototypes/expert-community-publisher"
+          fixture_path="$PWD/scripts:$source_root:$source_root/recipe-v2:$source_root/hosting:$source_root/hosting/render:$source_root/hosting/vercel:$PWD/prototypes/regular-gallery-final-artifact"
+          fixture_home="$(mktemp -d "$RUNNER_TEMP/triangle-fixture.XXXXXX")"
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 "$python_bin" -m unittest -v test_regular_triangle_dispatch_receipt test_regular_triangle_dispatch_framing

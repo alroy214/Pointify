@@ -12,10 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: creator
-            source: e6ab3fcd536bc6b22d11f15b1351cb5a21010515
-          - lane: diagnostic
-            source: d3efedb9929895c489786077f1304391f502d51f
+          - lane: aggregate
+            source: 9ab4b7f64d29dc71b60d87f2dc7b3d793bc461eb
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

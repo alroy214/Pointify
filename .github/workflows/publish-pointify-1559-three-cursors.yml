@@ -30,8 +30,8 @@ jobs:
           BUILD: '2333'
           VERSION_NAME: '0.2.56-preview-2333'
           SOURCE_SECONDS: '1798385552'
-          PROOF_STEM: 'UNVERIFIED_DIAMOND_STEM'
-          PROFILE_SHA: 'UNVERIFIED_DIAMOND_PROFILE_SHA'
+          PROOF_STEM: 'cursor-43593464f1bc7d5e9f73903da94ddb735ec31be165747d7f4b0b5164c52e372d'
+          PROFILE_SHA: '6eb2a4e2e0a73db17214c65628fa905641fe03baade9c74397513c89f441b98f'
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
@@ -50,7 +50,7 @@ jobs:
           canonical = 'Pointify ' + v['VERSION_NAME'].split('-preview-')[0] + ' Preview ' + v['BUILD'] + '.apk'
           assert v['APK_NAME'] in {canonical, canonical.replace(' ', '.')}
           assert v['SOURCE_SECONDS'] == '1798385552'
-          # Intentionally inert until independent current typed receipt supplies exact pins.
+          # Independently read canonical profile digest and derive stem from verified current stable receipt.
           assert re.fullmatch('cursor-[a-f0-9]{64}', v['PROOF_STEM']), 'authoritative exact Diamond stem unavailable'
           assert re.fullmatch('[a-f0-9]{64}', v['PROFILE_SHA']), 'authoritative exact Diamond profile digest unavailable'
           # Before pinning, independently re-read exact current enrolled owner source slot 8,

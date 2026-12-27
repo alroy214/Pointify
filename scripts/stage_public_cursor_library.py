@@ -101,6 +101,10 @@ def stage_cursor_library(db, *, cutoff, enabled=False, clock=monotonic, note=lam
         read_legacy_assets=read_legacy_assets, guest_read=guest_read, expert_guest_read=expert_guest_read,
         read_legacy_asset_batch=read_legacy_asset_batch, discovery_factory=discovery_factory,
     )
+    return _stage_v1_payload(regular, expert, payloads, note)
+
+
+def _stage_v1_payload(regular, expert, payloads, note):
     note("output-proof")
     assets = {}
     for source in (regular, expert):

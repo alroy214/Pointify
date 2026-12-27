@@ -71,6 +71,7 @@ class EditorTransferMenuTest {
                 context.getString(R.string.editor_community_raster_unavailable)
             )
     }
+
     @Test
     fun disabledPublicationStatusNeverLooksLikePublish() {
         val actions = DesignActions(emptySet(), true, {}, {}, {})
@@ -103,10 +104,18 @@ class EditorTransferMenuTest {
         compose.setContent {
             MaterialTheme {
                 EditorShareMenu(
-                    null, actions, {}, shareToCommunity = { clicks++ },
-                    communityStatus = if (published.value) R.string.library_community_published
-                        else R.string.studio_community_not_on_server,
-                    communityActionLabel = R.string.studio_community_hide_action.takeIf { published.value }
+                    null,
+                    actions,
+                    {},
+                    shareToCommunity = { clicks++ },
+                    communityStatus = if (published.value) {
+                        R.string.library_community_published
+                    } else {
+                        R.string.studio_community_not_on_server
+                    },
+                    communityActionLabel = R.string.studio_community_hide_action.takeIf {
+                        published.value
+                    }
                 )
             }
         }
@@ -116,7 +125,10 @@ class EditorTransferMenuTest {
             context.getString(R.string.editor_share_to_community),
             context.getString(R.string.studio_community_not_on_server)
         ).performClick()
-        compose.runOnIdle { assertEquals(1, clicks); published.value = true }
+        compose.runOnIdle {
+            assertEquals(1, clicks)
+            published.value = true
+        }
         compose.onNodeWithTag("editor-share-menu").performClick()
         row.assertIsEnabled().assertTextEquals(
             context.getString(R.string.studio_community_hide_action),

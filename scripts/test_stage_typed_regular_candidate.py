@@ -284,6 +284,76 @@ class WriterTest(TestCase):
             writer.request_exact_phase(env,self.raw,"begun",mint=mint,request=malformed)
         self.assertEqual(mint.call_count, 4)
 
+    def test_review_transport_accepts_only_bounded_unambiguous_framing(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from http.client import HTTPResponse
+
+        env = self._workflow_env()
+        token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.Zml4dHVyZQ"
+        body = b'{"status":"recorded"}'
+        base = [("Content-Type", "application/json")]
+
+        def fake_reply(headers, payload, status=200, url=writer.REVIEW_ENDPOINT):
+            reply = BytesIO(payload)
+            reply.status = status
+            reply.geturl = lambda: url
+            reply.headers = Message()
+            for key, value in headers:
+                reply.headers[key] = value
+            return reply
+
+        cases = [
+            ("fixed", base + [("Content-Length", "21")], body, True),
+            ("chunked", base + [("Transfer-Encoding", "chunked")], body, True),
+            ("missing", base, body, False),
+            ("both", base + [("Content-Length", "21"), ("Transfer-Encoding", "chunked")], body, False),
+            ("duplicate length", base + [("Content-Length", "21")] * 2, body, False),
+            ("duplicate chunked", base + [("Transfer-Encoding", "chunked")] * 2, body, False),
+            ("unsupported coding", base + [("Transfer-Encoding", "gzip, chunked")], body, False),
+            ("content encoding", base + [("Content-Length", "21"), ("Content-Encoding", "gzip")], body, False),
+            ("duplicate media type", base * 2 + [("Content-Length", "21")], body, False),
+            ("truncated fixed", base + [("Content-Length", "22")], body, False),
+            ("oversize fixed", base + [("Content-Length", "257")], body, False),
+            ("oversize chunked", base + [("Transfer-Encoding", "chunked")], b"x" * 257, False),
+            ("empty", base + [("Transfer-Encoding", "chunked")], b"", False),
+            ("trailing JSON", base + [("Transfer-Encoding", "chunked")], body + b" {}", False),
+            ("duplicate JSON", base + [("Transfer-Encoding", "chunked")], b'{"status":"recorded","status":"recorded"}', False),
+            ("wrong schema", base + [("Transfer-Encoding", "chunked")], b'{"status":"other"}', False),
+        ]
+        for label, headers, payload, ok in cases:
+            with self.subTest(label=label), redirect_stdout(StringIO()) as output:
+                transport = Mock(side_effect=lambda *_args, **_kwargs: fake_reply(headers, payload))
+                if ok:
+                    self.assertIs(writer.request_exact_phase(env, self.raw, "begun", mint=lambda *_: token, request=transport), True)
+                else:
+                    with self.assertRaises(writer.Unavailable):
+                        writer.request_exact_phase(env, self.raw, "begun", mint=lambda *_: token, request=transport)
+                    self.assertIn("Pointify review response rejected (", output.getvalue())
+                    self.assertNotIn(token, output.getvalue())
+                self.assertEqual(transport.call_count, 1)
+
+        class FixtureSocket:
+            def __init__(self, response):
+                self.response = response
+
+            def makefile(self, *_args, **_kwargs):
+                return BytesIO(self.response)
+
+        prefix = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+        for payload, ok in ((b"15\r\n" + body + b"\r\n0\r\n\r\n", True), (b"15\r\n" + body[:10], False)):
+            with self.subTest(real_chunked=ok), redirect_stdout(StringIO()):
+                reply = HTTPResponse(FixtureSocket(prefix + payload))
+                reply.begin()
+                reply.geturl = lambda: writer.REVIEW_ENDPOINT
+                transport = Mock(return_value=reply)
+                if ok:
+                    self.assertIs(writer.request_exact_phase(env, self.raw, "begun", mint=lambda *_: token, request=transport), True)
+                else:
+                    with self.assertRaises(writer.Unavailable):
+                        writer.request_exact_phase(env, self.raw, "begun", mint=lambda *_: token, request=transport)
+                self.assertEqual(transport.call_count, 1)
+
     def test_begin_and_mutation_acknowledgement_precede_public_assets_and_review(self):
         env = self._workflow_env()
         def phase(_, raw, label):

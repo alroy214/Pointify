@@ -9,7 +9,7 @@ import json
 import re
 
 from expert_public_share_projection import (
-    ASSET_NAME, MAX_ASSETS, MAX_DETAIL_BYTES, ReleaseMetadataReadback,
+    ASSET_NAME, MAX_DETAIL_BYTES, ReleaseMetadataReadback,
     _bytes, _ledger_rows, _require, _source_stem, _verified_metadata_asset,
     verify_writer_receipt,
 )
@@ -22,6 +22,7 @@ LEDGER = LIBRARY + "/asset-index.json"
 COMMIT = re.compile(r"[a-f0-9]{40}")
 MAX_INDEX_BYTES = 100_000
 MAX_LEDGER_BYTES = 100_000
+SINGLE_RELEASE_PAGE = 100
 
 
 def _pairs(rows):
@@ -71,7 +72,8 @@ def _listed_expert(index, stem):
 def _official_rows(github, release, stem):
     _anonymous(github)
     rows = github.assets(release)  # exact fixed-tag identity check in existing reader
-    _require(type(rows) is list and len(rows) <= MAX_ASSETS)
+    _require(type(rows) is list and len(rows) < SINGLE_RELEASE_PAGE)
+    # A full 100-row page is not complete proof; never paginate or mint a token.
     seen_names, seen_ids, selected = set(), set(), {}
     names = {stem + ".png", stem + ".pointify"}
     for row in rows:

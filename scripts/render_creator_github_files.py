@@ -229,6 +229,18 @@ def _library_card_tables(rows, public_assets=None, *, recovered=None):
     return tables
 
 
+def render_library_detail(row, name, public_assets, recovered):
+    stem, caption = row["stem"], _library_title(row, public_assets, recovered)
+    return "\n\n".join((
+        f"# {caption}", f"Type: {name}", _library_creator(row, public_assets, prefix="../", recovered=recovered),
+        f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
+        (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
+         f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
+        "[Back to the cursor library](../README.md)",
+    )) + "\n"
+
+
+
 def render_public_cursor_library(*, regular, expert, public_assets, previous_stems, recovered_metadata=None):
     """Pure plan from a complete, same-snapshot trusted public inventory.
 
@@ -270,15 +282,8 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
             "[Back to Pointify](../../README.md)"]
 
     def append_cursor(row, name):
-        stem, caption = row["stem"], _library_title(row, public_assets, recovered)
-        href = f"cursors/{stem}.md"
-        files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
-            f"# {caption}", f"Type: {name}", _library_creator(row, public_assets, prefix="../", recovered=recovered),
-            f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
-            (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
-             f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
-            "[Back to the cursor library](../README.md)",
-        )) + "\n"
+        stem = row["stem"]
+        files[f"{LIBRARY_DIR}/cursors/{stem}.md"] = render_library_detail(row, name, public_assets, recovered)
 
     for (_, name), (dated, undated) in zip(LIBRARY_SECTIONS, lists):
         body += [f"## {name}"]

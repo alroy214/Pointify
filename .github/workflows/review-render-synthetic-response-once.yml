@@ -26,9 +26,9 @@ jobs:
           set -euo pipefail
           cd trigger-tree
           test "$(git rev-parse HEAD^)" = "$PUSH_BEFORE"
-          test "$(git rev-parse HEAD^^)" = 894f55421243990399c2f8920ce8aac8fe425f19
+          test "$(git rev-parse HEAD^^)" = 7f6b826141306cb428540fdcdd97ddefa803becc
           test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t.github/diagnostics/triangle-edge-probe-once.txt')"
-          test "$(git diff-tree --no-commit-id --name-status -r HEAD^)" = "$(printf 'A\t.github/workflows/review-render-synthetic-response-once.yml')"
+          test "$(git diff-tree --no-commit-id --name-status -r HEAD^)" = "$(printf 'M\t.github/workflows/review-render-synthetic-response-once.yml')"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 88999728a8735992caa3015ee1d1711ec394d8ba
@@ -112,10 +112,10 @@ jobs:
               def read(self, limit):
                   data = self.reply.read(limit)
                   category = 'empty' if not data else ('bounded' if len(data) <= 256 else 'oversize')
-              if 'first_read' not in evidence:
-                  evidence['first_read'] = category
-              else:
-                  evidence['tail_read'] = category
+                  if 'first_read' not in evidence:
+                      evidence['first_read'] = category
+                  else:
+                      evidence['tail_read'] = category
                   return data
 
           def one_request(req, timeout):

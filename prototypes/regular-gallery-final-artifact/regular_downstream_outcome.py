@@ -191,6 +191,28 @@ def diamond_exact_wire(raw):
     return _key(raw) == DIAMOND_WIRE_KEY
 
 
+def _diamond_current_begun(db, tx, stable, raw):
+    key = _key(raw)
+    _need(diamond_exact_wire(raw))
+    event = _current(db, tx, raw, expected_stable=stable)
+    row, = db.read(tx, (COLLECTION, key), require_complete=True)
+    _need(row is not None)
+    prior = _row(row.fields, key)
+    _need(prior == {"schema": 1, "wireHash": key, "firstRunId": DIAMOND_RUN_ID,
+                   "firstSource": DIAMOND_SOURCE, "runId": DIAMOND_RUN_ID,
+                   "source": DIAMOND_SOURCE, "attempt": 1, "phase": "begun"})
+    return event, row, prior
+
+
+def verify_diamond_owner_preclaim(db, stable, raw):
+    """Same exact current/begun predicates as the writer, with no mutation."""
+    _need(type(stable) is str and re.fullmatch(r"[a-f0-9]{64}", stable) is not None)
+    def read(tx):
+        _diamond_current_begun(db, tx, stable, raw)
+        return True, []
+    return db.transact(read, read_only=True)
+
+
 def claim_verified_diamond_owner_redrive(db, stable, raw, approved_source):
     """One exact existing begun-row claim, only after verified terminal Run9 absence."""
     _need(type(stable) is str
@@ -200,13 +222,7 @@ def claim_verified_diamond_owner_redrive(db, stable, raw, approved_source):
     key = _key(raw)
     path = (COLLECTION, key)
     def write(tx):
-        event = _current(db, tx, raw, expected_stable=stable)
-        row, = db.read(tx, path, require_complete=True)
-        _need(row is not None)
-        prior = _row(row.fields, key)
-        _need(prior == {"schema": 1, "wireHash": key, "firstRunId": DIAMOND_RUN_ID,
-                         "firstSource": DIAMOND_SOURCE, "runId": DIAMOND_RUN_ID,
-                         "source": DIAMOND_SOURCE, "attempt": 1, "phase": "begun"})
+        event, row, prior = _diamond_current_begun(db, tx, stable, raw)
         consumed = prior | {"phase": "redrive_claimed", "diamondNextSource": approved_source}
         _row(consumed, key)
         return event, [db.write(path, consumed, version=row.version)]

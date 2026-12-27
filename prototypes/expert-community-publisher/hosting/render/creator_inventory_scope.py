@@ -422,10 +422,11 @@ def _run_historical_readonly_diagnostic(db_factory, approved_source, *, github=N
 
 def _is_diamond_diagnostic_request(reviewed_alias, revision, targets, source):
     from gallery_event_review_receiver import DIAMOND_DIAGNOSTIC_SOURCE
-    # The already protected, exact-creator metadata request has no caller-selected
-    # target. Resolve one fixed slot; never expose its private binding or new data.
+    # The existing read workflow makes discovery requests before and after. Both
+    # must stay inert; only a native proof batch may contain the one fixed slot.
     return (source == DIAMOND_DIAGNOSTIC_SOURCE and reviewed_alias == HISTORICAL_DIAGNOSTIC_ALIAS
-            and revision is None and targets == ())
+            and _valid(revision, HEX) and bool(targets)
+            and all(target.get("type") == "native-regular" for target in targets))
 
 
 _DIAMOND_DIAGNOSTIC_PHASES = _HISTORICAL_DIAGNOSTIC_PHASES | frozenset((
@@ -443,13 +444,13 @@ def _diamond_diagnostic_binding(db):
                 or binding.fields.get("authGeneration") != scope.generation
                 or not _valid(binding.fields.get("stableId"), HEX)):
             raise Unavailable()
-        return binding.fields["stableId"], []
+        return (binding.fields["stableId"], _opaque(scope, "regular", ident)), []
     if getattr(db, "prefix", None) != PREFIX:
         raise Unavailable()
     return db.transact(read, read_only=True)
 
 
-def _run_diamond_readonly_diagnostic(db_factory, approved_source, *, github=None, emit=print):
+def _run_diamond_readonly_diagnostic(db_factory, approved_source, public_id, *, github=None, emit=print):
     from gallery_event_review_receiver import (DIAMOND_DIAGNOSTIC_SOURCE, PublicGithub,
                                                prove_diamond_begin_failure_absence)
     from regular_downstream_outcome import diamond_exact_wire, verify_diamond_owner_preclaim
@@ -463,16 +464,20 @@ def _run_diamond_readonly_diagnostic(db_factory, approved_source, *, github=None
         phase = value
     def log(message):
         emit("pointify-regular-diamond-diagnostic " + message, flush=True)
-    if approved_source != DIAMOND_DIAGNOSTIC_SOURCE:
+    if approved_source != DIAMOND_DIAGNOSTIC_SOURCE or not _valid(public_id, ALIAS):
         return None
     try:
         with gallery_deadline_scope(monotonic() + _READ_SECONDS):
-            stable = _diamond_diagnostic_binding(db_factory())
+            stable, exact_public_id = _diamond_diagnostic_binding(db_factory())
+            if exact_public_id != public_id:
+                raise Unavailable()
             note("native-prepare")
             candidate = prepare_from_committed(db_factory(), stable, enabled=True)
             raw = candidate.dispatch_inputs()["event"]
             note("wire-pin")
-            if not diamond_exact_wire(raw):
+            decoded = json.loads(raw)
+            if (decoded.get("creatorAlias") != HISTORICAL_DIAGNOSTIC_ALIAS
+                    or decoded.get("publicationId") != public_id or not diamond_exact_wire(raw)):
                 raise Unavailable()
             note("claim-current")
             if verify_diamond_owner_preclaim(db_factory(), stable, raw) is not True:
@@ -513,7 +518,16 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
         except Exception:
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
         requested = _is_historical_diagnostic_request(reviewed_alias, revision, targets, diagnostic_source)
-        diamond_requested = _is_diamond_diagnostic_request(reviewed_alias, revision, targets, diamond_source)
+        diamond_public = None
+        if _is_diamond_diagnostic_request(reviewed_alias, revision, targets, diamond_source):
+            try:
+                with gallery_deadline_scope(monotonic() + SECONDS):
+                    _, exact_public = _diamond_diagnostic_binding(db_factory())
+                if sum(target == {"type":"native-regular", "publicId":exact_public} for target in targets) == 1:
+                    diamond_public = exact_public
+            except Exception:
+                # No independently resolved target: neither token nor diagnostic.
+                pass
         try:
             with gallery_deadline_scope(monotonic() + SECONDS):
                 report = read_creator_inventory_scope(db_factory(), reviewed_alias,
@@ -522,12 +536,17 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
             if requested:
                 print("pointify-regular-historical-diagnostic phase=inventory-target-proof result="
                       + _historical_diagnostic_reason(error), flush=True)
-            if diamond_requested:
-                print("pointify-regular-diamond-diagnostic phase=owner-binding result="
+            if diamond_public is not None:
+                print("pointify-regular-diamond-diagnostic phase=inventory-target-proof result="
                       + _historical_diagnostic_reason(error), flush=True)
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
-        if diamond_requested:
-            _run_diamond_readonly_diagnostic(db_factory, diamond_source)
+        if diamond_public is not None:
+            proven = [row for row in report.get("rows", []) if row.get("type") == "native-regular"
+                      and row.get("publicId") == diamond_public and row.get("status") == "verified"]
+            if len(proven) == 1:
+                _run_diamond_readonly_diagnostic(db_factory, diamond_source, diamond_public)
+            else:
+                print("pointify-regular-diamond-diagnostic phase=inventory-target-proof result=not-verified", flush=True)
         if requested:
             if any(row.get("type") == "native-regular" and row.get("publicId") == HISTORICAL_DIAGNOSTIC_PUBLIC_ID
                    and row.get("status") == "verified" for row in report.get("rows", [])):

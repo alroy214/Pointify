@@ -663,6 +663,19 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             lambda: Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()()),
         )
 
+    review_target = current_regular_review if current_review_enabled else None
+    # Temporary synthetic diagnostic: default off and same existing review lane.
+    # No real authorization, database factory, or private data is passed to it.
+    if review_target is not None and os.getenv("POINTIFY_RENDER_REVIEW_EDGE_PROBE_V1") == "1":
+        try:
+            from regular_event_runtime import _enabled
+            from regular_review_edge_probe import configure_review_edge_probe
+            review_target = configure_review_edge_probe(review_target, os.environ,
+                preview_enabled=preview_enabled, review_enabled=_enabled(os.environ, preview_enabled))
+        except Exception:
+            # A dormant or misconfigured probe cannot interrupt the real route.
+            review_target = current_regular_review
+
     app = create_render_wsgi(worker, client if preview_enabled else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
             gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
@@ -673,7 +686,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             creator_guest=creator_guest,
             creator_regular_inventory=creator_inventory if creator_inventory_enabled else None,
             current_regular_event=current_regular_event if exact_regular_receiver_enabled else None,
-            current_regular_review=current_regular_review if current_review_enabled else None,
+            current_regular_review=review_target,
             creator_regular_recovery_asset=creator_recovery_asset if creator_recovery_enabled else None,
             legacy_migration=legacy_migration if migrate_enabled else None,
             legacy_owner_repair=owner_repair if owner_repair_enabled else None)

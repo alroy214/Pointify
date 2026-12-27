@@ -328,21 +328,48 @@ def stage_from_workflow(env, *, before_mutation=None):
                              before_mutation=before_mutation)
 
 
+def _review_check(ok, label):
+    if not ok:
+        # Fixed protocol category only; never log response content, header values or bearer.
+        print("Pointify review response rejected (" + label + ").", flush=True)
+        raise Unavailable()
+
+
 def _post_current_review(token, body, request):
     open_request = request or build_opener(ProxyHandler({}), _NoRedirect()).open
     req = Request(REVIEW_ENDPOINT, method="POST", data=body, headers={
         "Authorization":"Bearer "+token, "Content-Type":"application/json",
         "Accept":"application/json", "Cache-Control":"no-store",
     })
-    with open_request(req, timeout=240) as reply:
-        lengths = reply.headers.get_all("Content-Length", [])
-        _need(reply.status == 200 and reply.geturl() == REVIEW_ENDPOINT
-              and reply.headers.get_content_type() == "application/json"
-              and not reply.headers.get_all("Content-Encoding") and not reply.headers.get_all("Transfer-Encoding")
-              and len(lengths)==1 and re.fullmatch(r"[1-9][0-9]{0,2}", lengths[0]) and int(lengths[0]) <= 256)
-        result_bytes=reply.read(int(lengths[0])+1)
-        _need(type(result_bytes) is bytes and len(result_bytes)==int(lengths[0]) and not reply.read(1))
-    return json.loads(result_bytes, object_pairs_hook=_pairs)
+    try:
+        with open_request(req, timeout=240) as reply:
+            _review_check(reply.status == 200 and reply.geturl() == REVIEW_ENDPOINT, "status-url")
+            _review_check(len(reply.headers.get_all("Content-Type", [])) == 1
+                          and reply.headers.get_content_type() == "application/json"
+                          and not reply.headers.get_all("Content-Encoding"), "media-type")
+            lengths = reply.headers.get_all("Content-Length", [])
+            encodings = reply.headers.get_all("Transfer-Encoding", [])
+            fixed = (not encodings and len(lengths) == 1
+                     and re.fullmatch(r"[1-9][0-9]{0,2}", lengths[0])
+                     and int(lengths[0]) <= 256)
+            chunked = (not lengths and len(encodings) == 1
+                       and encodings[0].strip().lower() == "chunked")
+            _review_check(fixed or chunked, "framing")
+            limit = int(lengths[0]) if fixed else 256
+            result_bytes = reply.read(limit + 1)
+            _review_check(type(result_bytes) is bytes and 1 <= len(result_bytes) <= limit
+                          and (not fixed or len(result_bytes) == limit)
+                          and reply.read(1) == b"", "body-size")
+    except Unavailable:
+        raise
+    except Exception:
+        print("Pointify review response rejected (transport).", flush=True)
+        raise Unavailable() from None
+    try:
+        return json.loads(result_bytes, object_pairs_hook=_pairs)
+    except Exception:
+        print("Pointify review response rejected (json).", flush=True)
+        raise Unavailable() from None
 
 
 def request_exact_phase(env, raw, phase, *, mint=_mint_job_token, request=None):
@@ -359,7 +386,7 @@ def request_exact_phase(env, raw, phase, *, mint=_mint_job_token, request=None):
     body = _json({"wire": wire, "source": source, "runId": run_id, "phase": phase})
     _need(1 <= len(body) <= 1100)
     result = _post_current_review(token, body, request)
-    _need(type(result) is dict and result == {"status": "recorded"})
+    _review_check(type(result) is dict and result == {"status": "recorded"}, "schema")
     return True
 
 
@@ -377,8 +404,8 @@ def request_exact_review(env, raw, commit, *, mint=_mint_job_token, request=None
     body = _json({"wire":wire,"source":source,"commit":commit,"runId":run_id})
     _need(1 <= len(body) <= 1100)
     result = _post_current_review(token, body, request)
-    _need(type(result) is dict and set(result)=={"status","number"} and result["status"]=="review_created"
-          and type(result["number"]) is int and result["number"]>0)
+    _review_check(type(result) is dict and set(result)=={"status","number"} and result["status"]=="review_created"
+                  and type(result["number"]) is int and result["number"]>0, "schema")
     return result["number"]
 
 

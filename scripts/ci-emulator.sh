@@ -40,8 +40,12 @@ adb shell wm density 240
 if [[ "$api" == 31 ]]; then
     gradle_suite tablet -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.StudioNavigationTest
 else
-    adb shell pm clear com.alroy.pointify
-    adb shell pm clear com.alroy.pointify.test
+    if [[ "$api" == 29 ]]; then
+        bash scripts/ci-emulator-api29-handoff.sh
+    else
+        adb shell pm clear com.alroy.pointify
+        adb shell pm clear com.alroy.pointify.test
+    fi
     python3 scripts/ci-instrumentation.py tablet
 fi
 

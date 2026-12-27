@@ -110,7 +110,7 @@ class CurrentReviewTest(unittest.TestCase):
         return response
 
     def request(self, *, override=None, enabled=True, mounted=True, record=None, authorize=None,
-                github=None, create_override=None, db=None, provide_writer=True):
+                github=None, create_override=None, db=None, provide_writer=True, authorize_prewrite=None):
         now=int(time())
         claims=receiver._claims(self.value)|{"iss":ISSUER,"aud":receiver.EVENT_WRITER_AUDIENCE,"iat":now-1,"nbf":now-1,"exp":now+300}|(override or {})
         token=jwt.encode(claims,self.key,algorithm="RS256",headers={"kid":"fixture-key"})
@@ -120,7 +120,8 @@ class CurrentReviewTest(unittest.TestCase):
             return create_normal_review(observe,enabled=enabled,open_request=self.transport,load_key=lambda:b"fake",sign=lambda *a,**kw:"assertion")
         app=receiver.make_current_review_receiver(lambda:db,self.jwks,enabled=enabled,github=github or self,native=self.native,create=create_override or create,
             authorize_review=authorize or (lambda *args: True), write_db_factory=(lambda _:db) if provide_writer else None,
-            **({"record":record} if record is not None else {}))
+            **(( {"record":record} if record is not None else {}) |
+               ({"authorize_prewrite":authorize_prewrite} if authorize_prewrite is not None else {})))
         self.assertEqual(CURRENT_REGULAR_REVIEW, receiver.ROUTE)
         router=create_render_wsgi(lambda *_: self.fail("wrong route"),
             gallery=lambda *_: self.fail("generic gallery fallback"),
@@ -785,6 +786,111 @@ class CurrentReviewTest(unittest.TestCase):
         self.main=self.source
         self.new[receiver.INDEX]+="unexpected\n"
         self.assertEqual(self.request()[0],"503 Service Unavailable")
+        self.assertEqual(self.calls,[])
+
+    def test_prewrite_contents_lane_requires_exact_signed_read_only_grant(self):
+        raw = receiver.canonical(self.wire)
+        self.value={"wire":self.wire,"source":self.source,"runId":"123","phase":"prewrite_failed"}
+        env=receiver.SCOPE|{receiver.CURRENT_CONTENTS_READ_V1:"1"}
+        seen, checked, recorded=[], [], []
+        token="ghs_"+"P"*40
+        self.assets_rows=[]
+        remaining="100"
+        def fake(req,timeout):
+            url=req.full_url
+            seen.append((req.get_method(),url))
+            headers={"X-RateLimit-Resource":"core","X-RateLimit-Limit":"5000","X-RateLimit-Remaining":remaining}
+            if url==INSTALL:
+                self.assertEqual(json.loads(req.data),{"repository_ids":[REPO_ID],"permissions":{"contents":"read"}})
+                result={"token":token,"permissions":{"contents":"read","metadata":"read"},"repositories":[{"id":REPO_ID,"full_name":REPOSITORY}]};status=201
+            else:
+                self.assertEqual(req.get_method(),"GET")
+                self.assertEqual(req.get_header("Authorization"),"Bearer "+token)
+                path=url[len(receiver.REPO):]
+                status=200
+                if path=="/git/ref/heads/main":result={"ref":"refs/heads/main","object":{"type":"commit","sha":self.source}}
+                elif path=="/git/ref/heads/"+self.branch:
+                    if not getattr(self,"branch_exists",False):raise receiver.HTTPError(url,404,"missing",headers,BytesIO())
+                    result={"present":True}
+                elif path=="/releases/tags/community-cursor-library":result={"id":10,"tag_name":"community-cursor-library","draft":False}
+                elif path=="/releases/10/assets?per_page=100":result=self.assets(10)
+                elif path.startswith("/contents/"):
+                    name,ref=path[len("/contents/"):].split("?ref=")
+                    self.assertIn(name,{receiver.INDEX,receiver.LEDGER,receiver.EVENTS,self.creator,self.detail})
+                    self.assertEqual(ref,self.source)
+                    text=self.old.get(name)
+                    if text is None:raise receiver.HTTPError(url,404,"missing",headers,BytesIO())
+                    data=text.encode("utf-8")
+                    result={"type":"file","path":name,"encoding":"base64","size":len(data),
+                            "sha":sha1(b"blob "+str(len(data)).encode("ascii")+b"\0"+data).hexdigest(),"content":b64encode(data).decode("ascii")}
+                else:self.fail("unexpected prewrite scoped read")
+            reply=BytesIO(json.dumps(result).encode("ascii"));reply.status=status;reply.headers=headers;reply.geturl=lambda:url
+            return reply
+        def make(e=env):return receiver.PublicGithub(request=fake,historical_env=e,load_key=lambda:b"synthetic",clock=lambda:1000)
+        real_sign=jwt.encode
+        def sign(payload,key,*args,**kwargs):
+            return "synthetic-assertion" if payload.get("iss")==receiver.APP_ID else real_sign(payload,key,*args,**kwargs)
+        def authorize(db,wire,source,run):
+            self.assertEqual((wire,source,run),(raw,self.source,"123"));checked.append(run);return True
+        def record(db,wire,source,run,phase):
+            recorded.append((wire,source,run,phase));return True
+        with patch.object(receiver.jwt,"encode",side_effect=sign):
+            for overrides in ({"run_id":"124"},{"sha":"f"*40},{"actor_id":"1"}):
+                self.assertEqual(self.request(github=make(),record=record,authorize_prewrite=authorize,override=overrides)[0],"403 Forbidden")
+            self.assertEqual((checked,seen,recorded),([],[],[]))
+            self.assertEqual(self.request(github=make(),record=record,authorize_prewrite=lambda *args:False)[0],"503 Service Unavailable")
+            self.assertEqual((seen,recorded),([],[]))
+            for bad in (env|{receiver.CURRENT_CONTENTS_READ_V1:"true"},env|{"RENDER_SERVICE_ID":"wrong"}):
+                self.assertEqual(self.request(github=make(bad),record=record,authorize_prewrite=authorize)[0],"503 Service Unavailable")
+            self.assertEqual((seen,recorded),([],[]))
+            self.assertEqual(self.request(github=make(),record=record,authorize_prewrite=authorize),("200 OK",{"status":"recorded"}))
+            self.assertEqual(recorded,[(raw,self.source,"123","prewrite_failed")])
+            self.assertEqual(sum(url==INSTALL for _,url in seen),1)
+            self.branch_exists=True
+            self.assertEqual(self.request(github=make(),record=record,authorize_prewrite=authorize)[0],"503 Service Unavailable")
+            self.branch_exists=False;remaining="0"
+            self.assertEqual(self.request(github=make(),record=record,authorize_prewrite=authorize)[0],"503 Service Unavailable")
+            self.assertEqual(len(recorded),1)
+
+    def test_diamond_terminal_proof_requires_old_and_new_refs_and_exact_run(self):
+        raw=receiver.canonical(self.wire)
+        path="/actions/runs/"+receiver.DIAMOND_RUN_ID
+        oldref="/git/ref/heads/automation/community-typed-event-"+receiver.DIAMOND_SOURCE+"-"+self.locator.wake()
+        newref="/git/ref/heads/"+self.branch
+        run={"id":int(receiver.DIAMOND_RUN_ID),"run_number":9,"run_attempt":1,"event":"workflow_dispatch",
+             "status":"completed","conclusion":"failure","head_branch":"main","head_sha":receiver.DIAMOND_SOURCE,
+             "path":".github/workflows/community-cursor-library-event.yml","actor":{"id":int(ACTOR_ID),"login":"pointify-gallery-events[bot]"},
+             "triggering_actor":{"id":int(ACTOR_ID)},"repository":{"id":REPO_ID},"head_repository":{"id":REPO_ID}}
+        expected={"prove-dispatch":(161197260706,"success"),"stage-and-review-current-regular":(161197398312,"failure"),
+                  "stage-public-gallery":(161197399627,"skipped"),"plan-typed-regular-candidate":(161197400132,"skipped")}
+        jobs=[{"name":name,"id":ident,"run_id":int(receiver.DIAMOND_RUN_ID),"status":"completed","conclusion":conclusion}
+              for name,(ident,conclusion) in expected.items()]
+        present=set()
+        def get(p,*,missing=False):
+            if p==path:return run
+            if p==path+"/attempts/1/jobs?per_page=100":return {"total_count":len(jobs),"jobs":jobs}
+            if p in (oldref,newref) and missing:return {"present":True} if p in present else None
+            self.fail("unexpected exact read")
+        def begin(wire,source,receipt):self.assertEqual((wire,source,receipt),(raw,self.source,self.receipt))
+        with patch.object(receiver,"diamond_exact_wire",side_effect=lambda value:value==raw), patch.object(self,"get",side_effect=get), patch.object(self,"begin_diamond_actions",side_effect=begin,create=True), patch.object(self,"require_remaining",return_value=None):
+            with self.assertRaises(ValueError):receiver.prove_diamond_begin_failure_absence(raw,self.source,self.native,self)
+            self.assets_rows=[]
+            postcheck=receiver.prove_diamond_begin_failure_absence(raw,self.source,self.native,self)
+            self.assertTrue(postcheck())
+            for target in (oldref,newref):
+                present.add(target)
+                with self.assertRaises(ValueError):postcheck()
+                present.clear()
+            for field,bad in (("status","in_progress"),("run_attempt",2),("head_sha","f"*40),("actor",{"id":0,"login":"other"})):
+                prior=run[field];run[field]=bad
+                with self.assertRaises(ValueError):receiver.prove_diamond_begin_failure_absence(raw,self.source,self.native,self)
+                run[field]=prior
+            jobs[1]["id"]=0
+            with self.assertRaises(ValueError):postcheck()
+            jobs[1]["id"]=161197398312
+            self.main="f"*40
+            with self.assertRaises(ValueError):postcheck()
+            with self.assertRaises(ValueError):receiver.prove_diamond_begin_failure_absence(raw,receiver.DIAMOND_SOURCE,self.native,self)
         self.assertEqual(self.calls,[])
 
     def test_ordinary_contents_postgrant_exact_proof_and_no_fallback(self):

@@ -9,6 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from library_release_assets import MAX_TOTAL, Unavailable
+from expert_library_attribution_contract import expert_proof_commitment
 from prepare_regular_gallery_workflow import REF, REPO, REPO_ID, _mint_job_token
 from read_public_cursor_library import (
     MAX_MANIFEST_BYTES, ORIGIN, CatalogReply, ManifestReply, _catalog, _metadata,
@@ -178,17 +179,37 @@ def _section(read):
     return _take(read, length)
 
 
-def _bundle(read, advertised, *, capture=False):
+def _manifest_metadata(raw, *, expert_attribution=False):
+    if not expert_attribution:
+        revision, expected = _metadata(ManifestReply(ORIGIN, raw))
+        return revision, expected, None
+    value = json.loads(raw, object_pairs_hook=_pairs)
+    if (type(value) is not dict or value.keys() != {"schema", "revision", "assets", "expertProofCommitment"}
+            or type(value["schema"]) is not int or value["schema"] != 2
+            or type(value["expertProofCommitment"]) is not str
+            or re.fullmatch(r"[a-f0-9]{64}", value["expertProofCommitment"]) is None
+            or json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii") != raw):
+        raise Unavailable()
+    legacy = json.dumps({"schema": 1, "revision": value["revision"], "assets": value["assets"]},
+                        sort_keys=True, separators=(",", ":")).encode("ascii")
+    revision, expected = _metadata(ManifestReply(ORIGIN, legacy))
+    return revision, expected, value["expertProofCommitment"]
+
+
+def _bundle(read, advertised, *, capture=False, expert_attribution=False):
     if _take(read, len(_MAGIC)) != _MAGIC:
         raise Unavailable()
     raw_manifest = _section(read)
-    revision, expected = _metadata(ManifestReply(ORIGIN, raw_manifest))
+    revision, expected, commitment = _manifest_metadata(raw_manifest, expert_attribution=expert_attribution)
     raw_catalog = _section(read)
     value = json.loads(raw_catalog, object_pairs_hook=_pairs)
-    if (type(value) is not dict or value.keys() != {"schema", "revision", "regular", "expert"}
-            or type(value["schema"]) is not int or value["schema"] != 1 or value["revision"] != revision):
+    keys = {"schema", "revision", "regular", "expert"} | ({"expertProof"} if expert_attribution else set())
+    if (type(value) is not dict or value.keys() != keys or type(value["schema"]) is not int
+            or value["schema"] != (2 if expert_attribution else 1) or value["revision"] != revision):
         raise Unavailable()
     regular, expert = _catalog(CatalogReply(ORIGIN, value["regular"], value["expert"]), revision, expected)
+    if expert_attribution and (not capture or expert_proof_commitment(expert, value["expertProof"]) != commitment):
+        raise Unavailable()
     if advertised != _PREFIX_BYTES + len(raw_manifest) + len(raw_catalog) + sum(n for n, _ in expected.values()):
         raise Unavailable()
     assets = {} if capture else None
@@ -209,11 +230,13 @@ def _bundle(read, advertised, *, capture=False):
         if assets is not None:
             assets[name] = bytes(payload)
     result = (len(regular["rows"]), len(expert["rows"]), len(expected)) if assets is None else (regular, expert, assets)
+    if expert_attribution:
+        result = (*result, value["expertProof"], commitment)
     return raw_manifest, result
 
 
 def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUDIENCE, note=lambda _: None,
-                           defer_initial_refresh=False):
+                           defer_initial_refresh=False, expert_attribution=False):
     if any(env.get(key) != value for key, value in job_identity.items()):
         note("workflow-identity")
         raise Unavailable()
@@ -224,7 +247,7 @@ def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUD
         note("render-bundle-proof")
         manifest, result = _checked_get(
             _BUNDLE, token, bound=_MAX_BUNDLE, deadline=deadline,
-            consume=lambda read, length: _bundle(read, length, capture=capture),
+            consume=lambda read, length: _bundle(read, length, capture=capture, expert_attribution=expert_attribution),
         )
 
         def assert_fresh():
@@ -233,10 +256,10 @@ def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUD
                 fresh = _checked_get(_MANIFEST, token, bound=MAX_MANIFEST_BYTES, deadline=deadline, consume=_take)
                 if manifest != fresh:
                     try:
-                        actual, _ = _metadata(ManifestReply(ORIGIN, fresh))
+                        actual, _, _ = _manifest_metadata(fresh, expert_attribution=expert_attribution)
                     except Exception:
                         raise _FreshUnavailable("render-manifest-invalid") from None
-                    expected, _ = _metadata(ManifestReply(ORIGIN, manifest))
+                    expected, _, _ = _manifest_metadata(manifest, expert_attribution=expert_attribution)
                     raise _FreshUnavailable("render-manifest-revision-changed" if actual != expected
                                             else "render-manifest-same-revision-different-bytes")
             except _FreshUnavailable as error:

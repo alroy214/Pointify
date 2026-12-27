@@ -1,19 +1,19 @@
 name: Pointify review transport diagnostic fixtures
 on:
   push:
-    branches: [review/regular-review-http-framing]
+    branches: [review/regular-receipt-framing]
     paths: [.github/workflows/review-regular-transport-fixtures.yml]
 permissions:
   contents: read
 jobs:
   exact-transport-fixture:
-    if: github.repository == 'alroy214/Pointify' && github.event_name == 'push' && github.ref == 'refs/heads/review/regular-review-http-framing' && github.run_attempt == 1 && github.event.before == '78b267e0fd01ef3dc251196ece110cc9ee1d014b'
+    if: github.repository == 'alroy214/Pointify' && github.event_name == 'push' && github.ref == 'refs/heads/review/regular-receipt-framing' && github.run_attempt == 1 && github.event.before == '87c9f8045f8754be25bf37aaf858612543ee56b3'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 78b267e0fd01ef3dc251196ece110cc9ee1d014b
+          ref: 87c9f8045f8754be25bf37aaf858612543ee56b3
           persist-credentials: false
       - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
         with:
@@ -25,11 +25,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "78b267e0fd01ef3dc251196ece110cc9ee1d014b" ]]
-          sha256sum scripts/stage_typed_regular_candidate.py scripts/test_stage_typed_regular_candidate.py scripts/current_regular_review_framing.py scripts/test_current_regular_review_framing.py
+          [[ "$(git rev-parse HEAD)" == "87c9f8045f8754be25bf37aaf858612543ee56b3" ]]
+          sha256sum scripts/stage_typed_regular_candidate.py scripts/test_stage_typed_regular_candidate.py scripts/current_regular_review_framing.py scripts/test_current_regular_review_framing.py scripts/plan_typed_regular_gallery_event.py scripts/test_plan_typed_regular_gallery_event.py
           python_bin="$(command -v python)"
           fixture_home="$RUNNER_TEMP/pointify-review-transport-fixture"
           mkdir -p "$fixture_home"
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$PWD/scripts:$PWD/prototypes/expert-community-publisher" PYTHONNOUSERSITE=1 \
-            "$python_bin" -B -m unittest -v test_stage_typed_regular_candidate test_current_regular_review_framing
+            "$python_bin" -B -m unittest -v test_stage_typed_regular_candidate test_current_regular_review_framing test_plan_typed_regular_gallery_event

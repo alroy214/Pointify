@@ -54,7 +54,7 @@ class StrictRawReceiptFramingTest(base.TriangleContinuationContractTest):
             "html_url": "https://github.com/" + dispatch.sender.REPOSITORY + "/actions/runs/" + run}
         self.body = json.dumps(self.value).encode("ascii")
 
-    def binding(self, data, *, clean_eof=False, url=None):
+    def raw_binding(self, data, *, clean_eof=False, url=None):
         return dispatch._receipt_from_complete_wire(data, self.raw,
             received_url=dispatch.sender.DISPATCH if url is None else url, clean_eof=clean_eof)
 
@@ -62,12 +62,12 @@ class StrictRawReceiptFramingTest(base.TriangleContinuationContractTest):
         first, last = self.body[:13], self.body[13:]
         payloads = [fixed(self.body), chunked([first, last]), chunked([self.body],
             tail=b"0\r\nX-Trace: fixture\r\n\r\n", fields=[(b"Trailer", b"X-Trace")])]
-        binding = self.binding(payloads[0])
+        binding = self.raw_binding(payloads[0])
         for frame in payloads:
             with self.subTest(frame_size=len(frame)):
                 self.assertEqual(stdlib_body(frame), self.body)
                 self.assertEqual(framing.parse_complete_http_response(frame), self.body)
-                self.assertEqual(self.binding(frame), binding)
+                self.assertEqual(self.raw_binding(frame), binding)
         self.assertEqual(binding.identity, self.run)
         self.assertNotIn(self.companion, self.db.rows)
         self.check_original()
@@ -80,7 +80,7 @@ class StrictRawReceiptFramingTest(base.TriangleContinuationContractTest):
             frame = chunked([self.body], tail=tail)
             self.assertEqual(stdlib_body(frame), self.body)
             with self.assertRaises(ValueError):
-                self.binding(frame)
+                self.raw_binding(frame)
 
     def test_strict_chunk_rejections(self):
         payload = self.body
@@ -123,20 +123,20 @@ class StrictRawReceiptFramingTest(base.TriangleContinuationContractTest):
         frame = wire(self.body, [(b"Connection", b"close")])
         self.assertEqual(stdlib_body(frame), self.body)
         with self.assertRaises(ValueError):
-            self.binding(frame)
-        self.assertEqual(self.binding(frame, clean_eof=True), self.binding(fixed(self.body)))
+            self.raw_binding(frame)
+        self.assertEqual(self.raw_binding(frame, clean_eof=True), self.raw_binding(fixed(self.body)))
         for bad in (wire(self.body), wire(self.body, [(b"Connection", b"keep-alive")]),
                     wire(self.body, [(b"Connection", b"close"), (b"Connection", b"close")]),
                     wire(b"x" * (framing.MAX_BODY + 1), [(b"Connection", b"close")])):
             with self.assertRaises(ValueError):
                 framing.parse_complete_http_response(bad, clean_eof=True)
         with self.assertRaises(ValueError):
-            self.binding(fixed(self.body), url="https://example.invalid")
+            self.raw_binding(fixed(self.body), url="https://example.invalid")
         for value in (self.value | {"workflow_run_id": True}, self.value | {"html_url": "https://example.invalid"}):
             with self.assertRaises(ValueError):
-                self.binding(chunked([json.dumps(value).encode()]))
+                self.raw_binding(chunked([json.dumps(value).encode()]))
         with self.assertRaises(ValueError):
-            self.binding(chunked([b'{"workflow_run_id":1,"workflow_run_id":2}']))
+            self.raw_binding(chunked([b'{"workflow_run_id":1,"workflow_run_id":2}']))
         self.assertNotIn(self.companion, self.db.rows)
         self.check_original()
 

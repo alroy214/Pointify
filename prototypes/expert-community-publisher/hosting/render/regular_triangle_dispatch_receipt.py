@@ -15,11 +15,12 @@ import gallery_event_app_sender as sender
 import gallery_event_review_receiver as receiver
 import regular_downstream_outcome as original
 import regular_triangle_continuation_contract as contract
+from regular_triangle_dispatch_framing import MAX_BODY, parse_complete_http_response
 from regular_event_v2_adapter import RegularEvent
 from regular_gallery_dispatch import _NoRedirect
 
 API_VERSION = "2026-03-10"
-MAX_RECEIPT = 2048
+MAX_RECEIPT = MAX_BODY
 
 
 def _need(ok):
@@ -62,6 +63,22 @@ def _receipt(response, raw):
     length = int(lengths[0])
     body = response.read(length + 1)
     _need(type(body) is bytes and len(body) == length and response.read(1) == b"")
+    return _binding_from_body(body, raw)
+
+
+def _receipt_from_complete_wire(data, raw, *, received_url, clean_eof=False):
+    """Inert seam for a future reviewed fixed-host TLS transport only.
+
+    Not used by dispatch_once: the deployed-style urllib path still rejects
+    chunked/close-delimited input because it cannot prove raw framing.
+    No actual transport, caller-supplied endpoint, or callback binding here.
+    """
+    _need(received_url == sender.DISPATCH)
+    return _binding_from_body(parse_complete_http_response(data, clean_eof=clean_eof), raw)
+
+
+def _binding_from_body(body, raw):
+    _need(type(body) is bytes and 0 < len(body) <= MAX_RECEIPT)
     value = json.loads(body.decode("utf-8"), object_pairs_hook=_pairs)
     _need(type(value) is dict and set(value) == {"workflow_run_id", "run_url", "html_url"}
           and type(value["workflow_run_id"]) is int)

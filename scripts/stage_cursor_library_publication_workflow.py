@@ -95,6 +95,11 @@ def stage_from_workflow(env):
     if operation != "recover-legacy-reviewed-two" and (env.get("POINTIFY_LIBRARY_REVIEWED_REVISION")
             or env.get("POINTIFY_LIBRARY_REVIEWED_LEGACY_LIFT")):
         raise WriterUnavailable("writer-identity")
+    expert_v2 = env.get("POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2", "")
+    if expert_v2 and (operation != "refresh-public" or wake or expert_v2 != commit
+            or env.get("GITHUB_WORKFLOW_SHA") != commit or env.get("GITHUB_ACTOR") != "alroy214"
+            or env.get("GITHUB_RUN_ATTEMPT") != "1"):
+        raise WriterUnavailable("writer-identity")
     selected = _reviewed_selection(env, commit, operation, wake)
     phase = "oidc-request"
 
@@ -122,15 +127,21 @@ def stage_from_workflow(env):
         # Separately pinned Render identity supplies only read-only bytes and fresh proof.
         captured, assert_fresh = _open_verified_session(
             env, capture=True, job_identity=WRITER_ID, audience=AUDIENCE, note=note,
-            defer_initial_refresh=True,
+            defer_initial_refresh=True, **({"expert_attribution": True} if expert_v2 else {}),
         )
         if operation == "refresh-public":
             # A dispatch merely wakes this existing owner-protected job. All
             # eligibility comes from the independently verified full projection.
             note("github-public-refresh")
             candidate = ManagedPublicCandidate(GitHub(token, commit), commit, open_review=False)
+            extras = {}
+            if expert_v2:
+                regular, expert, assets, proof, commitment = captured
+                captured = (regular, expert, assets)
+                extras["expert_attribution"] = (proof, commitment)
             result, count = refresh_existing_public_library(
                 captured, assert_fresh=assert_fresh, candidate=candidate, release=ManagedPublicRelease(token), note=note,
+                **extras,
             )
             return "refresh", result, count
 

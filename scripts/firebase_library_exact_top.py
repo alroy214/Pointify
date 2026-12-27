@@ -295,7 +295,8 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
 
 
 def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None,
-                                read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None):
+                                read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None,
+                                expert_attribution_v2=False):
     """Return complete library source evidence plus intended assets, in memory only.
 
     Release-confirmed asset digests are separate evidence; the payload map here
@@ -307,6 +308,7 @@ def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, n
         db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True, note=note,
         read_legacy_assets=read_legacy_assets, guest_read=guest_read, expert_guest_read=expert_guest_read,
         read_legacy_asset_batch=read_legacy_asset_batch, discovery_factory=discovery_factory,
+        expert_attribution_v2=expert_attribution_v2,
     )
 
 
@@ -401,8 +403,9 @@ def _discover_guest_scope(db, check, *, include_regular):
 
 
 def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
-            read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None):
-    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None, expert_attribution_v2=False):
+    if (type(expert_attribution_v2) is not bool or (expert_attribution_v2 and (not whole or discovery_factory is None))
+            or enabled is not True or getattr(db, "prefix", None) != PREFIX
             or (read_legacy_assets is not None and (not whole or not callable(read_legacy_assets)))
             or (read_legacy_asset_batch is not None and (not whole or not callable(read_legacy_asset_batch)
                                                         or read_legacy_assets is not None))
@@ -478,7 +481,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             check()
         expert_ids = tuple(ident for _, kind, _, ident, _ in eligible if kind == "expert") if whole else ()
         expert_rows = _expert_rows(db, tx, expert_ids, check, timing=timing) if whole else None
-        result, revisions = [], []
+        result, revisions, attribution_items = [], [], []
         total_bytes = 0
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
             check()
@@ -488,6 +491,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
                 if kind == "expert":
                     item = _exact_expert(db, tx, source, ident, opaque, published,
                                          found=next(expert_rows) if whole else None)
+                    if expert_attribution_v2:
+                        attribution_items.append((source, item))
                     if ident in legacy_expert:
                         if bracketed and discovered_experts.get(ident) != source:
                             raise Unavailable()
@@ -527,6 +532,10 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         if len({item.stem for item in result}) != len(result):
             raise Unavailable()
         value = _library_evidence(result) if whole else PrivateExactGallerySnapshot(tuple(result), tuple(revisions))
+        if expert_attribution_v2:
+            from firebase_library_expert_attribution_producer import collect_expert_attribution
+            proof = collect_expert_attribution(db, tx, tuple(attribution_items), check, enabled=True)
+            value = (*value, proof)
         note("transaction-close")
         return (value, tuple(legacy.values()), tuple(legacy_expert.items())), []
 

@@ -95,7 +95,16 @@ def _enumerate(db, tx, alias, check):
         check()
         stable_key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
         paths.extend((("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable_key)))
-    bindings = db.read(tx, *paths, mask=["schema"], require_complete=True) if paths else ()
+    # Keep paired head/stable probes within the existing sixteen-document
+    # catalog bound as well, even when all ten native slots are occupied.
+    bindings = []
+    for offset in range(0, len(paths), 16):
+        check()
+        batch = paths[offset:offset + 16]
+        found = db.read(tx, *batch, mask=["schema"], require_complete=True)
+        if len(found) != len(batch):
+            raise Unavailable()
+        bindings.extend(found)
     if len(bindings) != len(paths):
         raise Unavailable()
     for (ident, version, published), head, stable in zip(sources, bindings[::2], bindings[1::2], strict=True):

@@ -146,7 +146,7 @@ class AtomicExpertProducerTest(unittest.TestCase):
                     clock = iter((0, 51))
                     with self.assertRaises(Unavailable):
                         stage_expert_attribution_v2(RawFixture(source, enabled=False), cutoff=CUTOFF,
-                                                    enabled=True, clock=lambda:next(clock), discovery_factory=lambda:raw)
+                                                    enabled=True, clock=lambda:next(clock, 51), discovery_factory=lambda:raw)
                 else:
                     with self.assertRaises(Unavailable):
                         stage(raw, source)

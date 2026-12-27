@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - lane: atomic-producer
-            source: efe61d0139822b95958534c0fc0391994fc52dbb
+            source: eeca2e77082eac4f8bea767e0ce7f85eea8ff485
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

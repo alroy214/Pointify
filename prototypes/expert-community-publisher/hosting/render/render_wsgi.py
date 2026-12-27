@@ -19,6 +19,7 @@ CREATOR_REGULAR_RECOVERY_ASSET = "/api/expert/v2/gallery/library-creator-regular
 LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gallery/library-asset",
                  "/api/expert/v2/gallery/library-catalog", "/api/expert/v2/gallery/library-bundle")
 _CREATOR_GUEST_RUNTIME = "POINTIFY_RENDER_CREATOR_PORTFOLIO_GUEST_V1"
+_EXPERT_CREATOR_SOURCE_ALIAS = "POINTIFY_RENDER_EXPERT_CREATOR_SOURCE_ALIAS_V1"
 _LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1"
 _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
@@ -661,6 +662,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         from creator_portfolio_guest import make_creator_guest_wsgi
         creator_guest = make_creator_guest_wsgi(
             lambda: Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()()),
+            enable_source_alias=(creator_guest_runtime and os.getenv(_EXPERT_CREATOR_SOURCE_ALIAS) == "1"),
         )
 
     app = create_render_wsgi(worker, client if preview_enabled else None,

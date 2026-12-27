@@ -344,22 +344,26 @@ def _post_current_review(token, body, request):
     try:
         with open_request(req, timeout=240) as reply:
             _review_check(reply.status == 200 and reply.geturl() == REVIEW_ENDPOINT, "status-url")
-            _review_check(len(reply.headers.get_all("Content-Type", [])) == 1
-                          and reply.headers.get_content_type() == "application/json"
-                          and not reply.headers.get_all("Content-Encoding"), "media-type")
+            _review_check(reply.headers.get_content_type() == "application/json", "media-type")
+            _review_check(not reply.headers.get_all("Content-Encoding"), "content-encoding")
             lengths = reply.headers.get_all("Content-Length", [])
             encodings = reply.headers.get_all("Transfer-Encoding", [])
-            fixed = (not encodings and len(lengths) == 1
-                     and re.fullmatch(r"[1-9][0-9]{0,2}", lengths[0])
-                     and int(lengths[0]) <= 256)
-            chunked = (not lengths and len(encodings) == 1
-                       and encodings[0].strip().lower() == "chunked")
-            _review_check(fixed or chunked, "framing")
-            limit = int(lengths[0]) if fixed else 256
+            # Preserve the frozen fixed-length response contract. The stdlib
+            # decoder does not prove complete chunk/trailer framing; never read
+            # or accept a transfer-encoded response here.
+            if encodings:
+                _review_check(not lengths, "ambiguous-framing")
+                _review_check(len(encodings) == 1 and encodings[0].strip().lower() == "chunked",
+                              "unsupported-transfer-encoding")
+                _review_check(False, "chunked-framing")
+            _review_check(len(lengths) == 1, "content-length-count")
+            _review_check(re.fullmatch(r"[1-9][0-9]{0,2}", lengths[0])
+                          and int(lengths[0]) <= 256, "content-length-invalid")
+            limit = int(lengths[0])
             result_bytes = reply.read(limit + 1)
-            _review_check(type(result_bytes) is bytes and 1 <= len(result_bytes) <= limit
-                          and (not fixed or len(result_bytes) == limit)
-                          and reply.read(1) == b"", "body-size")
+            # read(1) observes decoded response exhaustion, not raw socket EOF.
+            _review_check(type(result_bytes) is bytes and len(result_bytes) == limit
+                          and not reply.read(1), "body-size")
     except Unavailable:
         raise
     except Exception:

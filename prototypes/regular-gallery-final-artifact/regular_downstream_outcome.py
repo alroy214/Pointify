@@ -35,6 +35,11 @@ TRIANGLE_STEM = "cursor-99e0396084779d69d0be7486ebe3206e0ee70dd68822a92311284b47
 TRIANGLE_PNG = "114d53b464193dbccf4353551d1449bb869e7b0dcfc844201fc3e4e1a1fbfe22"
 TRIANGLE_PROFILE = "4a8de7ef03ca8a701e48ee605ff3c9f0e523bd54aa3279fb4badde17fb7cca2a"
 
+# Exact terminal Run9, whose begun outcome was verified before any mutation grant.
+DIAMOND_RUN_ID = "52130894614"
+DIAMOND_SOURCE = "a787a7533f72f89e510897c6404785acc46a663a"
+DIAMOND_WIRE_KEY = "dd75474bd43b03ad505acccd43c76c457e64e7d3bc03d4e3fe5957c3e0e0f906"
+
 
 def _need(value):
     if not value:
@@ -56,7 +61,8 @@ def _key(raw):
 
 def _row(value, key):
     fields = {"schema", "wireHash", "firstRunId", "firstSource", "runId", "source", "attempt", "phase"}
-    _need(type(value) is dict and set(value) in (fields, fields | {"historicalNextSource"}, fields | {"triangleNextSource"})
+    _need(type(value) is dict and set(value) in (fields, fields | {"historicalNextSource"}, fields | {"triangleNextSource"},
+                                                   fields | {"diamondNextSource"})
           and type(value["schema"]) is int
           and value["schema"] == 1 and value["wireHash"] == key
           and _run(value["firstRunId"]) and _run(value["runId"])
@@ -73,6 +79,12 @@ def _row(value, key):
               and value["firstRunId"] == TRIANGLE_RUN_ID and value["firstSource"] == TRIANGLE_SOURCE
               and (value["phase"] == "redrive_claimed" if value["attempt"] == 1
                    else value["source"] == value["triangleNextSource"]))
+    if "diamondNextSource" in value:
+        _need(key == DIAMOND_WIRE_KEY and _sha(value["diamondNextSource"])
+              and value["diamondNextSource"] != DIAMOND_SOURCE
+              and value["firstRunId"] == DIAMOND_RUN_ID and value["firstSource"] == DIAMOND_SOURCE
+              and (value["phase"] == "redrive_claimed" if value["attempt"] == 1
+                   else value["source"] == value["diamondNextSource"]))
     if value["attempt"] == 1:
         _need(value["runId"] == value["firstRunId"] and value["source"] == value["firstSource"]
               and value["phase"] != "failed_final")
@@ -94,7 +106,7 @@ def transition(before, key, source, run_id, phase):
     if prior["phase"] == "redrive_claimed":
         _need(phase == "begun" and int(run_id) > int(prior["runId"])
               and all(field not in prior or source == prior[field]
-                      for field in ("historicalNextSource", "triangleNextSource")))
+                      for field in ("historicalNextSource", "triangleNextSource", "diamondNextSource")))
         return prior | {"runId": run_id, "source": source, "attempt": 2, "phase": "begun"}
     _need(prior["runId"] == run_id and prior["source"] == source)
     if prior["phase"] == phase:
@@ -158,6 +170,46 @@ def record_verified_workflow_phase(db, raw, source, run_id, phase):
             return True, []
         change = db.write(path, desired, exists=False) if row is None else db.write(path, desired, version=row.version)
         return True, [change]
+    return db.transact(write)
+
+
+def verify_prewrite_failure_grant(db, raw, source, run_id):
+    """Read-only eligibility before scoped absence proof; never grants mutation."""
+    key = _key(raw)
+    def read(tx):
+        _current(db, tx, raw)
+        row, = db.read(tx, (COLLECTION, key), require_complete=True)
+        _need(row is not None)
+        prior = _row(row.fields, key)
+        _need(prior["source"] == source and prior["runId"] == run_id
+              and prior["phase"] in ("begun", "prewrite_failed"))
+        return True, []
+    return db.transact(read, read_only=True)
+
+
+def diamond_exact_wire(raw):
+    return _key(raw) == DIAMOND_WIRE_KEY
+
+
+def claim_verified_diamond_owner_redrive(db, stable, raw, approved_source):
+    """One exact existing begun-row claim, only after verified terminal Run9 absence."""
+    _need(type(stable) is str
+          and re.fullmatch(r"[a-f0-9]{64}", stable) is not None
+          and _sha(approved_source) and approved_source != DIAMOND_SOURCE
+          and diamond_exact_wire(raw))
+    key = _key(raw)
+    path = (COLLECTION, key)
+    def write(tx):
+        event = _current(db, tx, raw, expected_stable=stable)
+        row, = db.read(tx, path, require_complete=True)
+        _need(row is not None)
+        prior = _row(row.fields, key)
+        _need(prior == {"schema": 1, "wireHash": key, "firstRunId": DIAMOND_RUN_ID,
+                         "firstSource": DIAMOND_SOURCE, "runId": DIAMOND_RUN_ID,
+                         "source": DIAMOND_SOURCE, "attempt": 1, "phase": "begun"})
+        consumed = prior | {"phase": "redrive_claimed", "diamondNextSource": approved_source}
+        _row(consumed, key)
+        return event, [db.write(path, consumed, version=row.version)]
     return db.transact(write)
 
 
@@ -259,7 +311,7 @@ def verify_review_mutation_grant(db, raw, source, run_id):
         row, = db.read(tx, (COLLECTION, key), require_complete=True)
         if row is None:
             _need(sha256(raw.encode("ascii")).hexdigest() != HISTORICAL_WIRE_SHA256
-                  and run_id != TRIANGLE_RUN_ID)
+                  and run_id != TRIANGLE_RUN_ID and key != DIAMOND_WIRE_KEY)
             return True, []
         _current(db, tx, raw)
         prior = _row(row.fields, key)

@@ -23,7 +23,8 @@ from gallery_event_review_transport import BRIDGE_ALIAS, LIBRARY, StageProof, cr
 from regular_event_runtime import _result
 from regular_downstream_outcome import (PHASES, HISTORICAL_RUN_ID, HISTORICAL_SOURCE,
     HISTORICAL_WIRE_SHA256, record_verified_workflow_phase, verify_review_mutation_grant,
-    TRIANGLE_RUN_ID, TRIANGLE_SOURCE, TRIANGLE_ALIAS, TRIANGLE_STEM, TRIANGLE_PNG, TRIANGLE_PROFILE)
+    TRIANGLE_RUN_ID, TRIANGLE_SOURCE, TRIANGLE_ALIAS, TRIANGLE_STEM, TRIANGLE_PNG, TRIANGLE_PROFILE,
+    DIAMOND_RUN_ID, DIAMOND_SOURCE, diamond_exact_wire, verify_prewrite_failure_grant)
 from regular_event_v2_adapter import _decode, receive_current
 from regular_gallery_dispatch import _NoRedirect
 from regular_gallery_github_library import (CLAIMS, EVENT_WRITER_AUDIENCE, EVENT_WRITER_ENVIRONMENT,
@@ -45,6 +46,7 @@ HISTORICAL_REMAINING_CORE_READS = 36
 HISTORICAL_CONTENTS_READ_SOURCE = "POINTIFY_RENDER_GALLERY_HISTORICAL_CONTENTS_READ_SOURCE"
 CURRENT_CONTENTS_READ_V1 = "POINTIFY_RENDER_GALLERY_CURRENT_CONTENTS_READ_V1"
 TRIANGLE_REDRIVE_SOURCE = "POINTIFY_RENDER_GALLERY_TRIANGLE_BEGIN_FAILURE_REDRIVE_SOURCE"
+DIAMOND_REDRIVE_SOURCE = "POINTIFY_RENDER_GALLERY_DIAMOND_BEGIN_FAILURE_REDRIVE_SOURCE"
 CURRENT_REMAINING_CORE_READS = 36
 NATIVE_NAME = re.compile(r"@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
                          r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
@@ -160,6 +162,38 @@ class PublicGithub:
         self._configure_contents_lane(raw, source)
         self._actions_run_id = TRIANGLE_RUN_ID
         self._historical_allowed = True
+
+    def begin_diamond_actions(self, raw, source, receipt):
+        # Exact independently observed Run9 only, approved next writer SHA, no write token.
+        env = self._historical_env
+        wire = _json_text(raw)
+        need(not self._historical_allowed and not self._historical_contents
+             and diamond_exact_wire(raw) and matches(source, r"[a-f0-9]{40}")
+             and source != DIAMOND_SOURCE and env.get(DIAMOND_REDRIVE_SOURCE) == source
+             and env.get(CURRENT_CONTENTS_READ_V1) == "1"
+             and all(env.get(key) == value for key, value in SCOPE.items())
+             and receipt["event"] == wire["event"] and receipt["locator"] == wire["event"]["wake"])
+        self._configure_contents_lane(raw, source)
+        old_branch = "automation/community-typed-event-" + DIAMOND_SOURCE + "-" + wire["event"]["wake"]
+        self._contents_paths.add("/git/ref/heads/" + old_branch)
+        self._actions_run_id = DIAMOND_RUN_ID
+        self._historical_allowed = True
+
+    def begin_prewrite_absence(self, value, raw, authorize):
+        # No token until exact OIDC (route) and durable same-run phase proof.
+        env = self._historical_env
+        if not env.get(CURRENT_CONTENTS_READ_V1):
+            return
+        if sha256(raw.encode("ascii")).hexdigest() == HISTORICAL_WIRE_SHA256:
+            return  # Historical lane is unchanged.
+        source = value["source"]
+        need(env.get(CURRENT_CONTENTS_READ_V1) == "1"
+             and all(env.get(key) == expected for key, expected in SCOPE.items())
+             and value["phase"] == "prewrite_failed" and canonical(value["wire"]) == raw
+             and matches(source, r"[a-f0-9]{40}") and not self._historical_allowed
+             and callable(authorize) and authorize() is True)
+        self._configure_contents_lane(raw, source)
+        self._ordinary_contents = True
 
     def _configure_contents(self, raw, source, commit=None, *, for_actions=False):
         env = self._historical_env
@@ -685,9 +719,60 @@ def prove_triangle_begin_failure_absence(raw, approved_source, read_native, gith
     return recheck_after_claim
 
 
+def prove_diamond_begin_failure_absence(raw, approved_source, read_native, github, *, note=lambda _: None):
+    """Terminal Run9 before mutation grant; independently prove exact public absence."""
+    need(diamond_exact_wire(raw) and matches(approved_source, r"[a-f0-9]{40}")
+         and approved_source != DIAMOND_SOURCE)
+    receipt = read_native(raw)
+    wire = _json_text(raw)
+    path = "/actions/runs/" + DIAMOND_RUN_ID
+    old_branch = "automation/community-typed-event-" + DIAMOND_SOURCE + "-" + wire["event"]["wake"]
+    new_branch = "automation/community-typed-event-" + approved_source + "-" + wire["event"]["wake"]
+    github.begin_diamond_actions(raw, approved_source, receipt)
+    def old_terminal():
+        note("diamond-old-run")
+        run = github.get(path)
+        need(type(run) is dict and str(run["id"]) == DIAMOND_RUN_ID and run["run_number"] == 9
+             and run["run_attempt"] == 1 and run["event"] == "workflow_dispatch"
+             and run["status"] == "completed" and run["conclusion"] == "failure"
+             and run["head_branch"] == "main" and run["head_sha"] == DIAMOND_SOURCE
+             and run["path"] == ".github/workflows/community-cursor-library-event.yml"
+             and run["actor"]["id"] == int(ACTOR_ID) and run["actor"]["login"] == "pointify-gallery-events[bot]"
+             and run["triggering_actor"]["id"] == int(ACTOR_ID)
+             and run["repository"]["id"] == REPO_ID and run["head_repository"]["id"] == REPO_ID)
+        note("diamond-old-jobs")
+        report = github.get(path + "/attempts/1/jobs?per_page=100")
+        jobs = report["jobs"]
+        expected = {"prove-dispatch": (161197260706, "success"),
+                    "stage-and-review-current-regular": (161197398312, "failure"),
+                    "stage-public-gallery": (161197399627, "skipped"),
+                    "plan-typed-regular-candidate": (161197400132, "skipped")}
+        need(type(jobs) is list and len(jobs) == report["total_count"] == len(expected)
+             and all(type(job) is dict and str(job["run_id"]) == DIAMOND_RUN_ID and job["status"] == "completed" for job in jobs)
+             and {job["name"]: (job["id"], job["conclusion"]) for job in jobs} == expected
+             and github.ref("main") == approved_source
+             and all(github.get("/git/ref/heads/" + quote(branch, safe="/"), missing=True) is None
+                     for branch in (old_branch, new_branch)))
+        return run["id"], run["run_attempt"], tuple(sorted(job["id"] for job in jobs))
+    first = old_terminal()
+    def exact_native(candidate):
+        value = read_native(candidate)
+        need(candidate == raw and value == receipt and diamond_exact_wire(candidate))
+        return value
+    prove_prewrite_absence({"wire": wire, "source": approved_source}, raw, exact_native, github, note=note)
+    need(old_terminal() == first)
+    github.require_remaining(HISTORICAL_REMAINING_CORE_READS + 2)
+    note("diamond-all-preclaim-passed")
+    def recheck_after_claim():
+        need(old_terminal() == first and exact_native(raw) == receipt)
+        return True
+    return recheck_after_claim
+
+
 def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None, native=None,
                                  create=create_normal_review, record=record_verified_workflow_phase,
-                                 authorize_review=verify_review_mutation_grant, write_db_factory=None):
+                                 authorize_review=verify_review_mutation_grant, write_db_factory=None,
+                                 authorize_prewrite=verify_prewrite_failure_grant):
     def app(env,start):
         if enabled is not True or env.get("PATH_INFO")!=ROUTE:
             return _reply(start,"404 Not Found",{"status":"not_found"})
@@ -706,6 +791,11 @@ def make_current_review_receiver(db_factory, jwks, *, enabled=False, github=None
             if "phase" in value:
                 phase = value["phase"]
                 if phase == "prewrite_failed":
+                    if isinstance(reader, PublicGithub):
+                        def verify_failure():
+                            with gallery_deadline_scope(monotonic()+40):
+                                return authorize_prewrite(db_factory(), raw, value["source"], value["runId"])
+                        reader.begin_prewrite_absence(value, raw, verify_failure)
                     prove_prewrite_absence(value, raw, native or read_native, reader)
                 # The authorized phase recorder performs its own exact CAS write.
                 # gallery_deadline_scope admits only read-only transactions;

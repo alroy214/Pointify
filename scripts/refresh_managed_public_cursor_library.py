@@ -6,7 +6,7 @@ from urllib.request import Request
 
 from github_cursor_library_candidate import LibraryCandidate, MAX_FILES, _sha
 from library_release_assets import API, NAME, STEM, LibraryRelease, Unavailable, _asset, _manifest
-from render_creator_github_files import (LIBRARY_DIR, render_public_cursor_library,
+from render_creator_github_files import (LIBRARY_DIR, PAGE_BASE, render_public_cursor_library,
     render_library_detail, verified_expert_creator_link)
 from reviewed_regular_metadata import (
     REVIEWED_ORIGINALS, REVIEWED_CREATOR_PATH, historical_detail_page,
@@ -197,11 +197,18 @@ class ManagedPublicCandidate(LibraryCandidate):
         return frozenset(name[:-3] for name in cursor)
 
     def read_existing_index(self):
-        entries, _, _ = self._baseline()
-        return self._text(entries["README.md"])
+        # Reuse only the immutable Main tree entry already observed by
+        # read_context, with the existing current-Main fence before access.
+        self.assert_current_main()
+        blob = getattr(self, "_existing_index_blob", None)
+        if blob is None:
+            entries, _, _ = self._baseline()
+            blob = entries["README.md"]
+        return self._text(blob)
 
     def read_context(self):
         entries, cursor, creators = self._baseline()
+        self._existing_index_blob = dict(entries["README.md"])
         pages = {name[:-3]: self._text(blob) for name, blob in cursor.items()}
         actual = {}
         for handle, creator in creators.items():
@@ -287,6 +294,41 @@ def _decorate_index(text, hosts):
     return "\n".join(lines) + "\n"
 
 
+def _expert_index_sections(index):
+    if type(index) is not str:
+        raise Unavailable()
+    return re.findall(r"^## Expert\n(.*?)(?=^## |\Z)", index, flags=re.MULTILINE | re.DOTALL)
+
+
+def _assert_no_prior_v2_attribution(pages, index, expert):
+    # The v1 catalog cannot prove real Expert attribution or its freshness.
+    # A previously verified external creator link therefore reserves this state
+    # for v2; a v1 refresh must not erase it, preserve it as fresh, or retire it.
+    current = {entry["row"]["stem"] for entry in expert["rows"]}
+    if (any(PAGE_BASE in body and (stem in current or "\n\nType: Expert\n\n" in body)
+                for stem, body in pages.items())
+            or any(PAGE_BASE in section for section in _expert_index_sections(index))):
+        raise Unavailable()
+
+
+def _assert_exact_existing_expert_scope(pages, index, owners):
+    # Attribution-only adoption changes neither eligibility nor visibility. It
+    # cannot leave stale public Expert cards behind or recreate missing ones.
+    # Any difference needs a separately reviewed publish/retire path.
+    existing = set()
+    for stem, body in pages.items():
+        if type(stem) is not str or not STEM.fullmatch(stem) or type(body) is not str:
+            raise Unavailable()
+        parts = body.split("\n\n", 2)
+        if len(parts) != 3 or not parts[0].startswith("# ") or parts[1] not in ("Type: Regular", "Type: Expert"):
+            raise Unavailable()
+        if parts[1] == "Type: Expert":
+            existing.add(stem)
+    sections = _expert_index_sections(index)
+    if len(sections) != 1 or set(CURSOR.findall(sections[0])) != existing or existing != set(owners):
+        raise Unavailable()
+
+
 def _repair_expert_detail(row, current, digests, proof):
     generic = render_library_detail(row, "Expert", digests, {})
     desired = render_library_detail(row, "Expert", digests, {}, verified_expert=proof)
@@ -360,6 +402,7 @@ def _refresh_verified_existing_expert(bundle, proof, commitment, *, assert_fresh
     if candidate._staging_tip() not in (None, candidate.main):
         raise Unavailable()  # Never overwrite another pending candidate.
     index = candidate.read_existing_index()
+    _assert_exact_existing_expert_scope(pages, index, owners)
     release_id = release.release_id()
     prior = _ledger_ids(prior_ledger, release_id, frozenset(pages))
 
@@ -430,6 +473,7 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release,
     candidate.assert_no_typed_event_index()
     note("github-refresh-baseline")
     pages, creators, prior_ledger = candidate.read_context()
+    _assert_no_prior_v2_attribution(pages, candidate.read_existing_index(), bundle[1])
     prior = frozenset(pages)
     if any(type(stem) is not str or not STEM.fullmatch(stem) for stem in prior):
         raise Unavailable()

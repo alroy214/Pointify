@@ -1,10 +1,10 @@
-name: Recover existing native Triangle through automatic gallery
+name: Recover existing native Diamond through automatic gallery
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pointify-pixel-otter-existing-triangle-recovery
+  group: pointify-pixel-otter-existing-diamond-recovery
   cancel-in-progress: false
 jobs:
   recover:
@@ -17,29 +17,30 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # Independent reviewer confirms exact existing Triangle source and active recovery chain.
+      # Independent reviewer confirms exact existing Diamond source and active recovery chain.
       # Gate this branch and final signed artifact once; clear only the recovery SHA after dispatch.
       # Never rerun an ambiguous recovery.
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_TRIANGLE_RECOVERY_REVIEW_SHA }}
-          APK_SOURCE: '15097b0c97d768ca85378b08681bc2782f84dd0f'
-          APK_SHA256: 'c7fd38e8fe8328785b97d6c1c805d6a04728def67be0106080b010a3645c1087'
-          RELEASE_TAG: 'pointify-pr-613-51882443206-1'
-          APK_NAME: 'Pointify.0.2.56.Preview.2261.apk'
-          BUILD: '2261'
-          VERSION_NAME: '0.2.56-preview-2261'
-          SOURCE_SECONDS: '1798257945'
-          PROOF_STEM: 'cursor-99e0396084779d69d0be7486ebe3206e0ee70dd68822a92311284b471e23b587'
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_DIAMOND_RECOVERY_REVIEW_SHA }}
+          APK_SOURCE: '2843d694f42f231f2dc475477d1d185b48509589'
+          APK_SHA256: '47fda6c31d71ad9801954b232964057e4b3f48de31288194d2ecbf23db4acf54'
+          RELEASE_TAG: 'pointify-pr-613-52062862280-1'
+          APK_NAME: 'Pointify.0.2.56.Preview.2333.apk'
+          BUILD: '2333'
+          VERSION_NAME: '0.2.56-preview-2333'
+          SOURCE_SECONDS: '1798385552'
+          PROOF_STEM: 'UNVERIFIED_DIAMOND_STEM'
+          PROFILE_SHA: 'UNVERIFIED_DIAMOND_PROFILE_SHA'
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted ]]
           [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_REF" == refs/heads/review/recover-existing-native-triangle-2261 && "$GITHUB_WORKFLOW" == 'Recover existing native Triangle through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/recover-existing-native-triangle-2261' ]]
+          [[ "$GITHUB_REF" == refs/heads/review/recover-existing-native-diamond-2333 && "$GITHUB_WORKFLOW" == 'Recover existing native Diamond through automatic gallery' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/recover-existing-native-diamond-2333' ]]
           python3 -I - <<'PY'
           import os, re
-          keys = ('APK_SOURCE','APK_SHA256','RELEASE_TAG','APK_NAME','BUILD','VERSION_NAME','SOURCE_SECONDS','PROOF_STEM')
+          keys = ('APK_SOURCE','APK_SHA256','RELEASE_TAG','APK_NAME','BUILD','VERSION_NAME','SOURCE_SECONDS','PROOF_STEM','PROFILE_SHA')
           v = {key: os.environ.get(key, '') for key in keys}
           assert re.fullmatch('[a-f0-9]{40}', v['APK_SOURCE'])
           assert re.fullmatch('[a-f0-9]{64}', v['APK_SHA256'])
@@ -48,16 +49,18 @@ jobs:
           assert re.fullmatch(r'0\.2\.[0-9]+-preview-' + v['BUILD'], v['VERSION_NAME'])
           canonical = 'Pointify ' + v['VERSION_NAME'].split('-preview-')[0] + ' Preview ' + v['BUILD'] + '.apk'
           assert v['APK_NAME'] in {canonical, canonical.replace(' ', '.')}
-          assert v['SOURCE_SECONDS'] == '1798257945'
-          assert v['PROOF_STEM'] == 'cursor-99e0396084779d69d0be7486ebe3206e0ee70dd68822a92311284b471e23b587'
-          # Before pinning, independently re-read exact current enrolled owner source slot 3,
-          # Pointer 3 v1, published Regular without image, timestamp 2026-12-26T04:05:45.107035Z,
-          # Triangle F06F61/233450/38/3/1/.5/.5, exact accepted operation and #831 one-use gate.
+          assert v['SOURCE_SECONDS'] == '1798385552'
+          # Intentionally inert until independent current typed receipt supplies exact pins.
+          assert re.fullmatch('cursor-[a-f0-9]{64}', v['PROOF_STEM']), 'authoritative exact Diamond stem unavailable'
+          assert re.fullmatch('[a-f0-9]{64}', v['PROFILE_SHA']), 'authoritative exact Diamond profile digest unavailable'
+          # Before pinning, independently re-read exact current enrolled owner source slot 8,
+          # Pointer 8 v1, published Regular without image, timestamp 2026-12-27T15:32:32.678779Z,
+          # Diamond 48B8FF/28164C/38/3/1/.5/.5, exact accepted operation and #841 exact Run9 one-use gate.
           # This static seconds fence is not a replacement for that current authorized owner read.
           # Native app supplies exact current nanoseconds itself; never invent them.
           with open(os.environ['GITHUB_ENV'], 'a') as f:
               for key in keys:
-                  f.write('TRIANGLE_' + key + '=' + v[key] + '\n')
+                  f.write('DIAMOND_' + key + '=' + v[key] + '\n')
           print('Exact recovery review and APK source pins present')
           PY
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -71,38 +74,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          release="$RUNNER_TEMP/triangle-release.json"
-          gh api "repos/alroy214/Pointify/releases/tags/$TRIANGLE_RELEASE_TAG" > "$release"
-          jq -e --arg t "$TRIANGLE_RELEASE_TAG" --arg s "$TRIANGLE_APK_SOURCE" '.tag_name == $t and .target_commitish == $s and .draft == false and .prerelease == true' "$release" > /dev/null
-          gh api "repos/alroy214/Pointify/git/ref/tags/$TRIANGLE_RELEASE_TAG" | jq -e --arg s "$TRIANGLE_APK_SOURCE" '.object.type == "commit" and .object.sha == $s' > /dev/null
-          url=$(jq -er --arg n "$TRIANGLE_APK_NAME" '[.assets[] | select(.name == $n)] | if length == 1 then .[0].browser_download_url else error("ambiguous APK") end' "$release")
+          release="$RUNNER_TEMP/diamond-release.json"
+          gh api "repos/alroy214/Pointify/releases/tags/$DIAMOND_RELEASE_TAG" > "$release"
+          jq -e --arg t "$DIAMOND_RELEASE_TAG" --arg s "$DIAMOND_APK_SOURCE" '.tag_name == $t and .target_commitish == $s and .draft == false and .prerelease == true' "$release" > /dev/null
+          gh api "repos/alroy214/Pointify/git/ref/tags/$DIAMOND_RELEASE_TAG" | jq -e --arg s "$DIAMOND_APK_SOURCE" '.object.type == "commit" and .object.sha == $s' > /dev/null
+          url=$(jq -er --arg n "$DIAMOND_APK_NAME" '[.assets[] | select(.name == $n)] | if length == 1 then .[0].browser_download_url else error("ambiguous APK") end' "$release")
           sums=$(jq -er '[.assets[] | select(.name == "SHA256SUMS.txt")] | if length == 1 then .[0].browser_download_url else error("ambiguous checksum") end' "$release")
-          size=$(jq -er --arg n "$TRIANGLE_APK_NAME" '[.assets[] | select(.name == $n)] | .[0].size' "$release")
-          [[ "$url" == https://github.com/alroy214/Pointify/releases/download/"$TRIANGLE_RELEASE_TAG/"*.apk && "$sums" == "https://github.com/alroy214/Pointify/releases/download/$TRIANGLE_RELEASE_TAG/SHA256SUMS.txt" ]]
-          [[ "$size" =~ ^[1-9][0-9]{0,8}$ && "$size" -eq 6433521 ]]
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$url" --output "$RUNNER_TEMP/pointify-triangle.apk"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$sums" --output "$RUNNER_TEMP/triangle-SHA256SUMS.txt"
-          test "$(stat -c %s "$RUNNER_TEMP/pointify-triangle.apk")" = "$size"
-          printf '%s  %s\n' "$TRIANGLE_APK_SHA256" "$RUNNER_TEMP/pointify-triangle.apk" | sha256sum -c -
+          size=$(jq -er --arg n "$DIAMOND_APK_NAME" '[.assets[] | select(.name == $n)] | .[0].size' "$release")
+          [[ "$url" == https://github.com/alroy214/Pointify/releases/download/"$DIAMOND_RELEASE_TAG/"*.apk && "$sums" == "https://github.com/alroy214/Pointify/releases/download/$DIAMOND_RELEASE_TAG/SHA256SUMS.txt" ]]
+          [[ "$size" =~ ^[1-9][0-9]{0,8}$ && "$size" -eq 6437617 ]]
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$url" --output "$RUNNER_TEMP/pointify-diamond.apk"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$sums" --output "$RUNNER_TEMP/diamond-SHA256SUMS.txt"
+          test "$(stat -c %s "$RUNNER_TEMP/pointify-diamond.apk")" = "$size"
+          printf '%s  %s\n' "$DIAMOND_APK_SHA256" "$RUNNER_TEMP/pointify-diamond.apk" | sha256sum -c -
           python3 -I - <<'PY'
           import os
           from pathlib import Path
-          raw = (Path(os.environ['RUNNER_TEMP']) / 'triangle-SHA256SUMS.txt').read_text()
+          raw = (Path(os.environ['RUNNER_TEMP']) / 'diamond-SHA256SUMS.txt').read_text()
           assert len(raw) <= 65536
-          canonical = 'Pointify ' + os.environ['TRIANGLE_VERSION_NAME'].split('-preview-')[0] + ' Preview ' + os.environ['TRIANGLE_BUILD'] + '.apk'
+          canonical = 'Pointify ' + os.environ['DIAMOND_VERSION_NAME'].split('-preview-')[0] + ' Preview ' + os.environ['DIAMOND_BUILD'] + '.apk'
           names = {canonical, canonical.replace(' ', '.')}
           rows = [line for line in raw.splitlines() if line[66:] in names]
-          assert len(rows) == 1 and rows[0][:66] == os.environ['TRIANGLE_APK_SHA256'] + '  '
+          assert len(rows) == 1 and rows[0][:66] == os.environ['DIAMOND_APK_SHA256'] + '  '
           print('Exact public release and published APK checksum verified')
           PY
           tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
           test -x "$tools"
-          "$tools" verify "$RUNNER_TEMP/pointify-triangle.apk"
+          "$tools" verify "$RUNNER_TEMP/pointify-diamond.apk"
           # Signature verification and certificate identity are independent checks.
           # Avoid parsing changing apksigner console labels. The exact APK has
           # one v2 signer and its exact certificate DER digest is pinned here.
-          python3 -I - "$RUNNER_TEMP/pointify-triangle.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-diamond.apk" <<'PY'
           from hashlib import sha256
           from pathlib import Path
           from struct import unpack_from
@@ -150,10 +153,10 @@ jobs:
           assert sha256(cert).hexdigest() == '5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
           print('Exact v2 signer certificate verified')
           PY
-          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-triangle.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='$((100000 + TRIANGLE_BUILD))' versionName='$TRIANGLE_VERSION_NAME'"
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-diamond.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='$((100000 + DIAMOND_BUILD))' versionName='$DIAMOND_VERSION_NAME'"
       - name: Fail closed before emulator if signed APK lacks native automatic gallery configuration
         run: |
-          python3 -I - "$RUNNER_TEMP/pointify-triangle.apk" <<'PY'
+          python3 -I - "$RUNNER_TEMP/pointify-diamond.apk" <<'PY'
           import json, sys
           from zipfile import ZipFile
           with ZipFile(sys.argv[1]) as apk:
@@ -185,7 +188,7 @@ jobs:
           python3 -I -c 'import PIL; from PIL import Image, ImageDraw; assert PIL.__version__ == "13.0.0"'
       - name: Prepare recovery-only native automation and verify fixtures
         run: |
-          cat > "$RUNNER_TEMP/recover-one-native-triangle.py" <<'PY'
+          cat > "$RUNNER_TEMP/recover-one-native-diamond.py" <<'PY'
           import io, json, os, re, shlex, struct, sys, time
           from PIL import Image, ImageDraw
           sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
@@ -336,7 +339,7 @@ jobs:
               p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
               login_stage('await_account_surface')
               tree,(route,node)=observe(login_route,'account_initial_surface_unavailable')
-              # Current 2261 signed-out Account single tap requests the existing login dialog.
+              # Current 2333 signed-out Account single tap requests the existing login dialog.
               # Only explicitly visible enabled controls, at most one tap per route.
               if route=='You':
                   login_stage('open_account_tab')
@@ -373,19 +376,18 @@ jobs:
               login_stage('exact_owner_verified','native_account_confirmed')
 
           OWNER = '@pixel_otter_0260'
-          TITLE = 'Pointer 3'
-          SOURCE_SECONDS = '1798257945'
+          TITLE = 'Pointer 8'
+          SOURCE_SECONDS = '1798385552'
           RETRY = 'Retry gallery sync'
           ACCEPTED = 'Gallery sync requested'
           PENDING = 'Gallery sync pending'
           UNKNOWN = 'Could not confirm gallery sync'
           SECTION = 'My community designs'
-          COLORS = ((240, 111, 97), (35, 52, 80))
+          COLORS = ((72, 184, 255), (40, 22, 76))
 
-          def triangle_signature(image):
-              # Match only in-memory crop of the selected owner's actual native thumbnail.
-              # Both independently verified colors, solid center, and one tapering axis.
-              # This is corroboration, not a substitute for the server-bound exact slot/recipe.
+          def diamond_signature(image):
+              # Corroboration of the selected native thumbnail: both exact colors,
+              # solid center, and two symmetric tapering axes. No image export.
               im = image.convert('RGB')
               if not 48 <= im.width <= 180 or not 48 <= im.height <= 180:
                   return False
@@ -402,40 +404,40 @@ jobs:
               left,top = min(x for x,y in pixels), min(y for x,y in pixels)
               right,bottom = max(x for x,y in pixels), max(y for x,y in pixels)
               width,height = right-left+1,bottom-top+1
-              if min(width,height) < 12 or not .45 <= width/height <= 2.0:
+              if min(width,height) < 12 or not .65 <= width/height <= 1.54:
                   return False
-              # A filled triangle tapers along a principal axis: one end narrow,
-              # other end broad. Reject rings, solid rectangles and symmetric circles.
-              def tapered(axis, origin, span):
+              def tapered_both_ends(axis, origin, span):
                   widths = []
                   for fraction in (.17,.50,.83):
                       target = origin + round((span-1)*fraction)
                       across = [p[1-axis] for p in pixels if abs(p[axis]-target)<=1]
                       widths.append(max(across)-min(across)+1 if across else 0)
                   a,b,c=widths
-                  narrow,wide=min(a,c),max(a,c)
-                  return wide>=8 and narrow<=wide*.62 and narrow<=b<=wide
-              if not (tapered(0,left,width) or tapered(1,top,height)):
+                  return b>=12 and min(a,c)>0 and max(a,c)<=b*.68 and abs(a-c)<=b*.25
+              if not (tapered_both_ends(0,left,width) and tapered_both_ends(1,top,height)):
                   return False
               mx,my = (left+right)//2,(top+bottom)//2
               return any(abs(x-mx)<=3 and abs(y-my)<=3 for x,y in found[0])
 
           def self_test():
-              triangle = Image.new('RGB',(144,144),'#eeeeee')
-              ImageDraw.Draw(triangle).polygon([(72,28),(114,112),(30,112)],fill=COLORS[0],outline=COLORS[1],width=5)
-              assert triangle_signature(triangle)
+              diamond = Image.new('RGB',(144,144),'#eeeeee')
+              ImageDraw.Draw(diamond).polygon([(72,28),(114,70),(72,112),(30,70)],fill=COLORS[0],outline=COLORS[1],width=5)
+              assert diamond_signature(diamond)
               square = Image.new('RGB',(144,144),'#eeeeee')
               ImageDraw.Draw(square).rectangle((30,28,114,112),fill=COLORS[0],outline=COLORS[1],width=5)
-              assert not triangle_signature(square)
+              assert not diamond_signature(square)
               circle = Image.new('RGB',(144,144),'#eeeeee')
               ImageDraw.Draw(circle).ellipse((30,28,114,112),fill=COLORS[0],outline=COLORS[1],width=5)
-              assert not triangle_signature(circle)
-              hollow = triangle.copy()
+              assert not diamond_signature(circle)
+              triangle = Image.new('RGB',(144,144),'#eeeeee')
+              ImageDraw.Draw(triangle).polygon([(72,28),(114,112),(30,112)],fill=COLORS[0],outline=COLORS[1],width=5)
+              assert not diamond_signature(triangle)
+              hollow = diamond.copy()
               ImageDraw.Draw(hollow).ellipse((67,65,77,75),fill='#eeeeee')
-              assert not triangle_signature(hollow)
-              assert not triangle_signature(Image.new('RGB',(144,144),'#eeeeee'))
-              assert not triangle_signature(Image.new('RGB',(144,144),COLORS[1]))
-              print('Synthetic Triangle visual checks passed (wrong geometry, missing center/color rejected)')
+              assert not diamond_signature(hollow)
+              assert not diamond_signature(Image.new('RGB',(144,144),'#eeeeee'))
+              assert not diamond_signature(Image.new('RGB',(144,144),COLORS[1]))
+              print('Synthetic Diamond visual checks passed (wrong geometry, missing center/color rejected)')
               login_locator_self_test()
               selector_self_test()
 
@@ -453,10 +455,10 @@ jobs:
               if im.size != (1080,1920):
                   raise ValueError('unexpected emulator geometry')
               crop = im.crop((x+12,y+12,min(right,x+156),min(bottom,y+156)))
-              if not triangle_signature(crop):
-                  raise ValueError('exact selected Triangle visual does not match')
+              if not diamond_signature(crop):
+                  raise ValueError('exact selected Diamond visual does not match')
               del crop, im, raw
-              print('native-selected-triangle-visual=verified',flush=True)
+              print('native-selected-diamond-visual=verified',flush=True)
 
           def owner_list_stop(reason):
               # Only fixed call-site reasons, never UI text or account data.
@@ -487,7 +489,7 @@ jobs:
                           break
                       if (node.get('clickable') == 'true' and node.get('class') in
                               ('android.view.View','android.widget.Button','android.widget.TextView') and
-                              p.find(node,TITLE) and p.find(node,'Actions for Pointer 3')):
+                              p.find(node,TITLE) and p.find(node,'Actions for Pointer 8')):
                           candidates.add(node)
                           break
                       node = parents.get(node)
@@ -512,7 +514,7 @@ jobs:
                   for _ in range(8):
                       if node is None or node.get('package') != p.PACKAGE or not p.inside(caption,node):
                           break
-                      if node.get('scrollable') == 'true' or p.find(node,'Actions for Pointer 3'):
+                      if node.get('scrollable') == 'true' or p.find(node,'Actions for Pointer 8'):
                           break
                       if p.find(node,'Published') and p.find(node,'Close'):
                           try:
@@ -544,7 +546,7 @@ jobs:
                   n(card,f'[50,{top+10}][178,{top+138}]',desc=TITLE,kind='android.widget.ImageView')
                   n(card,f'[190,{top+10}][290,{top+40}]',text=TITLE,kind='android.widget.TextView')
                   n(card,f'[190,{top+45}][300,{top+75}]',text='Published')
-                  n(card,f'[850,{top+20}][940,{top+110}]',desc='Actions for Pointer 3',click=True)
+                  n(card,f'[850,{top+20}][940,{top+110}]',desc='Actions for Pointer 8',click=True)
                   return card
               root = n(None,'[0,0][1080,1920]')
               good = tile(root,100)
@@ -650,14 +652,14 @@ jobs:
                   tile = exact_regular_tile(tree)
                   if tile is not None:
                       recovery_stage("validate_current_published_row", "native_duplicate_check")
-                      if not (p.find(tile,TITLE) and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 3')):
+                      if not (p.find(tile,TITLE) and p.find(tile,'Published') and p.find(tile,'Actions for Pointer 8')):
                           raise ValueError('selected row is not the existing published owner design')
                       if any(p.find(tile,x) for x in ('Hidden','Draft','No preview available')):
                           raise ValueError('selected row ineligible')
-                      recovery_stage("verify_existing_triangle_thumbnail", "native_local_proof")
+                      recovery_stage("verify_existing_diamond_thumbnail", "native_local_proof")
                       verify_tile_thumbnail(tile)
                       recovery_stage("open_existing_owner_detail", "native_library_open")
-                      p.tap_action(tile,'open selected existing Pointer 3 detail only')
+                      p.tap_action(tile,'open selected existing Pointer 8 detail only')
                       detail_tree = p.same_screen(lambda t: exact_owner_dialog(t,before_retry=True) is not None,attempts=12)
                       detail = exact_owner_dialog(detail_tree,before_retry=True)
                       recovery_stage("validate_existing_owner_detail", "native_local_proof")
@@ -688,7 +690,7 @@ jobs:
                   return False
               page = page.decode()
               assets = 'https://github.com/alroy214/Pointify/releases/download/community-cursor-library/'
-              if not ('Type: Regular\n' in page and '[`pixel_otter_0260`](../creators/pixel_otter_0260/)' in page and assets+stem+'.pointify' in page and assets+stem+'.png' in page):
+              if not ('Type: Regular\n' in page and '[pixel_otter_0260](../creators/pixel_otter_0260/)' in page and assets+stem+'.pointify' in page and assets+stem+'.png' in page):
                   raise ValueError('public exact cursor binding mismatch')
               creator = p.github_bytes(docs+'creators/pixel_otter_0260/README.md',65536).decode()
               if not creator.startswith('# pixel_otter_0260\n') or '../../cursors/'+stem+'.md' not in creator:
@@ -698,14 +700,14 @@ jobs:
               if profile is None or image is None:
                   return False
               from hashlib import sha256
-              if sha256(profile).hexdigest() != '4a8de7ef03ca8a701e48ee605ff3c9f0e523bd54aa3279fb4badde17fb7cca2a' or sha256(image).hexdigest() != '114d53b464193dbccf4353551d1449bb869e7b0dcfc844201fc3e4e1a1fbfe22':
+              if sha256(profile).hexdigest() != os.environ['DIAMOND_PROFILE_SHA'] or sha256(image).hexdigest() != '998fa3cb2e9a9062bb4cede940ee26714819e6e703c80e684c6a2eee654ec789':
                   raise ValueError('public exact asset bytes mismatch')
               profile = json.loads(profile)
               vals = [profile.get(k) for k in ('size','stroke','opacity','x','y')]
               def f32(v): return struct.pack('!f',v)
-              signed = [int(h,16)-(1<<32) for h in ('FFF06F61','FF233450')]
-              if not (profile.get('format')=='pointify-profile' and profile.get('version')==1 and profile.get('shape')=='Triangle' and [profile.get('fill'),profile.get('outline')]==signed and 'image' in profile and profile['image'] is None and all(type(v) in (int,float) and abs(v)<=100 for v in vals) and list(map(f32,vals))==list(map(f32,(38,3,1,.5,.5)))):
-                  raise ValueError('public exact Triangle recipe mismatch')
+              signed = [int(h,16)-(1<<32) for h in ('FF48B8FF','FF28164C')]
+              if not (profile.get('format')=='pointify-profile' and profile.get('version')==1 and profile.get('shape')=='Diamond' and [profile.get('fill'),profile.get('outline')]==signed and 'image' in profile and profile['image'] is None and all(type(v) in (int,float) and abs(v)<=100 for v in vals) and list(map(f32,vals))==list(map(f32,(38,3,1,.5,.5)))):
+                  raise ValueError('public exact Diamond recipe mismatch')
               if not image.startswith(b"\x89PNG\r\n\x1a\n"):
                   raise ValueError('public PNG unavailable')
               with Image.open(io.BytesIO(image)) as check:
@@ -718,8 +720,8 @@ jobs:
               detail = selected_owner_detail()
               recovery_stage("resolve_single_retry_control", "native_ui_submit")
               action = p.nearest_action(detail,RETRY,'single selected existing gallery recovery')
-              print('native-existing-triangle-recovery-tap=one',flush=True)
-              p.tap_action(action,'retry existing Pointer 3 gallery recovery once')
+              print('native-existing-diamond-recovery-tap=one',flush=True)
+              p.tap_action(action,'retry existing Pointer 8 gallery recovery once')
               recovery_stage("wait_exact_recovery_acknowledgment", "native_owner_receipt")
               deadline = time.monotonic()+120
               while time.monotonic()<deadline:
@@ -727,10 +729,10 @@ jobs:
                   if tree is None:
                       raise ValueError('selected detail lost after recovery')
                   if p.find(tree,ACCEPTED):
-                      print('native-existing-triangle-wake=accepted; no new publication',flush=True)
+                      print('native-existing-diamond-wake=accepted; no new publication',flush=True)
                       break
                   if p.find(tree,UNKNOWN):
-                      print('native-existing-triangle-wake=unconfirmed; no retry',flush=True)
+                      print('native-existing-diamond-wake=unconfirmed; no retry',flush=True)
                       raise ValueError('selected existing recovery not acknowledged')
                   # Pending can legitimately persist while the one native request is running.
                   # Read only in the same detail; never tap again.
@@ -738,7 +740,7 @@ jobs:
               else:
                   raise ValueError('selected existing recovery timed out, no retry')
               recovery_stage("dwell_acknowledged_existing_detail", "native_owner_receipt")
-              stem = os.environ.get('TRIANGLE_PROOF_STEM','')
+              stem = os.environ.get('DIAMOND_PROOF_STEM','')
               # Keep the same Activity and exact acknowledged detail alive while
               # independent owner/head/event/public evidence is observed. If an
               # actual reviewed exact public stem was provided, poll only its links.
@@ -748,27 +750,27 @@ jobs:
                   if tree is None or not p.find(tree,ACCEPTED):
                       raise ValueError('acknowledged owner detail no longer visible')
                   if stem and public_exact_proof(stem):
-                      print('native-existing-triangle-public-exact-artifacts=verified; independent operation proof still required',flush=True)
+                      print('native-existing-diamond-public-exact-artifacts=verified; independent operation proof still required',flush=True)
                       return
                   time.sleep(4)
-              print('native-existing-triangle-public-proof=independent_check_required; no second tap',flush=True)
+              print('native-existing-diamond-public-proof=independent_check_required; no second tap',flush=True)
               if stem:
                   raise ValueError('exact public proof still pending; no second tap')
 
           def run():
               recovery_stage("reviewed_source_identity", "workflow_identity")
-              if os.environ.get('TRIANGLE_SOURCE_SECONDS') != SOURCE_SECONDS:
+              if os.environ.get('DIAMOND_SOURCE_SECONDS') != SOURCE_SECONDS:
                   raise ValueError('independent exact source seconds pin absent')
               recovery_stage("validate_protected_account_inputs", "account_inputs")
-              if public_exact_proof(os.environ['TRIANGLE_PROOF_STEM']):
-                  raise ValueError('exact existing public Triangle already present; no native action')
+              if public_exact_proof(os.environ['DIAMOND_PROOF_STEM']):
+                  raise ValueError('exact existing public Diamond already present; no native action')
               email,password,_ = p.take_access(os.environ)
               recovery_stage("configure_emulator", "emulator_settings")
               p.adb('shell','wm','size','1080x1920')
               p.adb('shell','wm','density','320')
               p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
               recovery_stage("install_verified_signed_apk", "target_install")
-              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-triangle.apk',timeout=60)
+              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-diamond.apk',timeout=60)
               native_login(email,password)
               del email,password
               recover_once()
@@ -785,8 +787,8 @@ jobs:
                       print(p.redacted_failure(exc),flush=True)
                       sys.exit(1)
           PY
-          python3 -m py_compile "$RUNNER_TEMP/recover-one-native-triangle.py"
-          python3 "$RUNNER_TEMP/recover-one-native-triangle.py" --self-test
+          python3 -m py_compile "$RUNNER_TEMP/recover-one-native-diamond.py"
+          python3 "$RUNNER_TEMP/recover-one-native-diamond.py" --self-test
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -802,7 +804,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 "$RUNNER_TEMP/recover-one-native-triangle.py"
+          script: python3 "$RUNNER_TEMP/recover-one-native-diamond.py"
       - name: Remove temporary app and script
         if: always()
-        run: rm -f "$RUNNER_TEMP/pointify-triangle.apk" "$RUNNER_TEMP/recover-one-native-triangle.py" "$RUNNER_TEMP/triangle-release.json" "$RUNNER_TEMP/triangle-SHA256SUMS.txt"
+        run: rm -f "$RUNNER_TEMP/pointify-diamond.apk" "$RUNNER_TEMP/recover-one-native-diamond.py" "$RUNNER_TEMP/diamond-release.json" "$RUNNER_TEMP/diamond-SHA256SUMS.txt"

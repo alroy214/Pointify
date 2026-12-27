@@ -541,8 +541,15 @@ def _make_inventory(db_factory, jwks, *, enabled=False, reviewed_alias=None, dia
                       + _historical_diagnostic_reason(error), flush=True)
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
         if diamond_public is not None:
-            proven = [row for row in report.get("rows", []) if row.get("type") == "native-regular"
-                      and row.get("publicId") == diamond_public and row.get("status") == "verified"]
+            rows = report.get("rows", [])
+            # If a batch also contains other genuine requested rows, they are
+            # never probed. A missing, duplicate or unrequested response is inert.
+            exact_batch = (type(rows) is list and len(rows) == len(targets)
+                           and all(type(row) is dict and _valid(row.get("publicId"), ALIAS)
+                                   and row.get("type") == "native-regular" for row in rows)
+                           and {row["publicId"] for row in rows} == {target["publicId"] for target in targets})
+            proven = [row for row in rows if row.get("publicId") == diamond_public
+                      and row.get("status") == "verified"] if exact_batch else []
             if len(proven) == 1:
                 _run_diamond_readonly_diagnostic(db_factory, diamond_source, diamond_public)
             else:

@@ -103,5 +103,89 @@ class DownstreamOutcomeTest(unittest.TestCase):
         self.assertEqual(db.writes, [])
 
 
+class ExactDiamondOutcomeTest(unittest.TestCase):
+    class DB:
+        def __init__(self, row):
+            self.row = row
+            self.writes = []
+            self.read_only = []
+        def read(self, tx, path, require_complete=False):
+            if path != (outcome.COLLECTION, KEY) or not require_complete:
+                raise AssertionError("unexpected path")
+            return (None if self.row is None else SimpleNamespace(fields=self.row, version="v1"),)
+        def write(self, path, value, **cas):
+            return path, value, cas
+        def transact(self, callback, read_only=False):
+            self.read_only.append(read_only)
+            result, changes = callback(object())
+            if read_only and changes:
+                raise AssertionError("prewrite proof mutated")
+            for path, value, cas in changes:
+                if path != (outcome.COLLECTION, KEY):
+                    raise AssertionError("source mutation forbidden")
+                self.writes.append((path, value, cas))
+                self.row = value
+            return result
+
+    def test_prewrite_auth_is_exact_read_only_and_never_a_mutation_grant(self):
+        prior = outcome.transition(None, KEY, SOURCE, "10", "begun")
+        failed = outcome.transition(prior, KEY, SOURCE, "10", "prewrite_failed")
+        mutation = outcome.transition(prior, KEY, SOURCE, "10", "mutation_started")
+        with patch.object(outcome, "_key", return_value=KEY), patch.object(outcome, "_current", return_value=object()):
+            for row in (prior, failed):
+                db = self.DB(row)
+                self.assertTrue(outcome.verify_prewrite_failure_grant(db, "exact", SOURCE, "10"))
+                self.assertEqual(db.read_only, [True])
+                self.assertEqual(db.writes, [])
+            for row, src, run in ((None, SOURCE, "10"), (mutation, SOURCE, "10"),
+                                  (prior, NEXT, "10"), (prior, SOURCE, "11")):
+                db = self.DB(row)
+                with self.assertRaises(ValueError):
+                    outcome.verify_prewrite_failure_grant(db, "exact", src, run)
+                self.assertEqual(db.writes, [])
+        db = self.DB(prior)
+        with patch.object(outcome, "_key", return_value=KEY), patch.object(outcome, "_current", side_effect=ValueError("foreign or stale")):
+            with self.assertRaises(ValueError):
+                outcome.verify_prewrite_failure_grant(db, "exact", SOURCE, "10")
+        self.assertEqual(db.writes, [])
+
+    def test_exact_terminal_begun_claim_is_once_and_pins_next_source(self):
+        prior = outcome.transition(None, KEY, outcome.DIAMOND_SOURCE, outcome.DIAMOND_RUN_ID, "begun")
+        next_run = str(int(outcome.DIAMOND_RUN_ID) + 1)
+        event = object()
+        with patch.object(outcome, "_key", return_value=KEY), patch.object(outcome, "DIAMOND_WIRE_KEY", KEY), patch.object(outcome, "_current", return_value=event) as current:
+            db = self.DB(prior)
+            self.assertIs(outcome.claim_verified_diamond_owner_redrive(db, STABLE, "exact", NEXT), event)
+            self.assertEqual(current.call_args.kwargs, {"expected_stable": STABLE})
+            self.assertEqual(len(db.writes), 1)
+            self.assertEqual(db.writes[0][2], {"version": "v1"})
+            self.assertEqual(db.row, prior | {"phase": "redrive_claimed", "diamondNextSource": NEXT})
+            with self.assertRaises(ValueError):
+                outcome.claim_verified_diamond_owner_redrive(db, STABLE, "exact", NEXT)
+            with self.assertRaises(ValueError):
+                outcome.transition(db.row, KEY, SOURCE, next_run, "begun")
+            begun = outcome.transition(db.row, KEY, NEXT, next_run, "begun")
+            self.assertEqual(begun["attempt"], 2)
+            self.assertEqual(outcome.transition(begun, KEY, NEXT, next_run, "prewrite_failed")["phase"], "failed_final")
+            for row in (None, prior | {"phase": "mutation_started"}, prior | {"phase": "prewrite_failed"},
+                        prior | {"firstRunId": "10", "runId": "10"}):
+                blocked = self.DB(row)
+                with self.assertRaises(ValueError):
+                    outcome.claim_verified_diamond_owner_redrive(blocked, STABLE, "exact", NEXT)
+                self.assertEqual(blocked.writes, [])
+            blocked = self.DB(prior)
+            with self.assertRaises(ValueError):
+                outcome.claim_verified_diamond_owner_redrive(blocked, STABLE, "exact", outcome.DIAMOND_SOURCE)
+            self.assertEqual(blocked.writes, [])
+        with patch.object(outcome, "_key", return_value="f" * 64), patch.object(outcome, "DIAMOND_WIRE_KEY", KEY):
+            with self.assertRaises(ValueError):
+                outcome.claim_verified_diamond_owner_redrive(self.DB(prior), STABLE, "other", NEXT)
+        db = self.DB(prior)
+        with patch.object(outcome, "_key", return_value=KEY), patch.object(outcome, "DIAMOND_WIRE_KEY", KEY), patch.object(outcome, "_current", side_effect=ValueError("stale")):
+            with self.assertRaises(ValueError):
+                outcome.claim_verified_diamond_owner_redrive(db, STABLE, "exact", NEXT)
+        self.assertEqual(db.writes, [])
+
+
 if __name__ == "__main__":
     unittest.main()

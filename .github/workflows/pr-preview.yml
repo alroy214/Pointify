@@ -297,8 +297,9 @@ jobs:
           || (github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery'))
         env:
           POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE: ${{ github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') }}
+          POINTIFY_EXPECT_EXPERT_CREATOR_SOURCE_ALIAS: ${{ github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery' && vars.POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS == 'true' }}
         run: |
-          python3 - "$POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE" <<'PY'
+          python3 - "$POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE" "$POINTIFY_EXPECT_EXPERT_CREATOR_SOURCE_ALIAS" <<'PY'
           import json
           import sys
           from zipfile import ZipFile
@@ -306,8 +307,14 @@ jobs:
               entry = apk.getinfo("assets/pointify-community-preview.json")
               if not 0 < entry.file_size <= 32768:
                   raise SystemExit("Invalid Preview Community configuration asset")
+              config = json.loads(apk.read(entry))
+              if config.get("enableExpertCreatorSourceAlias", False) is not (sys.argv[2] == "true"):
+                  raise SystemExit("Unexpected packaged Expert creator source alias flag")
+              if sys.argv[2] == "true" and config.get("expertPublicationOrigin") != (
+                  "https://pointify-expert-preview-backup.onrender.com"
+              ):
+                  raise SystemExit("Unexpected Expert creator proof origin")
               if sys.argv[1] == "true":
-                  config = json.loads(apk.read(entry))
                   required = (
                       "enableAccountBackup", "enableNativeVisibility", "enableExpertMedia",
                       "enableExpertRecipeQueue", "enableFirestoreExpertVisibility",

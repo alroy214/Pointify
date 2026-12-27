@@ -131,5 +131,113 @@ class ExpertLibraryAttributionContractTest(unittest.TestCase):
             _repair_expert_index(regular+expert_index.replace('wrong_legacy','ambiguous'),{stem:proof[0]},{stem:host})
 
 
+    def test_verified_v2_then_v1_refused_before_release_mutation(self):
+        from hashlib import sha256
+        from unittest.mock import Mock, patch
+        from library_release_assets import Unavailable as WriterUnavailable
+        from refresh_managed_public_cursor_library import refresh_existing_public_library, LEDGER
+        from render_creator_github_files import LIBRARY_DIR, verified_expert_creator_link
+        from test_refresh_managed_public_cursor_library import Candidate, Release, row as asset_row
+        png, profile = b'current png', b'current portable profile'
+        p, q = sha256(png).hexdigest(), sha256(profile).hexdigest()
+        stem = _stem('3'*64, None, p, q)
+        rev = '4'*64
+        entry = {'row':{'kind':'expert', 'stem':stem, 'publishedAt':None, 'caption':'Expert'},
+                 'pngDigest':p, 'profileDigest':q}
+        expert = {'revision':rev, 'complete':True, 'rows':[entry]}
+        regular = {'revision':rev, 'complete':True, 'rows':[]}
+        proof = [{'publicationId':'3'*64, 'stem':stem, 'sha256':p, 'profileSha256':q,
+                  'publishedAt':None, 'alias':'5'*32, 'name':'actual_creator',
+                  'generation':100, 'sourceFence':'6'*64}]
+        commitment = expert_proof_commitment(expert, proof)
+        assets = {stem+'.png':png, stem+'.pointify':profile}
+        bundle = (regular, expert, assets)
+        digests = {name:sha256(value).hexdigest() for name,value in assets.items()}
+        files, _, _ = render_public_cursor_library(regular=regular, expert=expert, public_assets=digests,
+                                                   previous_stems=frozenset())
+        detail_path = f'{LIBRARY_DIR}/cursors/{stem}.md'
+        index_path = f'{LIBRARY_DIR}/README.md'
+        trace = []
+        release = Release({name:asset_row(i,name,value) for i,(name,value) in enumerate(assets.items(),1)}, trace)
+        candidate = Candidate(({stem:files[detail_path]}, {}, None), trace)
+        candidate.main = 'a'*40
+        candidate._staging_tip = lambda:None
+        candidate.index = files[index_path]
+        fresh = Mock()
+        result, count = refresh_existing_public_library(bundle, assert_fresh=fresh,
+                        candidate=candidate, release=release, expert_attribution=(proof,commitment))
+        self.assertEqual((result,count),('b'*40,2))
+        self.assertEqual([name for name,_ in trace], ['stage'])
+        staged, stale, retired = candidate.staged
+        self.assertEqual((stale,retired),((),()))
+        credit = verified_expert_creator_link(proof[0])
+        self.assertIn(credit,staged[detail_path])
+        self.assertIn(credit,staged[index_path])
+        self.assertIn(stem+'.png',staged[LEDGER])
+        self.assertIn(stem+'.pointify',staged[LEDGER])
+        for observed_page, observed_index in ((staged[detail_path],staged[index_path]),
+                                                (files[detail_path],staged[index_path]),
+                                                (staged[detail_path],files[index_path])):
+            with self.subTest(prior_page=credit in observed_page, prior_index=credit in observed_index):
+                trace.clear()
+                legacy = Candidate(({stem:observed_page}, {}, staged[LEDGER]), trace)
+                legacy.index = observed_index
+                with patch.object(release,'release_id',side_effect=AssertionError('v1 must stop before release read')):
+                    with self.assertRaises(WriterUnavailable):
+                        refresh_existing_public_library(bundle, assert_fresh=fresh, candidate=legacy, release=release)
+                self.assertIsNone(legacy.staged)
+                self.assertEqual(trace,[])
+
+    def test_v2_rejects_existing_expert_visibility_mismatch_before_release(self):
+        from hashlib import sha256
+        from unittest.mock import Mock
+        from library_release_assets import Unavailable as WriterUnavailable
+        from refresh_managed_public_cursor_library import refresh_existing_public_library
+        from render_creator_github_files import LIBRARY_DIR
+        from test_refresh_managed_public_cursor_library import Candidate
+        png, profile = b'current png', b'current profile'
+        p, q = sha256(png).hexdigest(), sha256(profile).hexdigest()
+        stem = _stem('3'*64,None,p,q)
+        stale = 'cursor-'+'f'*64
+        rev = '4'*64
+        source = {'row':{'kind':'expert','stem':stem,'publishedAt':None,'caption':'Expert'},
+                  'pngDigest':p,'profileDigest':q}
+        expert = {'revision':rev,'complete':True,'rows':[source]}
+        regular = {'revision':rev,'complete':True,'rows':[]}
+        proof = [{'publicationId':'3'*64,'stem':stem,'sha256':p,'profileSha256':q,'publishedAt':None,
+                  'alias':'5'*32,'name':'actual_creator','generation':100,'sourceFence':'6'*64}]
+        commitment = expert_proof_commitment(expert,proof)
+        assets = {stem+'.png':png,stem+'.pointify':profile}
+        bundle = (regular,expert,assets)
+        # The old public library contains a second Expert not in the current
+        # authenticated visible set: could be hidden/deleted. Never retain or
+        # retire it from this narrowly scoped attribution-only operation.
+        old_expert = dict(expert,rows=[source,dict(source,row=dict(source['row'],stem=stale))])
+        old_assets = {stem+'.png':p,stem+'.pointify':q,stale+'.png':p,stale+'.pointify':q}
+        old_files,_,_ = render_public_cursor_library(regular=regular,expert=old_expert,public_assets=old_assets,
+                                                      previous_stems=frozenset())
+        full_pages = {key:old_files[f'{LIBRARY_DIR}/cursors/{key}.md'] for key in (stem,stale)}
+        old_index = old_files[f'{LIBRARY_DIR}/README.md']
+        new_files,_,_ = render_public_cursor_library(regular=regular,expert=expert,
+                public_assets={stem+'.png':p,stem+'.pointify':q},previous_stems=frozenset())
+        new_index = new_files[f'{LIBRARY_DIR}/README.md']
+        for pages,index in ((full_pages,old_index),(full_pages,new_index),({stem:full_pages[stem]},old_index),
+                            ({stale:full_pages[stale]},old_index)):
+            with self.subTest(pages=tuple(pages), extra_index=stale in index):
+                trace = []
+                candidate = Candidate((pages,{},None),trace)
+                candidate.main = 'a'*40
+                candidate._staging_tip = lambda:None
+                candidate.index = index
+                release = Mock()
+                release.release_id.side_effect = AssertionError('must not touch release')
+                with self.assertRaises(WriterUnavailable):
+                    refresh_existing_public_library(bundle,assert_fresh=lambda:None,candidate=candidate,
+                                                     release=release,expert_attribution=(proof,commitment))
+                release.release_id.assert_not_called()
+                self.assertIsNone(candidate.staged)
+                self.assertEqual(trace,[])
+
+
 if __name__ == '__main__':
     unittest.main()

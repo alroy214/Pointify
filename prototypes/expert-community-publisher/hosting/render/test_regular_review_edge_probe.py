@@ -1,13 +1,16 @@
 """Offline synthetic WSGI edge probe fixtures; no network, keys, or backend."""
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+import os
+from time import time
 from threading import Barrier
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import regular_review_edge_probe as probe
 from regular_gallery_github_read import _reply
 from render_wsgi import create_render_wsgi
+import render_wsgi as runtime
 
 
 class EdgeProbeTest(unittest.TestCase):
@@ -124,6 +127,35 @@ class EdgeProbeTest(unittest.TestCase):
             self.assertCountEqual([one.result(timeout=3), two.result(timeout=3)], ["200 OK", "404 Not Found"])
         self.normal.assert_not_called()
         self.worker.assert_not_called()
+
+    def test_stock_create_app_mount_exact_scope_no_live_receiver_or_adc(self):
+        config = self.env | {"POINTIFY_V2_PUBLICATION_API": "1", "GOOGLE_CLOUD_PROJECT": "pointify-community-preview",
+            "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1": "1", "POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1": "1",
+            "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2": "1", "POINTIFY_RENDER_GALLERY_EVENT_APP_SENDER_V1": "1",
+            "POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1": "1",
+            "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2_TYPED_SENDER": "1",
+            probe.UNTIL: str(int(time()) + 60)}
+        variants = [(config, True), (config | {probe.FLAG: "0"}, False),
+            (config | {probe.COMMIT: "b" * 40}, False), (config | {probe.UNTIL: str(int(time()) - 1)}, False),
+            (config | {"RENDER_SERVICE_ID": "other"}, False),
+            (config | {"GOOGLE_CLOUD_PROJECT": "other"}, False),
+            (config | {"FIRESTORE_EMULATOR_HOST": "local"}, False),
+            (config | {"POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1": "0"}, False)]
+        for env, active in variants:
+            with (self.subTest(active=active, change=[k for k,v in env.items() if config.get(k) != v]),
+                  patch.dict(os.environ, env, clear=True), patch("render_wsgi.staged_worker", return_value=self.worker),
+                  patch("preview_mount.adc_supplier") as adc,
+                  patch("regular_gallery_github_read._FixedGithubKeys") as keys,
+                  patch("gallery_event_review_receiver.make_current_review_receiver", return_value=self.normal) as receiver):
+                app = runtime.create_app()
+                receiver.assert_not_called(); keys.assert_not_called(); adc.assert_not_called()
+                response = self.invoke(app, self.request())
+                self.assertEqual(response[0][0] == "200 OK", active)
+                if active:
+                    self.assertEqual(response[1], [b'{"status":"recorded"}'])
+                    self.assertEqual(self.invoke(app, self.request())[0][0], "404 Not Found")
+                    receiver.assert_not_called(); keys.assert_not_called()
+                adc.assert_not_called()
 
 
 if __name__ == "__main__":

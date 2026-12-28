@@ -163,7 +163,7 @@
     <string name="community_my_shapes_clear_filter">העיצובים שפרסמתי · ניקוי סינון</string>
     <string name="community_avatar_expert">תמונת פרופיל אקספרט</string>
     <string name="community_publish_prompt">לפרסם את הסמן בקהילה?</string>
-    <string name="community_report_pending">הדיווח נשמר וטרם נשלח.</string>
+    <string name="community_report_pending">הדיווח נשמר. עדיין אין אישור מסירה.</string>
     <string name="community_report_unconfirmed">לא הצלחנו לאמת את הדיווח. אפשר לנסות שוב מדף הסמן.</string>
     <string name="community_report_rejected">לא ניתן היה לקבל את הדיווח.</string>
 </resources>

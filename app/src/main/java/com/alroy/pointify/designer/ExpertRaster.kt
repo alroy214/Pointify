@@ -6,6 +6,7 @@ import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -109,7 +110,12 @@ internal class ExpertRasterDraft private constructor(
 }
 
 /** Keeps a failed Expert request independent from Basic mode and the existing editor. */
-internal class ExpertRasterSession(private val backend: ExpertRasterBackend?) {
+internal class ExpertRasterSession(
+    private val backend: ExpertRasterBackend?,
+    private val generationDispatcher: CoroutineDispatcher
+) {
+    constructor(backend: ExpertRasterBackend?) : this(backend, Dispatchers.IO)
+
     private val lock = Mutex()
     val available: Boolean get() = backend != null
 
@@ -127,7 +133,7 @@ internal class ExpertRasterSession(private val backend: ExpertRasterBackend?) {
         if (provider == null || !lock.tryLock()) return null
         try {
             return withTimeout(GENERATION_TIMEOUT_MS) {
-                withContext(Dispatchers.IO) {
+                withContext(generationDispatcher) {
                     val rendered = provider.generateWithRecipe(description)
                     val draft = if (rendered != null) {
                         ExpertRasterDraft.fromRender(rendered)

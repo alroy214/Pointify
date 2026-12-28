@@ -171,15 +171,17 @@ def _transition(db, key, uid, design_id, reason, now, expected, target):
 
 
 def submit_report(authorization, design_id, reason, action, *, db, key, scope,
-                  verify_claims, acquire_token, post_issue, reconcile_issue,
+                  verify_claims, acquire_token, post_issue, read_issue, reconcile_issue,
                   clock, raw_body_size, ingress_gate=LOCAL_INGRESS_GATE):
     """Inert contract: action submit or explicit recover; no implicit retry.
 
     Returns generic internal status only, never lookup data, UID, reference,
     issue URL, or reason. The native UI must distinguish saved from notification
     confirmed; completed means exact private issue readback + durable finish.
+    read_issue must GET the exact private issue URL from a valid POST response.
     Reconcile injection must search the exact private reference via bounded
     authenticated transport; only complete unique matches can mark delivered.
+    A confirmed assigned GitHub issue is not proof an email was delivered.
     """
     if not ingress_gate.acquire(raw_body_size):
         return "rate_limited"
@@ -239,7 +241,13 @@ def submit_report(authorization, design_id, reason, action, *, db, key, scope,
         try:
             result = post_issue(scope.issues_url, token, issue_payload(scope, reference, DeliveryState.RESERVED))
             if valid_created_issue(result, scope, reference):
-                outcome = DELIVERED
+                # A POST response is not independent positive readback. The
+                # trusted transport must GET this exact private issue URL, no
+                # redirects or retry of issue creation.
+                number = result["number"]
+                observed = read_issue(f"{scope.issues_url}/{number}", token)
+                if valid_created_issue(observed, scope, reference) and observed["number"] == number:
+                    outcome = DELIVERED
         except Exception:
             pass
         try:

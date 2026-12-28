@@ -159,7 +159,7 @@ internal fun StudioCursorMotionPreviews(
     designKey: Any,
     selected: CursorMotionMode?,
     onSelected: ((CursorMotionMode) -> Unit)?,
-    appliesToCursor: Boolean,
+    @Suppress("UNUSED_PARAMETER") appliesToCursor: Boolean,
     hotspotX: Float,
     hotspotY: Float,
     compactCard: Boolean = false,
@@ -206,7 +206,6 @@ internal fun StudioCursorMotionPreviews(
                 }
                 CursorMotionLabels(
                     mode,
-                    appliesToCursor,
                     compactCard,
                     Modifier.weight(1f),
                     labelAction
@@ -220,7 +219,6 @@ internal fun StudioCursorMotionPreviews(
 @Composable
 private fun CursorMotionLabels(
     mode: CursorMotionMode,
-    appliesToCursor: Boolean,
     compactCard: Boolean,
     modifier: Modifier,
     labelAction: Modifier
@@ -236,19 +234,6 @@ private fun CursorMotionLabels(
                 stringResource(cursorMotionModeLabel(mode)),
                 style = MaterialTheme.typography.bodySmall
             )
-        } else {
-            if (mode == CursorMotionMode.WhileMoving) {
-                Text(
-                    stringResource(R.string.cursor_motion_window_hint),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            val help = if (appliesToCursor) {
-                R.string.still_image_animate_system_hint
-            } else {
-                R.string.still_image_animate_preview_hint
-            }
-            Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

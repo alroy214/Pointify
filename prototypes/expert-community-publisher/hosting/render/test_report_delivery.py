@@ -4,10 +4,12 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Lock
+from time import time
+from unittest.mock import patch, mock_open
 
-from report_delivery import (ReportCoordinator, ReportRejected, issue_body, make_report_wsgi,
-                             _confirmed, _ref_marker, PATH, REPO)
-from firestore_server import Document
+from report_delivery import (GitHubReports, ReportCoordinator, ReportRejected, issue_body, make_report_wsgi,
+                             _confirmed, _ref_marker, PATH, REPO, verify_public_regular)
+from firestore_server import Document, Timestamp, native_erasure_operation_path
 
 
 class FakeDB:
@@ -18,7 +20,8 @@ class FakeDB:
 
     def seed(self, path, fields):
         self.counter += 1
-        self.rows[path] = Document(str(self.counter), dict(fields))
+        version = (datetime(2026, 12, 28, tzinfo=timezone.utc) + timedelta(microseconds=self.counter)).isoformat().replace("+00:00", "Z")
+        self.rows[path] = Document(version, dict(fields))
 
     def read(self, tx, *paths, require_complete=False):
         assert require_complete
@@ -78,16 +81,28 @@ class ReportDeliveryTest(unittest.TestCase):
         self.gh = FakeGitHub()
         self.now = datetime(2026, 12, 28, tzinfo=timezone.utc)
         self.target = "creator_1"
+        self.db.seed(("config", "community"), {"enabled": True, "publicReadEnabled": True, "writesEnabled": True})
+        self.account("reporter-secret")
+        self.account("reporter")
         self.seed(self.target)
-        self.coordinator = ReportCoordinator(self.db, self.gh, clock=lambda: self.now)
+        self.checked = []
+        def public_verifier(db, tx, marker, row):
+            self.checked.append((tx, marker, row.version))
+        self.coordinator = ReportCoordinator(self.db, self.gh, clock=lambda: self.now, public_verifier=public_verifier)
+
+    def account(self, uid, birth=1_700_000_000_000):
+        self.db.seed(("communityAccountErasureAccountGenerations", uid), {"createdAtMs": birth})
 
     def seed(self, marker, status="published", image=False):
         owner, slot = marker.rsplit("_", 1)
+        self.account(owner)
         self.db.seed(("designs", marker), {"ownerUid": owner, "slot": slot, "status": status,
-                                          "hasImage": image, "version": 1})
+                                          "hasImage": image, "version": 1,
+                                          "createdAt": Timestamp("2025-01-01T00:00:00Z"),
+                                          "publishedAt": Timestamp("2025-01-01T00:00:01Z")})
 
     def submit(self, who="reporter-secret", marker=None, reason="spam"):
-        return self.coordinator.submit(who, marker or self.target, reason)
+        return self.coordinator.submit(who, int(self.now.timestamp()), marker or self.target, reason)
 
     def advance(self):
         self.now += timedelta(seconds=61)
@@ -101,7 +116,57 @@ class ReportDeliveryTest(unittest.TestCase):
             with self.subTest(actor=actor, marker=marker), self.assertRaises(ReportRejected):
                 self.submit(actor, marker, reason)
         self.assertEqual([], self.gh.creates)
-        self.assertEqual(3, len(self.db.rows))
+        self.assertFalse(any("reports" in path or path[0] == "pointifyReportDelivery" for path in self.db.rows))
+
+    def test_public_config_and_actor_owner_erasure_fail_closed(self):
+        def rejected():
+            with self.assertRaises(ReportRejected):
+                self.submit()
+            self.assertFalse(self.gh.creates)
+            self.assertNotIn(("designs", self.target, "reports", "reporter-secret"), self.db.rows)
+        config = ("config", "community")
+        initial = dict(self.db.rows[config].fields)
+        for key in initial:
+            self.db.seed(config, dict(initial, **{key: False}))
+            rejected()
+        self.db.seed(config, initial)
+        for uid in ("reporter-secret", "creator"):
+            parent, key = native_erasure_operation_path(uid)
+            for path in ((parent, key), (parent, key.upper()), ("communityAccountErasureOwnerFences", key),
+                         ("communityAccountErasureOwnerFences", key.upper()),
+                         ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid)):
+                self.db.seed(path, {"state": "hidden"})
+                rejected()
+                del self.db.rows[path]
+        self.account("reporter-secret", int(self.now.timestamp()) * 1000 + 1)
+        rejected()
+        self.account("reporter-secret")
+        self.account("creator", int(self.now.timestamp()) * 1000)
+        rejected()
+        self.account("creator")
+        previous = self.db.rows[("designs", self.target)].fields
+        self.db.seed(("designs", self.target), dict(previous, version=True))
+        rejected()
+        self.db.seed(("designs", self.target), previous)
+        self.coordinator.public_verifier = lambda *args: (_ for _ in ()).throw(ReportRejected())
+        rejected()
+
+    def test_exact_public_proof_native_binding_and_legacy_mismatch(self):
+        source = self.db.rows[("designs", self.target)]
+        from hashlib import sha256
+        stable = sha256(("pointify-regular-private-slot-v1\n" + self.target).encode("ascii")).hexdigest()
+        self.db.seed(("regularGalleryStableSlots", stable), {"schema": 1})
+        with patch("regular_firestore_contract.read_current_regular_catalog_assets", return_value={"visibility": "retired"}) as native:
+            with self.assertRaises(ReportRejected):
+                verify_public_regular(self.db, "tx", self.target, source)
+            native.assert_called_once()
+        with patch("regular_firestore_contract.read_current_regular_catalog_assets", return_value={"visibility": "current"}):
+            verify_public_regular(self.db, "tx", self.target, source)
+        del self.db.rows[("regularGalleryStableSlots", stable)]
+        with patch("firebase_library_legacy_witness.read_legacy_public_regular_witness", return_value=None) as legacy:
+            with self.assertRaises(ReportRejected):
+                verify_public_regular(self.db, "tx", self.target, source)
+            legacy.assert_called_once()
 
     def test_success_preserves_canonical_report_and_no_private_fields(self):
         self.assertEqual("delivered", self.submit())
@@ -168,6 +233,19 @@ class ReportDeliveryTest(unittest.TestCase):
         self.assertNotIn("example.org", self.gh.creates[0])
         self.assertNotIn("reporter-secret", self.gh.creates[0])
 
+    def test_app_token_grant_exact_private_repo_and_no_broad_permissions(self):
+        transport = GitHubReports(now=lambda: 1000)
+        safe = {"permissions": {"issues": "write", "metadata": "read"},
+                "repositories": [{"full_name": REPO, "private": True}], "token": "ghs_" + "x" * 40}
+        for accepted in (safe, dict(safe, permissions={"issues": "write"})):
+            with patch("builtins.open", mock_open(read_data=b"x" * 512)), patch("jwt.encode", return_value="synthetic-assertion"), patch.object(transport, "_request", return_value=accepted):
+                self.assertEqual(safe["token"], transport.token())
+        for bad in (dict(safe, permissions={"issues": "write", "contents": "write"}),
+                    dict(safe, repositories=[{"full_name": REPO, "private": False}]),
+                    dict(safe, repositories=[{"full_name": "alroy214/Pointify", "private": True}])):
+            with patch("builtins.open", mock_open(read_data=b"x" * 512)), patch("jwt.encode", return_value="synthetic-assertion"), patch.object(transport, "_request", return_value=bad), self.assertRaises(ReportRejected):
+                transport.token()
+
     def test_issue_confirmation_exact_private_repo_path_and_assignee(self):
         ref = "a" * 32
         record = {"number": 5, "html_url": "https://github.com/" + REPO + "/issues/5",
@@ -181,7 +259,7 @@ class ReportDeliveryTest(unittest.TestCase):
         def verify(token):
             if token != "valid-test-token-proof":
                 raise ValueError()
-            return {"sub": "reporter-secret", "email_verified": True}
+            return {"sub": "reporter-secret", "email_verified": True, "auth_time": int(time())}
         app = make_report_wsgi(self.coordinator, verify)
 
         def call(payload, token="valid-test-token-proof"):

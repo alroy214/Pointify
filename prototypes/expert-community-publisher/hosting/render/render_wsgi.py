@@ -30,6 +30,9 @@ LEGACY_OWNER_REPAIR_PATHS = ("/api/expert/v2/gallery/legacy-regular-review",
 _OWNER_REPAIR_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_OWNER_REPAIR_V1"
 _OWNER_REPAIR_WORKFLOW_SHA = "POINTIFY_RENDER_LEGACY_OWNER_WORKFLOW_SHA"
 _LIBRARY_WRITER_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_WRITER_OIDC_V1"
+_OWNER_EXPERT_ATTRIBUTION_RUNTIME = "POINTIFY_RENDER_GALLERY_OWNER_EXPERT_ATTRIBUTION_V2"
+_OWNER_EXPERT_ATTRIBUTION_SOURCE = "POINTIFY_RENDER_GALLERY_OWNER_EXPERT_ATTRIBUTION_SOURCE"
+_OWNER_EXPERT_ATTRIBUTION_RUN = "POINTIFY_RENDER_GALLERY_OWNER_EXPERT_ATTRIBUTION_RUN"
 _SELECTED_LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_SELECTED_REGULAR_WRITER_V1"
 _CREATOR_REGULAR_INVENTORY_RUNTIME = "POINTIFY_RENDER_GALLERY_CREATOR_REGULAR_INVENTORY_V1"
 _CREATOR_INVENTORY_ALIAS = "POINTIFY_RENDER_GALLERY_CREATOR_INVENTORY_ALIAS"
@@ -289,6 +292,9 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     library_writer_enabled = library_enabled and os.getenv(_LIBRARY_WRITER_RUNTIME) == "1"
+    owner_attribution_enabled = library_writer_enabled and os.getenv(_OWNER_EXPERT_ATTRIBUTION_RUNTIME) == "1"
+    owner_attribution_source = os.getenv(_OWNER_EXPERT_ATTRIBUTION_SOURCE) if owner_attribution_enabled else None
+    owner_attribution_run = os.getenv(_OWNER_EXPERT_ATTRIBUTION_RUN) if owner_attribution_enabled else None
     selected_library_enabled = (library_writer_enabled and os.getenv(_SELECTED_LIBRARY_RUNTIME) == "1"
                                 and os.getenv(_CREATOR_GUEST_RUNTIME) == "1")
     creator_inventory_alias = os.getenv(_CREATOR_INVENTORY_ALIAS)
@@ -452,7 +458,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         from firestore_server import Firestore, gallery_read_deadline
         from regular_gallery_github_library import make_github_gallery_library
 
-        def db_for_library():
+        def db_for_library(*, attribution=False):
             shared = gallery_read_deadline()
             if shared is None:
                 raise ValueError("missing library deadline")
@@ -461,6 +467,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             return Firestore(
                 PROJECT, oauth_token=lambda: preview_token_supplier()(),
                 read_deadline=shared - (WHOLE_LIBRARY_SECONDS - 40), catalog_snapshot=True,
+                catalog_attribution_v2=attribution,
             )
 
         from firebase_library_legacy_assets import read_legacy_asset_batch
@@ -484,7 +491,11 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                                            read_legacy_asset_batch=read_legacy_scope, writer_enabled=library_writer_enabled,
                                            expert_guest_read=lambda ident: _read_installed_guest_expert(client, ident),
                                            discovery_factory=db_for_library,
-                                           event_writer_actor_id="371642217" if event_writer_enabled else None)
+                                           event_writer_actor_id="371642217" if event_writer_enabled else None,
+                                           owner_attribution_source=owner_attribution_source,
+                                           owner_attribution_run=owner_attribution_run,
+                                           owner_attribution_factory=(lambda: db_for_library(attribution=True))
+                                           if owner_attribution_enabled else None)
 
     def library(env, start):
         try:

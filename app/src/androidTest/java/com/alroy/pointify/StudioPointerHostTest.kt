@@ -59,7 +59,10 @@ class StudioPointerHostTest {
                 } else {
                     assertEquals(arrow, host.onResolvePointerIcon(mouse, 0))
                 }
-                assertEquals(child.onResolvePointerIcon(stylus, 0), host.onResolvePointerIcon(stylus, 0))
+                assertEquals(
+                    child.onResolvePointerIcon(stylus, 0),
+                    host.onResolvePointerIcon(stylus, 0)
+                )
                 for (icon in listOf(text, drag, custom)) {
                     child.pointerIcon = icon
                     assertEquals(icon, host.onResolvePointerIcon(mouse, 0))
@@ -120,7 +123,8 @@ class StudioPointerHostTest {
                 val before = composeOwner.pointerIcon
                 val mouse = hover(host.width / 2f, host.height / 2f)
                 try {
-                    composeOwner.pointerIcon = PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_ARROW)
+                    composeOwner.pointerIcon =
+                        PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_ARROW)
                     assertNull(host.onResolvePointerIcon(mouse, 0))
                     val text = PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_TEXT)
                     composeOwner.pointerIcon = text

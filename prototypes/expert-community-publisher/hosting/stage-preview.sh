@@ -31,7 +31,8 @@ if [[ "$platform" == render ]]; then
   cp "$repo/scripts/firebase_library_legacy_assets.py" "$dest/"
   cp "$repo/scripts/firebase_library_legacy_review.py" "$dest/"
   cp "$repo/scripts"/firebase_library_{exact_top,source_snapshot,visibility_review,transport_scope,legacy_witness}.py "$dest/"
-  # Private manifest delegate only; existing Render start does not mount it.
+  # Owner v2 remains default-off and uses only the exact existing preview read lane.
+  cp "$repo/scripts"/{firebase_library_expert_attribution_scope,firebase_library_expert_attribution_producer,stage_expert_attribution_v2}.py "$dest/"
   cp "$repo/scripts"/{stage_public_cursor_library,public_cursor_library_manifest_wsgi}.py "$dest/"
   cp "$repo/prototypes/regular-gallery-final-artifact"/{regular_commit_prepare,regular_final_contract,regular_firestore_contract,regular_content_replacement,gallery_event_v2_contract,regular_event_v2_adapter,regular_downstream_outcome}.py "$dest/"
   cat "$dest/requirements-render.txt" >> "$dest/requirements.txt"

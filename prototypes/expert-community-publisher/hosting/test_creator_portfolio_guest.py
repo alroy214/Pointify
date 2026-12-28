@@ -200,6 +200,176 @@ class GuestCreatorReaderTest(unittest.TestCase):
             self.assertEqual(native.call_count, 2)
             legacy.assert_not_called()
 
+    def test_native_batch_matches_real_sequential_proofs_and_reduces_reads(self):
+        from creator_portfolio_guest import _regular_proof
+        db, alias, app = self.fixture()
+        source = db.rows[("designs", UID + "_1")]
+        for slot in (2, 3, 4):
+            ident, nonce = UID + "_" + str(slot), f"{slot:064x}"
+            head = {"schema": 1, "operationId": nonce, "committedAt": Timestamp(AT)}
+            db.rows[("designs", ident)] = Document(source.version, source.fields | {"slot": str(slot)})
+            db.rows[("regularGalleryHeads", ident)] = Document(AT, head)
+            db.rows[("regularGalleryOperations", nonce)] = Document(AT, head | {"designId": ident, "action": "publish"})
+            self.assertEqual(invoke(db, None, "finalize", slot=slot, creator_enrollment=True,
+                                    body_override={"candidateNonce": nonce})[0], "200 OK")
+        # Construct exactly the committed replacement shape and later source revision.
+        # The real reader still checks all original PNG/profile evidence and new bytes.
+        from io import BytesIO
+        from PIL import Image
+        from regular_commit_prepare import _digests
+        from regular_firestore_contract import _canonical_regular_profile
+        from regular_content_replacement import HEADS, OPERATIONS
+        replaced_path = ("designs", UID + "_2")
+        replaced = db.rows[replaced_path]
+        binding = next(row.fields for path, row in db.rows.items()
+                       if path[0] == "regularGalleryStableSlots" and row.fields["designId"] == replaced_path[1])
+        revision = "2026-12-20T00:00:10Z"
+        updated = replaced.fields | {"updatedAt": Timestamp(revision),
+                                     "pointer": replaced.fields["pointer"] | {"size": 25}}
+        profile = _canonical_regular_profile(updated)
+        frame = Image.open(BytesIO(fixture_render())).copy()
+        frame.putpixel((20, 20), (255, 255, 255, 255))
+        output = BytesIO()
+        frame.save(output, format="PNG")
+        png = output.getvalue()
+        png_sha, pixels_sha = _digests(png)
+        nonce = "a" * 64
+        replacement_head = {"schema": 1, "stableId": binding["stableId"],
+                            "operationId": nonce, "committedAt": Timestamp(revision)}
+        replacement_path = (OPERATIONS, nonce)
+        db.rows[replaced_path] = Document(revision, updated)
+        db.rows[(HEADS, binding["stableId"])] = Document(revision, replacement_head)
+        operation = Document(revision, replacement_head | {
+            "incarnation": binding["incarnation"], "generation": binding["authGeneration"],
+            "previousVersion": replaced.version, "profile": profile, "profileSha256": sha256(profile).hexdigest(),
+            "png": png, "pngSha256": png_sha, "pixelSha256": pixels_sha,
+        })
+        db.rows[replacement_path] = operation
+        before, commits = dict(db.rows), list(db.commits)
+        db.reject_writes = True
+        def sequential(database, tx, rows, check, note):
+            return {index: _regular_proof(database, tx, ident, version, published, note, binding_probe=pair)
+                    for index, (ident, version, published, pair) in rows.items()}
+        with patch("creator_portfolio_guest._native_regular_proofs", side_effect=sequential), \
+                patch.object(db, "read", wraps=db.read) as reads:
+            baseline = self.get(app, alias, "regular/latest")
+            old_calls = reads.call_count
+        with patch.object(db, "read", wraps=db.read) as reads:
+            actual = self.get(app, alias, "regular/latest")
+            new_calls = reads.call_count
+            self.assertTrue(all(len(call.args[1:]) <= 16 and call.kwargs["require_complete"]
+                                for call in reads.call_args_list))
+        self.assertEqual(actual, baseline)
+        self.assertEqual(actual[0], "200 OK")
+        self.assertEqual(len(json.loads(actual[2])["items"]), 4)
+        self.assertLess(new_calls, old_calls)
+        self.assertIn(png_sha, {item["imageSha256"] for item in json.loads(actual[2])["items"]})
+        for bad in (None, Document(AT, operation.fields)):
+            if bad is None:
+                db.rows.pop(replacement_path)
+            else:
+                db.rows[replacement_path] = bad
+            with patch("creator_portfolio_guest._native_regular_proofs", side_effect=sequential):
+                denied = self.get(app, alias, "regular/latest")
+            self.assertEqual((denied[0], json.loads(denied[2])),
+                             ("503 Service Unavailable", {"status": "unavailable"}))
+            self.assertEqual(self.get(app, alias, "regular/latest"), denied)
+            db.rows[replacement_path] = operation
+        for collection in ("regularGalleryCanonicalProfile", "regularGalleryStableReverse", "regularGalleryOperations"):
+            path = next(path for path in before if path[0] == collection)
+            row = db.rows.pop(path)
+            with patch("creator_portfolio_guest._native_regular_proofs", side_effect=sequential):
+                denied = self.get(app, alias, "regular/latest")
+            self.assertEqual((denied[0], json.loads(denied[2])),
+                             ("503 Service Unavailable", {"status": "unavailable"}))
+            self.assertEqual(self.get(app, alias, "regular/latest"), denied)
+            db.rows[path] = row
+        source_path = ("designs", UID + "_2")
+        source_row = db.rows[source_path]
+        db.rows[source_path] = Document(AT, source_row.fields | {"status": "hidden"})
+        with patch("creator_portfolio_guest._native_regular_proofs", side_effect=sequential):
+            hidden = self.get(app, alias, "regular/latest")
+        self.assertEqual(self.get(app, alias, "regular/latest"), hidden)
+        self.assertEqual(len(json.loads(hidden[2])["items"]), 3)
+        db.rows[source_path] = source_row
+        self.assertEqual(db.rows, before)
+        self.assertEqual(db.commits, commits)
+
+    def test_native_media_batch_preserves_real_transport_one_mib_cap(self):
+        from io import BytesIO
+        from time import monotonic
+        from creator_portfolio_guest import _NativeReadBatch, _NeedNativeReads
+        from firestore_server import Firestore, FirestoreError
+        # Synthetic bytes test the actual transport sizing, not PNG semantics.
+        body = b"x" * 262_144
+        paths = tuple(("regularGalleryCanonicalPng", str(i)) for i in range(3)) + (
+            ("regularGalleryCanonicalProfile", "p"), ("regularGalleryReplacementOperations", "r"),
+            ("regularGalleryCurrent", "m"),
+        )
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture-bearer",
+                       read_deadline=monotonic() + 20)
+        values = {db.path(path): {"png": body} if path[0] != "regularGalleryCurrent" else {"schema": 1}
+                  for path in paths}
+        requests = []
+        def urlopen(request, *, timeout):
+            self.assertTrue(request.full_url.endswith(":batchGet"))
+            params = json.loads(request.data)
+            self.assertEqual(params["transaction"], "fixture")
+            names = params["documents"]
+            requests.append(names)
+            return BytesIO(json.dumps([{"readTime": AT, "found": {"name": key, "updateTime": AT,
+                                        "fields": fields(values[key])}} for key in names]).encode())
+        with patch("firestore_server.urlopen", side_effect=urlopen):
+            with self.assertRaises(FirestoreError) as error:
+                db.read("fixture", *paths[:3], require_complete=True)
+            self.assertEqual(error.exception.code, "READ_CAP")
+            requests.clear()
+            batch = _NativeReadBatch(db, "fixture", lambda: None)
+            with self.assertRaises(_NeedNativeReads):
+                batch.read("fixture", *paths, require_complete=True)
+            batch.flush()
+            rows = batch.read("fixture", *paths, require_complete=True)
+        self.assertEqual(len(requests), len(paths))
+        self.assertTrue(all(len(group) == 1 for group in requests))
+        self.assertEqual([row.fields for row in rows], [values[db.path(path)] for path in paths])
+
+    def test_native_batch_never_caches_partial_or_cross_transaction_reads(self):
+        from creator_portfolio_guest import _NativeReadBatch, _NeedNativeReads
+        from firebase_gallery_catalog import Unavailable
+        check = lambda: None
+        one, two = ("designs", "one"), ("designs", "two")
+        row = Document(AT, {"value": "original"})
+        db = SimpleNamespace(prefix="fixture", read=lambda *_args, **_kwargs: [row])
+        batch = _NativeReadBatch(db, "tx", check)
+        with self.assertRaises(_NeedNativeReads):
+            batch.read("tx", one, two, require_complete=True)
+        with self.assertRaises(Unavailable):
+            batch.flush()
+        self.assertEqual(batch.cache, {})
+        with self.assertRaises(_NeedNativeReads):
+            batch.read("tx", one, two, require_complete=True)
+        db.read = lambda *_args, **_kwargs: [row, None]
+        batch.flush()
+        actual, absent = batch.read("tx", one, two, require_complete=True)
+        self.assertIsNone(absent)
+        actual.fields["value"] = "changed"
+        self.assertEqual(batch.read("tx", one, require_complete=True)[0].fields["value"], "original")
+        with self.assertRaises(Unavailable):
+            batch.read("other", one, require_complete=True)
+        with self.assertRaises(Unavailable):
+            batch.read("tx", one, mask=["value"], require_complete=True)
+        with self.assertRaises(Unavailable):
+            batch.read("tx", one, require_complete=False)
+        fresh = _NativeReadBatch(db, "tx2", check)
+        with self.assertRaises(_NeedNativeReads):
+            fresh.read("tx2", one, require_complete=True)
+        def expired():
+            raise TimeoutError("fixture deadline")
+        fresh.check = expired
+        with self.assertRaises(TimeoutError):
+            fresh.flush()
+        self.assertEqual(fresh.cache, {})
+
     def test_regular_timeout_stages_keep_identifiers_out_of_logs(self):
         for stage in ("slot-batch", "binding-probe", "native-assets", "legacy-assets"):
             with self.subTest(stage=stage):

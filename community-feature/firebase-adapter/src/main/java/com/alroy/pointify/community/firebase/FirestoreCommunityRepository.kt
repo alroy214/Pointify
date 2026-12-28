@@ -471,17 +471,19 @@ class FirestoreCommunityRepository internal constructor(
         }
         val viewer = uid()
         val user = requireNotNull(auth.currentUser)
-        require(sessionVerified && user.isEmailVerified)
-        val token = requireNotNull(user.getIdToken(false).await().token)
-        sameSession(viewer)
-        require(auth.currentUser?.isEmailVerified == true)
-        val result = withContext(Dispatchers.IO) {
-            sameSession(viewer)
-            PreviewReportClient().submit(token, designId, reason, action)
-        }
-        sameSession(viewer)
-        require(auth.currentUser?.isEmailVerified == true)
-        return result
+        require(sessionVerified)
+        return pinnedReportReceipt(
+            viewer = viewer,
+            capturedUid = user.uid,
+            capturedVerified = user.isEmailVerified,
+            verifySession = {
+                sameSession(viewer)
+                val current = requireNotNull(auth.currentUser)
+                require(current.uid == viewer && current.isEmailVerified)
+            },
+            readToken = { requireNotNull(user.getIdToken(false).await().token) },
+            post = { token -> PreviewReportClient().submit(token, designId, reason, action) },
+        )
     }
 
     override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) {

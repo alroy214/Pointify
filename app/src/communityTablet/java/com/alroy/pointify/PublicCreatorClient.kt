@@ -234,29 +234,24 @@ internal suspend fun exactActiveExpertCreatorWithRetry(
         digestFormat.matches(publicationId) && digestFormat.matches(digest)
     val source = if (validSelector) activeProjection()?.takeIf(digestFormat::matches) else null
     if (source == null) return null
+    currentCoroutineContext().ensureActive()
     val creator = try {
         lookup(publicationId, digest)
     } catch (error: IOException) {
         if (error !is ExpertCreatorTemporarilyUnavailable && error !is SocketTimeoutException) {
             throw error
         }
-        retryCreatorIfActive(source, activeProjection, waitBeforeRetry) { lookup(publicationId, digest) }
+        currentCoroutineContext().ensureActive()
+        if (activeProjection() == source) {
+            waitBeforeRetry()
+            currentCoroutineContext().ensureActive()
+            if (activeProjection() == source) lookup(publicationId, digest) else null
+        } else {
+            null
+        }
     }
     currentCoroutineContext().ensureActive()
     return creator?.takeIf { activeProjection() == source && it.matches(publicationId, digest) }
-}
-
-private suspend fun retryCreatorIfActive(
-    source: String,
-    activeProjection: () -> String?,
-    waitBeforeRetry: suspend () -> Unit,
-    lookup: suspend () -> ExpertSourceCreator
-): ExpertSourceCreator? {
-    currentCoroutineContext().ensureActive()
-    if (activeProjection() != source) return null
-    waitBeforeRetry()
-    currentCoroutineContext().ensureActive()
-    return if (activeProjection() == source) lookup() else null
 }
 
 internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int): Int? {

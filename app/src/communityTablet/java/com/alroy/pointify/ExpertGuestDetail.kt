@@ -74,6 +74,9 @@ private fun ExpertGuestDetail(
     }
     val context = LocalContext.current
     val creator = rememberVerifiedExpertCreator(thumbnails, record, mediaVerified)
+    val canonicalShare = capabilities.share ?: rememberCanonicalExpertShare(
+        thumbnails, record, creator, mediaVerified
+    )
     val title = verifiedExpertPngTitle(
         record.mime,
         record.digest,
@@ -110,7 +113,7 @@ private fun ExpertGuestDetail(
         metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
         actions = {
             if (mediaVerified) {
-                ExpertDetailActionRow(record, label, capabilities, thumbnails.starSnapshots)
+                ExpertDetailActionRow(record, label, capabilities.copy(share = canonicalShare), thumbnails.starSnapshots)
             }
         }
     )

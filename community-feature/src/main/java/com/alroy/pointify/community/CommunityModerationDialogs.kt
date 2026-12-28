@@ -48,6 +48,17 @@ fun CommunityModerationDialogs(
                 Text(stringResource(R.string.community_cancel))
             } },
         )
+        state.reportDeliveryStatus != null -> AlertDialog(
+            onDismissRequest = controller::dismiss,
+            text = { Text(stringResource(when (state.reportDeliveryStatus) {
+                ReportDeliveryStatus.PENDING -> R.string.community_report_pending
+                ReportDeliveryStatus.REJECTED -> R.string.community_report_rejected
+                else -> R.string.community_report_unconfirmed
+            })) },
+            confirmButton = { TextButton(onClick = controller::dismiss) {
+                Text(stringResource(R.string.community_close))
+            } },
+        )
         state.reportSent -> AlertDialog(
             onDismissRequest = controller::dismiss,
             text = { Text(stringResource(R.string.community_report_sent)) },

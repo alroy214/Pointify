@@ -180,6 +180,55 @@ class ReportDeliveryTest(unittest.TestCase):
         with self.assertRaises(ReportRejected):
             self.submit(reason="abuse")
 
+    def test_prepared_report_cannot_claim_changed_source_revision(self):
+        actor, auth = "reporter-secret", int(self.now.timestamp())
+        record = self.coordinator.prepare(actor, auth, self.target, "spam")
+        path = ("designs", self.target)
+        original = self.db.rows[path].fields
+        self.db.seed(path, dict(original, publishedAt=Timestamp("2025-01-01T00:00:02Z")))
+        with self.assertRaises(ReportRejected):
+            self.coordinator.transition(actor, self.target, record["ref"], "ready", "sending", claim=True, auth_time=auth)
+        self.assertFalse(self.gh.creates)
+        self.assertEqual("ready", self.db.rows[self.coordinator._outbox(self.target, actor)].fields["state"])
+
+    def test_delivered_does_not_reuse_actor_or_owner_generation(self):
+        self.assertEqual("delivered", self.submit())
+        report = self.db.rows[("designs", self.target, "reports", "reporter-secret")]
+        for uid in ("reporter-secret", "creator"):
+            self.account(uid, 1_701_000_000_000)
+            with self.assertRaises(ReportRejected):
+                self.submit()
+            self.account(uid)
+        self.assertEqual(1, len(self.gh.creates))
+        self.assertIs(report, self.db.rows[("designs", self.target, "reports", "reporter-secret")])
+
+    def test_post_token_authority_change_prevents_create_and_reconcile(self):
+        old_token = self.gh.token
+        def changed():
+            self.account("reporter-secret", 1_701_000_000_000)
+            return old_token()
+        self.gh.token = changed
+        self.assertEqual("pending", self.submit())
+        self.assertFalse(self.gh.creates)
+        self.assertFalse(self.gh.lookups)
+        self.advance()
+        with self.assertRaises(ReportRejected):
+            self.submit()
+        self.assertFalse(self.gh.creates)
+        self.assertFalse(self.gh.lookups)
+
+    def test_legacy_outbox_and_report_without_incarnation_fail_closed(self):
+        actor = "reporter-secret"
+        self.db.seed(("designs", self.target, "reports", actor), {"actorUid": actor, "reason": "spam", "details": "", "createdAt": "legacy"})
+        with self.assertRaises(ReportRejected):
+            self.submit()
+        box = self.coordinator._outbox(self.target, actor)
+        self.db.seed(box, {"ref": "a" * 32, "reason": "spam", "markerId": self.target, "state": "sending", "nextCheckAt": 0})
+        with self.assertRaises(ReportRejected):
+            self.submit()
+        self.assertFalse(self.gh.creates)
+        self.assertFalse(self.gh.lookups)
+
     def test_duplicate_concurrent_posts_produce_at_most_one_issue(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda _: self.submit(), range(12)))

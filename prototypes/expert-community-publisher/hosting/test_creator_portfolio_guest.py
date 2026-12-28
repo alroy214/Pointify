@@ -212,6 +212,39 @@ class GuestCreatorReaderTest(unittest.TestCase):
             db.rows[("regularGalleryOperations", nonce)] = Document(AT, head | {"designId": ident, "action": "publish"})
             self.assertEqual(invoke(db, None, "finalize", slot=slot, creator_enrollment=True,
                                     body_override={"candidateNonce": nonce})[0], "200 OK")
+        # Construct exactly the committed replacement shape and later source revision.
+        # The real reader still checks all original PNG/profile evidence and new bytes.
+        from io import BytesIO
+        from PIL import Image
+        from regular_commit_prepare import _digests
+        from regular_firestore_contract import _canonical_regular_profile
+        from regular_content_replacement import HEADS, OPERATIONS
+        replaced_path = ("designs", UID + "_2")
+        replaced = db.rows[replaced_path]
+        binding = next(row.fields for path, row in db.rows.items()
+                       if path[0] == "regularGalleryStableSlots" and row.fields["designId"] == replaced_path[1])
+        revision = "2026-12-20T00:00:10Z"
+        updated = replaced.fields | {"updatedAt": Timestamp(revision),
+                                     "pointer": replaced.fields["pointer"] | {"size": 25}}
+        profile = _canonical_regular_profile(updated)
+        frame = Image.open(BytesIO(fixture_render())).copy()
+        frame.putpixel((20, 20), (255, 255, 255, 255))
+        output = BytesIO()
+        frame.save(output, format="PNG")
+        png = output.getvalue()
+        png_sha, pixels_sha = _digests(png)
+        nonce = "a" * 64
+        replacement_head = {"schema": 1, "stableId": binding["stableId"],
+                            "operationId": nonce, "committedAt": Timestamp(revision)}
+        replacement_path = (OPERATIONS, nonce)
+        db.rows[replaced_path] = Document(revision, updated)
+        db.rows[(HEADS, binding["stableId"])] = Document(revision, replacement_head)
+        operation = Document(revision, replacement_head | {
+            "incarnation": binding["incarnation"], "generation": binding["authGeneration"],
+            "previousVersion": replaced.version, "profile": profile, "profileSha256": sha256(profile).hexdigest(),
+            "png": png, "pngSha256": png_sha, "pixelSha256": pixels_sha,
+        })
+        db.rows[replacement_path] = operation
         before, commits = dict(db.rows), list(db.commits)
         db.reject_writes = True
         def sequential(database, tx, rows, check, note):
@@ -230,6 +263,17 @@ class GuestCreatorReaderTest(unittest.TestCase):
         self.assertEqual(actual[0], "200 OK")
         self.assertEqual(len(json.loads(actual[2])["items"]), 4)
         self.assertLess(new_calls, old_calls)
+        self.assertIn(png_sha, {item["imageSha256"] for item in json.loads(actual[2])["items"]})
+        for bad in (None, Document(AT, operation.fields)):
+            if bad is None:
+                db.rows.pop(replacement_path)
+            else:
+                db.rows[replacement_path] = bad
+            with patch("creator_portfolio_guest._native_regular_proofs", side_effect=sequential):
+                denied = self.get(app, alias, "regular/latest")
+            self.assertEqual(denied[0], "404 Not Found")
+            self.assertEqual(self.get(app, alias, "regular/latest"), denied)
+            db.rows[replacement_path] = operation
         for collection in ("regularGalleryCanonicalProfile", "regularGalleryStableReverse", "regularGalleryOperations"):
             path = next(path for path in before if path[0] == collection)
             row = db.rows.pop(path)
@@ -248,6 +292,44 @@ class GuestCreatorReaderTest(unittest.TestCase):
         db.rows[source_path] = source_row
         self.assertEqual(db.rows, before)
         self.assertEqual(db.commits, commits)
+
+    def test_native_media_batch_preserves_real_transport_one_mib_cap(self):
+        from io import BytesIO
+        from time import monotonic
+        from creator_portfolio_guest import _NativeReadBatch, _NeedNativeReads
+        from firestore_server import Firestore, FirestoreError
+        # Synthetic bytes test the actual transport sizing, not PNG semantics.
+        body = b"x" * 262_144
+        paths = tuple(("regularGalleryCanonicalPng", str(i)) for i in range(3)) + (
+            ("regularGalleryCanonicalProfile", "p"), ("regularGalleryReplacementOperations", "r"),
+            ("regularGalleryCurrent", "m"),
+        )
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture-bearer",
+                       read_deadline=monotonic() + 20)
+        values = {db.path(path): {"png": body} if path[0] != "regularGalleryCurrent" else {"schema": 1}
+                  for path in paths}
+        requests = []
+        def urlopen(request, *, timeout):
+            self.assertTrue(request.full_url.endswith(":batchGet"))
+            params = json.loads(request.data)
+            self.assertEqual(params["transaction"], "fixture")
+            names = params["documents"]
+            requests.append(names)
+            return BytesIO(json.dumps([{"readTime": AT, "found": {"name": key, "updateTime": AT,
+                                        "fields": fields(values[key])}} for key in names]).encode())
+        with patch("firestore_server.urlopen", side_effect=urlopen):
+            with self.assertRaises(FirestoreError) as error:
+                db.read("fixture", *paths[:3], require_complete=True)
+            self.assertEqual(error.exception.code, "READ_CAP")
+            requests.clear()
+            batch = _NativeReadBatch(db, "fixture", lambda: None)
+            with self.assertRaises(_NeedNativeReads):
+                batch.read("fixture", *paths, require_complete=True)
+            batch.flush()
+            rows = batch.read("fixture", *paths, require_complete=True)
+        self.assertEqual(len(requests), len(paths))
+        self.assertTrue(all(len(group) == 1 for group in requests))
+        self.assertEqual([row.fields for row in rows], [values[db.path(path)] for path in paths])
 
     def test_native_batch_never_caches_partial_or_cross_transaction_reads(self):
         from creator_portfolio_guest import _NativeReadBatch, _NeedNativeReads

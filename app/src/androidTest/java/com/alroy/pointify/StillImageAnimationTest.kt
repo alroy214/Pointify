@@ -269,13 +269,7 @@ class StillImageAnimationTest {
         }
         for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layout }
-            val label = compose.onNodeWithTag("studio-cursor-motion-label")
-            label.performTouchInput { click(center) }
-            compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
-            label.performTouchInput { click(center) }
-            compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
-            label.performTouchInput { click(center) }
-            compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+            assertMotionLabelCycles(controls, design)
             val always = if (layout == LayoutDirection.Ltr) .8f else .2f
             val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
             // Tapping the selected physical thumb cycles once in either direction.
@@ -304,5 +298,15 @@ class StillImageAnimationTest {
                 assertEquals(0, scroll.value)
             }
         }
+    }
+
+    private fun assertMotionLabelCycles(controls: StillImageCursorControls, design: PointerDesign) {
+        val label = compose.onNodeWithTag("studio-cursor-motion-label")
+        label.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
+        label.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
+        label.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
     }
 }

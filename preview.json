@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.58",
+      "versionName": "0.2.58-preview-2369",
+      "versionCode": 102369,
+      "title": "Pointify Preview 2369",
+      "notes": "Improved opening Community from Home, clearer gallery loading and empty states, easier animation selection, more reliable pointer behavior, simpler Studio text and better preservation of saved designs. Live creator attribution, gallery publishing and physical tablet testing remain separate. Preview only.",
+      "published": "2026-12-28T04:24:04Z",
+      "bytes": 6441713,
+      "sha256": "e68c10b164aeac1d1636087fabd07daac3f3d019fc50676047a09ba98c97234c",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52221318817-1/Pointify.0.2.58.Preview.2369.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-52221318817-1"
+    },
+    {
+      "version": "0.2.58",
       "versionName": "0.2.58-preview-2343",
       "versionCode": 102343,
       "title": "Pointify Preview 2343",

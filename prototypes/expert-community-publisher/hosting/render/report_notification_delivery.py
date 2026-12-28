@@ -13,6 +13,7 @@ and never log bearer, credential, private issue body or report data.
 import hashlib
 import hmac
 import re
+import threading
 from datetime import datetime, timedelta
 
 from firestore_server import Timestamp
@@ -30,6 +31,28 @@ NOTICE_COLLECTION = "reportModerationNoticesV1"
 RATE_COLLECTION = "reportModerationRateV1"
 MAX_PER_MINUTE = 10
 MAX_REPORT_AGE = timedelta(days=1)
+MAX_INFLIGHT = 8
+MAX_INGRESS_BODY_BYTES = 512
+
+
+class LocalIngressGate:
+    """Bound simultaneous attempts, including rejected requests, in one process.
+
+    Not a distributed quota: a mounted handler MUST enforce raw body/rate/abuse
+    limits at trusted ingress before decoding requests or validating tokens.
+    """
+    def __init__(self):
+        self._slots = threading.BoundedSemaphore(MAX_INFLIGHT)
+
+    def acquire(self, raw_body_size):
+        return (type(raw_body_size) is int and 0 < raw_body_size <= MAX_INGRESS_BODY_BYTES
+                and self._slots.acquire(blocking=False))
+
+    def release(self):
+        self._slots.release()
+
+
+LOCAL_INGRESS_GATE = LocalIngressGate()
 
 
 def _safe_segment(value):
@@ -69,6 +92,43 @@ def _recent(value, now):
         return False
 
 
+def _valid_receipt(db, tx, uid, design_id, now):
+    """Full report read: projection cannot prove absence of unexpected fields.
+
+    Native Firestore rules must also enforce createdAt == request.time; this
+    service verifies freshness but cannot distinguish an unchecked client timestamp.
+    """
+    if not db.native_writer_open(tx, uid):
+        return False
+    parent, = db.read(tx, ("designs", design_id), mask=["ownerUid", "status"], require_complete=True)
+    report, = db.read(tx, ("designs", design_id, "reports", uid),
+                      require_complete=True)
+    if parent is None or report is None or not report.version:
+        return False
+    owner = parent.fields.get("ownerUid")
+    fields = report.fields
+    if (not _safe_segment(owner) or owner == uid or parent.fields.get("status") != "published"
+            or set(fields) != {"actorUid", "reason", "details", "createdAt"}
+            or fields["actorUid"] != uid or type(fields["reason"]) is not str
+            or fields["reason"] not in REASONS or fields["details"] != ""
+            or not _recent(fields["createdAt"], now)):
+        return False
+    return True
+
+
+def _preflight(db, key, uid, design_id, now):
+    if (getattr(db, "prefix", None) != PREFIX or type(key) is not bytes or len(key) < 32
+            or not _safe_segment(uid) or not _safe_segment(design_id)):
+        return "rejected"
+    notice = (NOTICE_COLLECTION, _opaque(key, "report", uid, design_id))
+    def transaction(tx):
+        if not _valid_receipt(db, tx, uid, design_id, now):
+            return "rejected", []
+        existing, = db.read(tx, notice, require_complete=True)
+        return ("already_reserved" if existing is not None else "eligible"), []
+    return db.transact(transaction)
+
+
 def _reserve(db, key, uid, design_id, now):
     if (getattr(db, "prefix", None) != PREFIX or type(key) is not bytes or len(key) < 32
             or not _safe_segment(uid) or not _safe_segment(design_id)):
@@ -79,20 +139,11 @@ def _reserve(db, key, uid, design_id, now):
     minute = int(now.timestamp()) // 60
 
     def transaction(tx):
-        if not db.native_writer_open(tx, uid):
-            return ("rejected", None), []
-        parent, = db.read(tx, ("designs", design_id), mask=["ownerUid", "status"], require_complete=True)
-        report, = db.read(tx, ("designs", design_id, "reports", uid),
-                          mask=["actorUid", "reason", "details", "createdAt"], require_complete=True)
-        if parent is None or report is None or not report.version:
-            return ("rejected", None), []
-        owner = parent.fields.get("ownerUid")
-        fields = report.fields
-        if (not _safe_segment(owner) or owner == uid or parent.fields.get("status") != "published"
-                or set(fields) != {"actorUid", "reason", "details", "createdAt"}
-                or fields["actorUid"] != uid or type(fields["reason"]) is not str
-                or fields["reason"] not in REASONS or fields["details"] != ""
-                or not _recent(fields["createdAt"], now)):
+        # Reservation commit is the authorization linearization point. If
+        # report deletion or erasure wins first, this transaction must fail.
+        # If reservation wins, external delivery can be in flight; no Firestore
+        # transaction can atomically retract a third-party HTTP operation.
+        if not _valid_receipt(db, tx, uid, design_id, now):
             return ("rejected", None), []
         existing, bucket = db.read(tx, notice, rate, require_complete=True)
         if existing is not None:
@@ -133,42 +184,58 @@ def _finish(db, path, reference, outcome):
 
 
 def ingest_committed_report(authorization, design_id, *, db, dedupe_key, scope,
-                            verify_claims, acquire_token, post_issue, clock):
-    """One source-only coordinator. No transmission on rejected/previously reserved/unknown records.
+                            verify_claims, acquire_token, post_issue, clock,
+                            raw_body_size, ingress_gate=LOCAL_INGRESS_GATE):
+    """Unmounted; no network transmission on rejected, duplicate or uncertain reservations.
 
-    The two injected network methods must use the verified installation and
-    destination; their transport is not configured or mounted here. Return a
-    bounded generic status; a failed outcome does not change the native report.
+    A trusted handler must calculate the actual bounded raw byte count. The
+    local gate limits concurrency for all valid-size attempts, including invalid
+    authentication, but is not a durable cross-instance request quota.
     """
-    uid = _uid_from_claims(authorization, verify_claims)
-    if uid is None or not _safe_segment(design_id):
-        return "rejected"
+    if not ingress_gate.acquire(raw_body_size):
+        return "rate_limited"
     try:
-        now = clock()
-        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() != timedelta(0):
-            return "waiting"
-        state, reservation = _reserve(db, dedupe_key, uid, design_id, now)
-    except Exception:
-        # An ambiguous transaction acknowledgment must never allow a send.
-        return "waiting"
-    if state != "reserved" or reservation is None:
-        return state
-    path, reference = reservation
-    outcome = DeliveryState.UNKNOWN
-    try:
-        installation = acquire_token(scope.installation_id, installation_request(scope))
-        if valid_installation_scope(installation, scope):
+        uid = _uid_from_claims(authorization, verify_claims)
+        if uid is None or not _safe_segment(design_id):
+            return "rejected"
+        try:
+            now = clock()
+            if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() != timedelta(0):
+                return "waiting"
+            status = _preflight(db, dedupe_key, uid, design_id, now)
+            if status != "eligible":
+                return status
+            installation = acquire_token(scope.installation_id, installation_request(scope))
+            if not valid_installation_scope(installation, scope):
+                return "waiting"
             token = installation.get("token")
-            if type(token) is str and TOKEN.fullmatch(token):
-                response = post_issue(scope.issues_url, token, issue_payload(scope, reference, DeliveryState.RESERVED))
-                if valid_created_issue(response, scope, reference):
-                    outcome = DeliveryState.DELIVERED
-    except Exception:
-        # Missing credentials, timeout, or uncertain issue creation: no retry.
-        pass
-    try:
-        if not _finish(db, path, reference, outcome):
+            if type(token) is not str or not TOKEN.fullmatch(token):
+                return "waiting"
+            # Repeat fresh receipt and erasure checks after token acquisition.
+            now = clock()
+            if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() != timedelta(0):
+                return "waiting"
+            state, reservation = _reserve(db, dedupe_key, uid, design_id, now)
+        except Exception:
+            # No send on ambiguous reservation ACK. Configuration errors before
+            # reservation leave a known unconsumed logical notice.
             return "waiting"
-    except Exception:
-        return "waiting"
-    return "delivered" if outcome is DeliveryState.DELIVERED else "waiting"
+        if state != "reserved" or reservation is None:
+            return state
+        path, reference = reservation
+        outcome = DeliveryState.UNKNOWN
+        try:
+            response = post_issue(scope.issues_url, token, issue_payload(scope, reference, DeliveryState.RESERVED))
+            if valid_created_issue(response, scope, reference):
+                outcome = DeliveryState.DELIVERED
+        except Exception:
+            # Unknown outbound outcome: never retry creation.
+            pass
+        try:
+            if not _finish(db, path, reference, outcome):
+                return "waiting"
+        except Exception:
+            return "waiting"
+        return "delivered" if outcome is DeliveryState.DELIVERED else "waiting"
+    finally:
+        ingress_gate.release()

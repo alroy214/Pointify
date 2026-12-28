@@ -73,7 +73,12 @@ internal interface ExpertGuestSource {
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? = null
-    suspend fun canonicalShare(record: ExpertGuestRecipe): CanonicalExpertShareProof? = null
+    fun cachedCanonicalShare(record: ExpertGuestRecipe, creator: ExpertSourceCreator): CanonicalExpertShareProof? = null
+    suspend fun canonicalShare(
+        record: ExpertGuestRecipe,
+        creator: ExpertSourceCreator,
+        refresh: Boolean
+    ): CanonicalExpertShareProof? = null
     fun publicMediaLink(record: ExpertGuestRecipe): String
 }
 
@@ -88,6 +93,7 @@ private class HostedExpertGuestSource(private val client: ExpertRecipePublicatio
 internal class FirestoreExpertGuestSource : ExpertGuestSource {
     override val canShare = false
     private var active: Map<ExpertGuestRecipe, String> = emptyMap()
+    private val shareReader = CanonicalExpertShareReader()
 
     override suspend fun recent(): List<ExpertGuestRecipe> = recentIf { true }
 
@@ -158,10 +164,19 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
         }
 
-    override suspend fun canonicalShare(record: ExpertGuestRecipe): CanonicalExpertShareProof? =
-        exactActiveCanonicalExpertShare(record, { active[record] }) {
-            withContext(Dispatchers.IO) { readCanonicalExpertShareProof(record.id, record.digest) }
+    override fun cachedCanonicalShare(record: ExpertGuestRecipe, creator: ExpertSourceCreator): CanonicalExpertShareProof? =
+        active[record]?.takeIf { creator.matches(record.id, record.digest) }?.let { shareReader.cached(it, creator) }
+
+    override suspend fun canonicalShare(
+        record: ExpertGuestRecipe,
+        creator: ExpertSourceCreator,
+        refresh: Boolean
+    ): CanonicalExpertShareProof? {
+        val projection = active[record]?.takeIf { creator.matches(record.id, record.digest) } ?: return null
+        return exactActiveCanonicalExpertShare(record, { active[record] }) {
+            withContext(Dispatchers.IO) { shareReader.read(projection, creator, refresh) }
         }
+    }
 
     override fun publicMediaLink(record: ExpertGuestRecipe): String =
         error("A Firestore asset is not a public share link.")

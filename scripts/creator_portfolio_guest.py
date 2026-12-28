@@ -394,11 +394,45 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, 
     return result
 
 
+def _exact_expert_source(db, tx, publication, image_digest):
+    # Unlike the complete creator profile, attribution names exactly one source.
+    # Retain Firestore's creation/update metadata without enumerating siblings.
+    name = db.path(("expertV2PublicMedia", publication))
+    mask = [*EXPERT_FIELDS, "sha256"]
+    rows = db.request("POST", ":batchGet", {"transaction": tx, "documents": [name],
+                                         "mask": {"fieldPaths": mask}})
+    if type(rows) is not list or len(rows) != 1 or type(rows[0]) is not dict:
+        raise Unavailable()
+    response = rows[0]
+    if (set(response) != {"found", "readTime"} or type(response["readTime"]) is not str
+            or type(response["found"]) is not dict):
+        raise Unavailable()
+    doc = response["found"]
+    if (set(doc) != {"name", "fields", "createTime", "updateTime"} or doc["name"] != name
+            or type(doc["fields"]) is not dict or not doc["fields"].keys() <= set(mask)
+            or any(type(value) is not dict or len(value) != 1 for value in doc["fields"].values())
+            or type(doc["createTime"]) is not str or type(doc["updateTime"]) is not str):
+        raise Unavailable()
+    try:
+        data = decode_fields(doc["fields"])
+        if timestamp(doc["updateTime"]) > timestamp(response["readTime"]):
+            raise Unavailable()
+    except (ValueError, TypeError, KeyError) as error:
+        raise Unavailable() from error
+    owner_key = data.get("ownerKey")
+    if (type(owner_key) is not str or HEX.fullmatch(owner_key) is None
+            or data.get("status") != "published" or data.get("publicationVisibility", "visible") != "visible"
+            or data.get("sha256") != image_digest):
+        raise Unavailable()
+    return doc["createTime"], doc["updateTime"], data
+
+
 def read_expert_creator_source_alias(db, publication, image_digest, *, clock=monotonic, note=lambda _: None):
-    """Read only an enrolled creator for the exact currently public Expert media.
+    """Read only an enrolled creator for one exact currently public Expert media.
 
     Public callers provide a published receipt and digest, never uid, handle or
-    alias. Resolve ownership and the complete public portfolio in one snapshot.
+    alias. Prove this selected item's complete current authority in one snapshot;
+    full creator portfolio requests retain their separate complete inventory proof.
     """
     if (type(publication) is not str or HEX.fullmatch(publication) is None
             or type(image_digest) is not str or HEX.fullmatch(image_digest) is None):
@@ -412,37 +446,40 @@ def read_expert_creator_source_alias(db, publication, image_digest, *, clock=mon
     def read(tx):
         note("source")
         check()
-        (source,) = db.read(tx, ("expertV2PublicMedia", publication),
-                            mask=["ownerKey", "status", "publicationVisibility", "sha256"],
-                            require_complete=True)
-        owner_key = source.fields.get("ownerKey") if source else None
-        if (source is None or type(owner_key) is not str or HEX.fullmatch(owner_key) is None
-                or source.fields.get("status") != "published"
-                or source.fields.get("publicationVisibility", "visible") != "visible"
-                or source.fields.get("sha256") != image_digest):
-            raise Unavailable()
+        created, version, data = _exact_expert_source(db, tx, publication, image_digest)
+        check()
+        owner_key = data["ownerKey"]
+        note("expert-owner")
         uid = resolve_expert_owner(db, tx, publication, owner_key, require_complete=True)
+        if uid is None:
+            raise Unavailable()
+        check()
         note("enrollment")
         scope = resolve_existing_creator_enrollment_for_owner(db, tx, uid)
-        if scope.uid != uid:
+        if scope.uid != uid or sha256(scope.uid.encode("ascii")).hexdigest() != owner_key:
             raise Unavailable()
-        seen, matched = set(), False
-        for kind, loader in (("regular", _regular), ("expert", _experts)):
-            note(kind)
-            proofs = (loader(db, tx, scope, check, note=note) if kind == "regular"
-                      else loader(db, tx, scope, check))
-            for proof in proofs:
-                check()
-                row, _ = _safe_row(scope, kind, proof)
-                if row["id"] in seen:
-                    raise Unavailable()
-                seen.add(row["id"])
-                if kind == "expert" and proof[0] == publication:
-                    if matched or row["imageSha256"] != image_digest:
-                        raise Unavailable()
-                    matched = True
-        if not matched:
+        check()
+        note("expert-policy")
+        policy, = db.read(tx, ("config", "expertRecipeQueue"), mask=["enabled"], require_complete=True)
+        if policy is None or policy.fields.get("enabled") is not True:
             raise Unavailable()
+        if timestamp(created) < _born(scope) or timestamp(version) < timestamp(created):
+            raise Unavailable()
+        date = data.get("publishedAt")
+        if "publishedAt" in data and (type(date) is not Timestamp or timestamp(date.value) < _born(scope)
+                                      or timestamp(date.value) > timestamp(version)):
+            raise Unavailable()
+        check()
+        note("expert-selected-assets")
+        (row,) = db.read(tx, ("expertV2PublicMedia", publication),
+                         mask=[*EXPERT_FIELDS, "mime", "payload", "sha256", "hotspotX", "hotspotY"],
+                         require_complete=True)
+        if (row is None or row.version != version or
+                {key: row.fields[key] for key in (*EXPERT_FIELDS, "sha256") if key in row.fields} != data):
+            raise Unavailable()
+        png = _expert_png(row.fields)
+        profile_artifact("expert", row.fields, owner_visible=True)
+        _safe_row(scope, "expert", (publication, "Expert", date.value if date else None, image_digest, png))
         note("projection")
         check()
         return {"publicationId": publication, "sha256": image_digest,

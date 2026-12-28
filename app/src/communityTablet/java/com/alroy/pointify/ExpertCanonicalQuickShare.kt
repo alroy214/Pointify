@@ -1,27 +1,16 @@
 package com.alroy.pointify
 
-import android.content.Intent
 import android.os.SystemClock
 import android.util.LruCache
-import android.widget.Toast
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import com.alroy.pointify.community.firebase.ExpertGuestRecipe
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONException
 import org.json.JSONObject
 
 private const val SHARE_ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
@@ -38,7 +27,7 @@ private const val MAX_PAGE_BYTES = 16_384
 private const val MAX_ASSET_BYTES = 2_000_000
 private const val SHARE_CACHE_TTL_MS = 30_000L
 private const val SHARE_CACHE_CAPACITY = 16
-private val shareDigest = Regex("[a-f0-9]{64}")
+internal val shareDigest = Regex("[a-f0-9]{64}")
 private val canonicalStem = Regex("cursor-[a-f0-9]{64}")
 
 internal data class CanonicalExpertShareProof(
@@ -76,10 +65,10 @@ private fun positiveWhole(value: Any?): Boolean = when (value) {
 internal data class CanonicalShareAsset(val id: Long, val name: String, val digest: String, val size: Int)
 
 internal fun verifiedPublicShareAssets(
-    index: JSONObject, proof: CanonicalExpertShareProof
+    index: JSONObject,
+    proof: CanonicalExpertShareProof
 ): List<CanonicalShareAsset>? {
-    if (index.keys().asSequence().toSet() != setOf("schema", "release", "assets") ||
-        index.get("schema") != 1 || !positiveWhole(index.get("release"))) return null
+    if (!validShareIndex(index)) return null
     val assets = index.getJSONArray("assets")
     fun asset(suffix: String, digest: String): CanonicalShareAsset? {
         val named = (0 until assets.length()).map { assets.getJSONObject(it) }
@@ -95,9 +84,9 @@ internal fun verifiedPublicShareAssets(
             null
         }
     }
-    val png = asset(".png", proof.creator.digest) ?: return null
-    val profile = asset(".pointify", proof.profileDigest) ?: return null
-    return listOf(png, profile).takeIf { png.id != profile.id }
+    val png = asset(".png", proof.creator.digest)
+    val profile = asset(".pointify", proof.profileDigest)
+    return if (png != null && profile != null && png.id != profile.id) listOf(png, profile) else null
 }
 
 internal fun verifiedPublicSharePair(index: JSONObject, proof: CanonicalExpertShareProof): Boolean =
@@ -153,8 +142,15 @@ private data class TimedIndex(val at: Long, val value: JSONObject?)
 
 private inline fun <T> shareReadOrNull(block: () -> T): T? = try {
     block()
-} catch (error: Exception) {
-    if (error is CancellationException) throw error
+} catch (error: CancellationException) {
+    throw error
+} catch (_: IOException) {
+    null
+} catch (_: JSONException) {
+    null
+} catch (_: IllegalArgumentException) {
+    null
+} catch (_: IllegalStateException) {
     null
 }
 
@@ -198,7 +194,9 @@ internal class CanonicalExpertShareReader(
         }
 
     private fun readExactPair(
-        publicIndex: JSONObject, creator: ExpertSourceCreator, force: Boolean
+        publicIndex: JSONObject,
+        creator: ExpertSourceCreator,
+        force: Boolean
     ): CanonicalExpertShareProof? {
         val id = creator.publicationId
         val digest = creator.digest
@@ -207,15 +205,18 @@ internal class CanonicalExpertShareReader(
         if (!hasPublicPngCandidate(publicIndex, digest)) return null
         val raw = readText(SHARE_ORIGIN + SHARE_PROOF + id + "/" + digest, MAX_PROOF_BYTES, setOf("application/json"))
         val proof = decodeCanonicalExpertShareProof(JSONObject(raw), id, digest)
-        if (proof.creator != creator) return null
-        val assets = verifiedPublicShareAssets(publicIndex, proof) ?: return null
+        val assets = verifiedPublicShareAssets(publicIndex, proof)
+        val verified = proof.creator == creator && assets != null && exactPageExists(proof)
+        // On a tap only, prove both named assets remain uploaded to this canonical release.
+        val present = verified && (!force || assets.orEmpty().all(::releaseAssetExists))
+        return proof.takeIf { present }
+    }
+
+    private fun exactPageExists(proof: CanonicalExpertShareProof): Boolean {
         val page = readText(
             PUBLIC_RAW + "cursors/" + proof.stem + ".md", MAX_PAGE_BYTES, setOf("text/plain", "text/markdown")
         )
-        if (!verifiedPublicSharePage(page, proof)) return null
-        // On a tap only, prove both named assets remain uploaded to this canonical release.
-        if (force && !assets.all(::releaseAssetExists)) return null
-        return proof
+        return verifiedPublicSharePage(page, proof)
     }
 
     private fun releaseAssetExists(asset: CanonicalShareAsset): Boolean {
@@ -226,103 +227,17 @@ internal class CanonicalExpertShareReader(
     }
 }
 
+private fun validShareIndex(index: JSONObject): Boolean =
+    index.keys().asSequence().toSet() == setOf("schema", "release", "assets") &&
+        index.get("schema") == 1 && positiveWhole(index.get("release"))
+
 private fun hasPublicPngCandidate(index: JSONObject, digest: String): Boolean {
-    if (index.keys().asSequence().toSet() != setOf("schema", "release", "assets") ||
-        index.get("schema") != 1 || !positiveWhole(index.get("release"))
-    ) return false
+    if (!validShareIndex(index)) return false
     val assets = index.getJSONArray("assets")
     return (0 until assets.length()).any { i ->
         val row = assets.getJSONObject(i)
         val name = row.get("name") as? String
         row.get("sha256") == digest && name != null && name.endsWith(".png") &&
             canonicalStem.matches(name.removeSuffix(".png"))
-    }
-}
-
-internal suspend fun exactActiveCanonicalExpertShare(
-    record: ExpertGuestRecipe,
-    activeProjection: () -> String?,
-    lookup: suspend () -> CanonicalExpertShareProof?
-): CanonicalExpertShareProof? {
-    if (record.mime != "image/png" || !shareDigest.matches(record.id) || !shareDigest.matches(record.digest)) {
-        return null
-    }
-    val source = activeProjection()?.takeIf(shareDigest::matches) ?: return null
-    currentCoroutineContext().ensureActive()
-    val proof = lookup()
-    currentCoroutineContext().ensureActive()
-    return proof?.takeIf { activeProjection() == source && it.creator.matches(record.id, record.digest) }
-}
-
-internal data class CanonicalShareUiState(
-    val record: ExpertGuestRecipe, val creator: ExpertSourceCreator?, val visible: Boolean,
-    val projection: String?, val expected: CanonicalExpertShareProof?
-)
-
-internal fun shouldDispatchCanonicalShare(
-    tapped: CanonicalShareUiState, current: CanonicalShareUiState, fresh: CanonicalExpertShareProof?,
-    activeProjection: String?
-): Boolean = tapped == current && current.visible && fresh != null && fresh == current.expected &&
-    current.creator == fresh.creator && fresh.creator.matches(current.record.id, current.record.digest) &&
-    current.projection != null && current.projection == activeProjection
-
-@Composable
-internal fun rememberCanonicalExpertShare(
-    thumbnails: ExpertGuestThumbnails,
-    record: ExpertGuestRecipe,
-    creator: ExpertSourceCreator?,
-    visible: Boolean
-): (() -> Unit)? {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val projection = thumbnails.canonicalShareProjection(record)
-    val cached = remember(thumbnails, record, creator, visible, projection) {
-        if (visible && creator != null && projection != null) {
-            thumbnails.cachedCanonicalShare(record, creator)?.let { projection to it }
-        } else {
-            null
-        }
-    }
-    val proof by produceState<Pair<String, CanonicalExpertShareProof>?>(
-        cached, thumbnails, record, creator, visible, projection
-    ) {
-        value = cached
-        if (cached == null && visible && creator != null && projection != null) {
-            value = guestRead { thumbnails.canonicalShare(record, creator) }.getOrNull()
-                ?.takeIf { it.creator == creator }?.let { projection to it }
-        }
-    }
-    var busy by remember(thumbnails, record, projection) { mutableStateOf(false) }
-    var rejected by remember(thumbnails, record, proof) { mutableStateOf(false) }
-    val expected = proof?.takeIf { visible && it.first == projection && it.second.creator == creator && !rejected }
-        ?.second
-    val tapped = CanonicalShareUiState(record, creator, visible, projection, expected)
-    val latest by rememberUpdatedState(tapped)
-    val latestThumbnails by rememberUpdatedState(thumbnails)
-    if (expected == null) return null
-    return {
-        if (!busy && latest == tapped && latestThumbnails === thumbnails) {
-            busy = true
-            scope.launch {
-                try {
-                    val fresh = guestRead {
-                        thumbnails.canonicalShare(record, expected.creator, refresh = true)
-                    }.getOrNull()
-                    currentCoroutineContext().ensureActive()
-                    val sameSource = latestThumbnails === thumbnails
-                    val currentProjection = latestThumbnails.canonicalShareProjection(latest.record)
-                    if (sameSource && shouldDispatchCanonicalShare(tapped, latest, fresh, currentProjection)) {
-                        val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, expected.pageUrl)
-                        context.startActivity(Intent.createChooser(intent, null))
-                    } else if (sameSource && latest == tapped) {
-                        rejected = true
-                        Toast.makeText(context, R.string.expert_v2_media_unavailable, Toast.LENGTH_SHORT).show()
-                    }
-                } finally {
-                    busy = false
-                }
-            }
-        }
     }
 }

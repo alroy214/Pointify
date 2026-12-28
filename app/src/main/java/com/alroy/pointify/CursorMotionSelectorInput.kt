@@ -56,8 +56,14 @@ internal fun Modifier.motionSelectorTouch(
     val currentChange by rememberUpdatedState(change)
     return pointerInput(direction) {
         detectTapGestures { position ->
-            val next = cursorMotionAt(position.x, size.width, direction)
-            if (next != currentMode) currentChange(next)
+            val tapped = cursorMotionAt(position.x, size.width, direction)
+            val options = CursorMotionMode.entries
+            val next = if (tapped == currentMode) {
+                options[(currentMode.ordinal + 1) % options.size]
+            } else {
+                tapped
+            }
+            currentChange(next)
         }
     }.pointerInput(direction) {
         var last = currentMode

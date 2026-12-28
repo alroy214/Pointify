@@ -71,6 +71,55 @@ def _confirmed(issue, ref):
     return number
 
 
+def _account_birth(db, tx, uid):
+    from firestore_server import native_erasure_operation_path
+
+    parent, erase = native_erasure_operation_path(uid)
+    owner_key = sha256(uid.encode("ascii")).hexdigest()
+    birth, *gates = db.read(
+        tx, ("communityAccountErasureAccountGenerations", uid),
+        (parent, erase), (parent, erase.upper()),
+        ("communityAccountErasureOwnerFences", erase), ("communityAccountErasureOwnerFences", erase.upper()),
+        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+        ("communityAccountVisibility", owner_key), require_complete=True,
+    )
+    if (birth is None or any(row is not None for row in gates[:4])
+            or any(row is not None and row.fields.get("state") != "visible" for row in gates[4:])):
+        raise ReportRejected()
+    generation = birth.fields.get("createdAtMs")
+    if type(generation) is not int or not 0 < generation < 10**15:
+        raise ReportRejected()
+    return generation
+
+
+def verify_public_regular(db, tx, marker, source):
+    from firestore_server import Timestamp
+    from regular_firestore_contract import read_current_regular_catalog_assets
+    from firebase_library_legacy_witness import read_legacy_public_regular_witness
+    from firebase_gallery_catalog import timestamp
+
+    d = source.fields
+    published = d.get("publishedAt")
+    if type(published) is not Timestamp:
+        raise ReportRejected()
+    stable = sha256(("pointify-regular-private-slot-v1\n" + marker).encode("ascii")).hexdigest()
+    head, binding = db.read(tx, ("regularGalleryHeads", marker),
+                            ("regularGalleryStableSlots", stable), require_complete=True)
+    if head is not None or binding is not None:
+        mask = ("status", "ownerUid", "publishedAt", "hasImage", "version", "pointer", "title")
+        catalog = {key: d[key] for key in mask if key in d}
+        proof = read_current_regular_catalog_assets(db, tx, marker, source_version=source.version,
+                    published_at=published.value, catalog_fields=catalog)
+        if proof.get("visibility") != "current":
+            raise ReportRejected()
+    else:
+        # Only explicit absence of both native bindings permits legacy proof.
+        witness = read_legacy_public_regular_witness(db, tx, marker)
+        if (witness is None or timestamp(witness.source_version) != timestamp(source.version)
+                or witness.published_at is None or timestamp(witness.published_at) != timestamp(published.value)):
+            raise ReportRejected()
+
+
 class GitHubReports:
     def __init__(self, key_path=KEY_FILE, opener=None, now=time):
         self.key_path = key_path
@@ -128,35 +177,65 @@ class GitHubReports:
 
 
 class ReportCoordinator:
-    def __init__(self, db, github, clock=None, resolve_permalink=None):
+    def __init__(self, db, github, clock=None, resolve_permalink=None, public_verifier=None):
         self.db = db
         self.github = github
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.resolve_permalink = resolve_permalink or (lambda _marker_id: None)
+        self.public_verifier = public_verifier or verify_public_regular
 
     @staticmethod
     def _outbox(marker, actor):
         return "pointifyReportDelivery", _digest("report-v1", marker, actor)
 
-    def prepare(self, actor, marker, reason):
-        if type(actor) is not str or IDENTIFIER.fullmatch(actor) is None or type(marker) is not str or MARKER.fullmatch(marker) is None or type(reason) is not str or reason not in REASONS:
+    def _authority(self, tx, actor, auth_time, marker):
+        from firestore_server import Timestamp
+        from regular_firestore_contract import _canonical_instant
+
+        if (type(actor) is not str or IDENTIFIER.fullmatch(actor) is None or type(marker) is not str
+                or MARKER.fullmatch(marker) is None or type(auth_time) is not int or not 0 < auth_time < 10**12):
+            raise ReportRejected()
+        row, config = self.db.read(tx, ("designs", marker), ("config", "community"), require_complete=True)
+        if (config is None or any(config.fields.get(k) is not True
+                for k in ("enabled", "publicReadEnabled", "writesEnabled")) or row is None):
+            raise ReportRejected()
+        d = row.fields
+        if d.get("status") != "published" or type(d.get("version")) is not int or d["version"] != 1 or d.get("hasImage") is not False:
+            raise ReportRejected()
+        owner, slot = d.get("ownerUid"), d.get("slot")
+        if (type(owner) is not str or not IDENTIFIER.fullmatch(owner) or owner == actor or type(slot) is not str
+                or slot not in tuple(str(i) for i in range(1, 11)) or marker != owner + "_" + slot):
+            raise ReportRejected()
+        actor_birth, owner_birth = _account_birth(self.db, tx, actor), _account_birth(self.db, tx, owner)
+        if actor_birth > auth_time * 1000:
+            raise ReportRejected()
+        created, published = d.get("createdAt"), d.get("publishedAt")
+        if type(created) is not Timestamp or type(published) is not Timestamp:
+            raise ReportRejected()
+        owner_born = (owner_birth // 1000, (owner_birth % 1000) * 1_000_000)
+        if (not owner_born <= _canonical_instant(created.value) <= _canonical_instant(published.value)
+                <= _canonical_instant(row.version)):
+            raise ReportRejected()
+        self.public_verifier(self.db, tx, marker, row)
+        return row
+
+    def prepare(self, actor, auth_time, marker, reason):
+        if (type(reason) is not str or reason not in REASONS or type(actor) is not str
+                or IDENTIFIER.fullmatch(actor) is None or type(marker) is not str or MARKER.fullmatch(marker) is None):
             raise ReportRejected()
         path = ("designs", marker)
         report = path + ("reports", actor)
         box = self._outbox(marker, actor)
         quota = ("pointifyReportQuota", _digest("quota-v1", actor))
-        now = self.clock()
-        day = now.date().isoformat()
+        day = self.clock().date().isoformat()
         ref = token_hex(16)
 
         def txn(tx):
-            row, existing, delivery, limit = self.db.read(tx, path, report, box, quota, require_complete=True)
-            if row is None or row.fields.get("status") != "published" or row.fields.get("version") != 1 or row.fields.get("hasImage") is not False:
+            existing, delivery, limit = self.db.read(tx, report, box, quota, require_complete=True)
+            count = limit.fields.get("count", 0) if limit is not None and limit.fields.get("day") == day else 0
+            if delivery is None and (type(count) is not int or not 0 <= count < MAX_DAY):
                 raise ReportRejected()
-            owner = row.fields.get("ownerUid")
-            slot = row.fields.get("slot")
-            if type(owner) is not str or not IDENTIFIER.fullmatch(owner) or owner == actor or type(slot) is not str or slot not in tuple(str(i) for i in range(1, 11)) or marker != owner + "_" + slot:
-                raise ReportRejected()
+            self._authority(tx, actor, auth_time, marker)
             # Check existing canonical record and reject changing its accepted reason.
             if existing is not None:
                 if existing.fields.get("actorUid") != actor or existing.fields.get("reason") != reason or existing.fields.get("details") != "":
@@ -168,9 +247,6 @@ class ReportCoordinator:
                 return fields, []
             # One notification per canonical marker/reporter pair. Rate admission
             # is in the same Firestore transaction; no issue before commit.
-            count = limit.fields.get("count", 0) if limit is not None and limit.fields.get("day") == day else 0
-            if type(count) is not int or not 0 <= count < MAX_DAY:
-                raise ReportRejected()
             delivery_fields = {"ref": ref, "reason": reason, "markerId": marker, "state": "ready", "nextCheckAt": 0}
             writes = []
             if existing is None:
@@ -184,7 +260,7 @@ class ReportCoordinator:
 
         return self.db.transact(txn)
 
-    def transition(self, actor, marker, ref, previous, new, number=None, claim=False):
+    def transition(self, actor, marker, ref, previous, new, number=None, claim=False, auth_time=None):
         path = self._outbox(marker, actor)
 
         def txn(tx):
@@ -193,6 +269,7 @@ class ReportCoordinator:
                 return False, []
             fields = dict(row.fields, state=new)
             if claim:
+                self._authority(tx, actor, auth_time, marker)
                 now = int(self.clock().timestamp())
                 when = row.fields.get("nextCheckAt", 0)
                 if type(when) is not int or when > now:
@@ -204,13 +281,13 @@ class ReportCoordinator:
 
         return self.db.transact(txn)
 
-    def submit(self, actor, marker, reason):
-        record = self.prepare(actor, marker, reason)
+    def submit(self, actor, auth_time, marker, reason):
+        record = self.prepare(actor, auth_time, marker, reason)
         state, ref = record["state"], record["ref"]
         if state == "delivered":
             return "delivered"
         if state == "sending":
-            if not self.transition(actor, marker, ref, "sending", "sending", claim=True):
+            if not self.transition(actor, marker, ref, "sending", "sending", claim=True, auth_time=auth_time):
                 return "pending"
             # Unknown results never automatically reissue a POST. A later
             # explicit report confirmation may reconcile an already-created issue.
@@ -222,7 +299,7 @@ class ReportCoordinator:
             except Exception:
                 pass
             return "pending"
-        if not self.transition(actor, marker, ref, "ready", "sending", claim=True):
+        if not self.transition(actor, marker, ref, "ready", "sending", claim=True, auth_time=auth_time):
             return "pending"
         try:
             token = self.github.token()
@@ -260,7 +337,9 @@ def make_report_wsgi(coordinator, verify_claims):
         try:
             claims = verify_claims(bearer[7:])
             actor = claims.get("sub")
-            if claims.get("email_verified") is not True or type(actor) is not str or not IDENTIFIER.fullmatch(actor):
+            auth_time = claims.get("auth_time")
+            if (claims.get("email_verified") is not True or type(actor) is not str or not IDENTIFIER.fullmatch(actor)
+                    or type(auth_time) is not int or not 0 < auth_time <= int(time())):
                 raise ReportRejected()
         except Exception:
             return response(start, "401 Unauthorized", "unauthorized")
@@ -274,7 +353,7 @@ def make_report_wsgi(coordinator, verify_claims):
             body = json.loads(wire)
             if type(body) is not dict or set(body) != {"markerId", "reason"}:
                 raise ReportRejected()
-            result = coordinator.submit(actor, body["markerId"], body["reason"])
+            result = coordinator.submit(actor, auth_time, body["markerId"], body["reason"])
         except (ReportRejected, ValueError, TypeError, KeyError):
             return response(start, "400 Bad Request", "rejected")
         except Exception:

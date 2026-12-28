@@ -102,10 +102,84 @@ class GuestCreatorReaderTest(unittest.TestCase):
         self.assertEqual(self.json(app, "source", suffix)[0], "404 Not Found")
         db.rows.clear()
         db.rows.update(original)
-        # An incomplete Expert creator's sibling Regular proof must not return a partial identity.
-        with patch("creator_portfolio_guest._regular", side_effect=TimeoutError("synthetic private detail")):
-            self.assertEqual(self.json(app, "source", suffix), ("503 Service Unavailable", {"status": "unavailable"}))
+        # Attribution proves the selected source only. The complete profile
+        # still requires all sibling inventory and fails on unrelated errors.
+        with (patch("creator_portfolio_guest._regular", side_effect=TimeoutError("synthetic private detail")) as regular,
+              patch("creator_portfolio_guest._scan_expert", side_effect=TimeoutError("synthetic sibling")) as siblings):
+            self.assertEqual(self.json(app, "source", suffix), ("200 OK", json.loads(raw)))
+            regular.assert_not_called()
+            siblings.assert_not_called()
+            self.assertEqual(self.json(app, alias, "expert/latest"),
+                             ("503 Service Unavailable", {"status": "unavailable"}))
+            regular.assert_called_once()
         self.assertEqual(db.rows, original)
+
+    def test_expert_source_alias_exact_batch_and_authority_fail_closed(self):
+        from copy import deepcopy
+        db, alias, _ = self.fixture()
+        owner = sha256(UID.encode("ascii")).hexdigest()
+        (path, row), = [(key, value) for key, value in db.rows.items()
+                        if key[0] == "expertV2PublicMedia" and value.fields.get("ownerKey") == owner]
+        suffix = "expert/" + path[1] + "/" + row.fields["sha256"]
+        app = create_render_wsgi(lambda *_: [], creator_guest=make_creator_guest_wsgi(lambda: db, enable_source_alias=True))
+        before, commits = dict(db.rows), list(db.commits)
+        db.reject_writes = True
+        request = db.request
+        with (patch.object(db, "read", wraps=db.read) as reads,
+              patch.object(db, "request", wraps=request) as requests):
+            code, proof = self.json(app, "source", suffix)
+            self.assertEqual(code, "200 OK")
+            self.assertEqual(proof["name"], "@lunar_otter_1234")
+            self.assertEqual(proof["alias"], alias)
+            selected = [call for call in requests.call_args_list if call.args[1] == ":batchGet"]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0].args[2]["documents"], [db.path(path)])
+            media = [call for call in reads.call_args_list
+                     if any(p[0] == "expertV2PublicMedia" for p in call.args[1:])]
+            self.assertEqual(len(media), 1)
+            self.assertEqual(media[0].args, ("fixture", path))
+            self.assertTrue(media[0].kwargs["require_complete"])
+            self.assertFalse(any(p[0] == "designs" or p[0].startswith("regularGallery")
+                                 for call in reads.call_args_list for p in call.args[1:]))
+            self.assertTrue(all(call.args[2]["structuredQuery"]["from"] != [{"collectionId": "expertV2PublicMedia"}]
+                                for call in requests.call_args_list if call.args[1] == ":runQuery"))
+        def mutate(change):
+            def exact_request(method, endpoint, content):
+                response = request(method, endpoint, content)
+                return change(deepcopy(response)) if endpoint == ":batchGet" else response
+            return exact_request
+        for change in (
+            lambda rows: rows + rows,
+            lambda rows: [{"readTime": AT, "found": rows[0]["found"]}],
+            lambda rows: [],
+            lambda rows: [{"readTime": AT, "missing": db.path(path)}],
+            lambda rows: [{"readTime": AT, "found": rows[0]["found"] | {"name": db.path((path[0], "f" * 64))}}],
+            lambda rows: [{"readTime": AT, "found": {k:v for k,v in rows[0]["found"].items() if k != "createTime"}}],
+            lambda rows: [{"readTime": AT, "found": rows[0]["found"] | {"createTime": "2000-01-01T00:00:00Z"}}],
+            lambda rows: [{"readTime": AT, "found": rows[0]["found"] | {"updateTime": "2026-12-19T00:00:00Z"}}],
+        ):
+            with patch.object(db, "request", side_effect=mutate(change)):
+                self.assertNotEqual(self.json(app, "source", suffix)[0], "200 OK")
+        jobs = [p for p, value in before.items() if p[0] == "expertV2TrustedJobs"
+                and value.fields.get("publicationId") == path[1]]
+        self.assertEqual(len(jobs), 1)
+        for target, replacement in (
+            (jobs[0], None),
+            (("expertV2PrivateReviews", jobs[0][1]), Document(AT, {"ownerUid": "wrong-owner"})),
+            (("config", "expertRecipeQueue"), Document(AT, {"enabled": False})),
+            (path, Document(row.version, row.fields | {"payload": b"invalid PNG"})),
+            (path, Document(row.version, row.fields | {"hotspotX": 2.0})),
+            (path, Document(row.version, row.fields | {"publishedAt": Timestamp("2000-01-01T00:00:00Z")})),
+        ):
+            if replacement is None:
+                db.rows.pop(target)
+            else:
+                db.rows[target] = replacement
+            self.assertNotEqual(self.json(app, "source", suffix)[0], "200 OK")
+            db.rows.clear()
+            db.rows.update(before)
+        self.assertEqual(db.rows, before)
+        self.assertEqual(db.commits, commits)
 
     def fixture(self):
         synthetic = SharedCreatorPublicationTest()
@@ -115,6 +189,20 @@ class GuestCreatorReaderTest(unittest.TestCase):
         alias, = [key for name, key in db.rows if name == "creatorPortfolioAliasEnrollments"]
 
         def request(method, endpoint, content):
+            if endpoint == ":batchGet":
+                self.assertEqual((method, content["transaction"]), ("POST", "fixture"))
+                self.assertEqual(set(content), {"documents", "transaction", "mask"})
+                name, = content["documents"]
+                selected = content["mask"]["fieldPaths"]
+                self.assertEqual(set(selected), {"ownerKey", "status", "publicationVisibility", "publishedAt", "sha256"})
+                matches = [(path, row) for path, row in db.rows.items() if db.path(path) == name]
+                if not matches:
+                    return [{"readTime": AT, "missing": name}]
+                (path, row), = matches
+                self.assertEqual(path[0], "expertV2PublicMedia")
+                return [{"readTime": "2026-12-20T00:00:05Z", "found": {"name": name, "fields": fields({
+                    key: value for key, value in row.fields.items() if key in selected
+                }), "createTime": CREATED, "updateTime": row.version}}]
             assert (method, endpoint, content["transaction"]) == ("POST", ":runQuery", "fixture")
             query = content["structuredQuery"]
             collection = query["from"][0]["collectionId"]
@@ -292,6 +380,63 @@ class GuestCreatorReaderTest(unittest.TestCase):
         self.assertEqual(self.get(app, alias, "regular/latest"), hidden)
         self.assertEqual(len(json.loads(hidden[2])["items"]), 3)
         db.rows[source_path] = source_row
+        self.assertEqual(db.rows, before)
+        self.assertEqual(db.commits, commits)
+
+        # Compare the exact whole-catalog scheduler to independent sequential canonical proofs.
+        from firebase_library_exact_top import _native_regular_rows
+        from firebase_library_source_snapshot import COLLECTIONS
+        from firebase_library_transport_scope import allows_catalog_operation
+        from regular_firestore_contract import read_current_regular_catalog_assets
+        from firebase_gallery_catalog import Unavailable
+        mask = COLLECTIONS["designs"][1]
+        catalog = tuple((ident, SimpleNamespace(version=row.version,
+            published_at=row.fields["publishedAt"].value,
+            fields={key: row.fields[key] for key in mask if key in row.fields}))
+            for (_collection, ident), row in db.rows.items()
+            if _collection == "designs" and row.fields.get("status") == "published")
+        def sequential_catalog():
+            return tuple((ident, read_current_regular_catalog_assets(
+                db, "fixture", ident, source_version=row.version,
+                published_at=row.published_at, catalog_fields=row.fields,
+            )) for ident, row in catalog)
+        def batched_catalog():
+            return tuple(_native_regular_rows(db, "fixture", catalog, lambda: None))
+        with patch.object(db, "read", wraps=db.read) as raw:
+            wanted = sequential_catalog()
+            count = raw.call_count
+        with patch.object(db, "read", wraps=db.read) as raw:
+            observed = batched_catalog()
+            self.assertLess(raw.call_count, count)
+            for call in raw.call_args_list:
+                self.assertEqual(call.args[0], "fixture")
+                self.assertTrue(call.kwargs["require_complete"])
+                self.assertTrue(allows_catalog_operation("POST", ":batchGet", {
+                    "transaction": "fixture", "documents": [db.path(p) for p in call.args[1:]],
+                }))
+        self.assertEqual(observed, wanted)
+        self.assertTrue(any(r["pngSha256"] == png_sha for _, r in observed))
+        with self.assertRaises(Unavailable):
+            tuple(_native_regular_rows(db, "fixture", catalog + catalog[:1], lambda: None))
+        for path in (replacement_path, next(p for p in before if p[0] == "regularGalleryCanonicalProfile")):
+            row = db.rows.pop(path)
+            try:
+                with self.assertRaises(Exception) as sequential_error:
+                    sequential_catalog()
+                with self.assertRaises(type(sequential_error.exception)):
+                    batched_catalog()
+            finally:
+                db.rows[path] = row
+        source_path = ("designs", UID + "_2")
+        source_row = db.rows[source_path]
+        db.rows[source_path] = Document(AT, source_row.fields | {"status": "hidden"})
+        try:
+            with self.assertRaises(Exception) as sequential_error:
+                sequential_catalog()
+            with self.assertRaises(type(sequential_error.exception)):
+                batched_catalog()
+        finally:
+            db.rows[source_path] = source_row
         self.assertEqual(db.rows, before)
         self.assertEqual(db.commits, commits)
 

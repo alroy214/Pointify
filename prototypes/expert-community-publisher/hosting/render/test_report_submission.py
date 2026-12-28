@@ -77,7 +77,7 @@ class SubmissionTests(unittest.TestCase):
         self.uid = UID
         self.claims = {"iss": "https://securetoken.google.com/" + PROJECT, "aud": PROJECT,
                        "email_verified": True, "sub": UID}
-        self.posts, self.tokens, self.lookups = [], [], []
+        self.posts, self.tokens, self.lookups, self.readbacks = [], [], [], []
         self.private = True
         self.issue_ack_lost = False
         self.erase_on_token = False
@@ -85,6 +85,7 @@ class SubmissionTests(unittest.TestCase):
         self.complete_lookup = True
         self.lookup_multiplicity = 1
         self.force_no_lookup_result = False
+        self.readback_mode = 'exact'
         self.clock = NOW
 
     def token(self, installation, request):
@@ -114,6 +115,20 @@ class SubmissionTests(unittest.TestCase):
             raise OSError("fixture issue created, response lost")
         return self.posts[-1]
 
+    def read_issue(self, url, token):
+        self.readbacks.append(url)
+        self.assertEqual(url, SCOPE.issues_url + "/1")
+        self.assertEqual(token, TOKEN)
+        if self.readback_mode == "lost":
+            raise OSError("fixture GET response lost")
+        if self.readback_mode == "missing":
+            return None
+        if self.readback_mode == "wrong":
+            return {**self.posts[-1], "number": 2, "html_url": f"https://github.com/{SCOPE.full_name}/issues/2"}
+        if self.readback_mode == "wrong_owner":
+            return {**self.posts[-1], "assignees": [{"login": "fixture-not-owner"}]}
+        return self.posts[-1]
+
     def lookup(self, url, token, reference):
         self.lookups.append(reference)
         self.assertEqual(url, SCOPE.issues_url)
@@ -124,7 +139,7 @@ class SubmissionTests(unittest.TestCase):
     def submit(self, action="submit", reason="abuse", **kwargs):
         return submit_report("Bearer fixture", DESIGN, reason, action, db=self.db, key=KEY, scope=SCOPE,
             verify_claims=lambda token: self.claims, acquire_token=self.token, post_issue=self.post,
-            reconcile_issue=self.lookup, clock=lambda: self.clock, raw_body_size=kwargs.pop("raw_body_size", 64), **kwargs)
+            read_issue=self.read_issue, reconcile_issue=self.lookup, clock=lambda: self.clock, raw_body_size=kwargs.pop("raw_body_size", 64), **kwargs)
 
     def ledger(self):
         return self.db.rows.get(_paths(KEY, self.uid, DESIGN)[1])
@@ -134,6 +149,7 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(self.submit(), "completed")
         self.assertEqual(len(self.posts), 1)
         self.assertEqual(len(self.tokens), 1)
+        self.assertEqual(self.readbacks, [SCOPE.issues_url + "/1"])
         report, ledger, _ = _paths(KEY, UID, DESIGN)
         self.assertEqual(self.db.rows[report].fields, {"actorUid": UID, "reason": "abuse", "details": "",
             "createdAt": SERVER_TIME})
@@ -142,6 +158,19 @@ class SubmissionTests(unittest.TestCase):
         self.assertTrue(all("updateTransforms" in w for w in self.db.commits[1]))
         for value in (UID, OWNER, DESIGN, "abuse"):
             self.assertNotIn(value, str(self.db.rows[ledger].fields))
+
+    def test_valid_post_without_exact_positive_get_never_completes_or_reposts(self):
+        for mode in ("missing", "wrong", "lost", "wrong_owner"):
+            with self.subTest(mode=mode):
+                self.setUp()
+                self.readback_mode = mode
+                self.assertEqual(self.submit(), "waiting")
+                self.assertEqual(self.ledger().fields["state"], UNKNOWN)
+                self.assertEqual(len(self.posts), 1)
+                self.assertEqual(self.readbacks, [SCOPE.issues_url + "/1"])
+                self.assertEqual(self.submit(), "waiting")
+                self.assertEqual(self.submit("recover"), "completed")
+                self.assertEqual(len(self.posts), 1)
 
     def test_legacy_direct_report_never_retrofit(self):
         report, _, _ = _paths(KEY, UID, DESIGN)

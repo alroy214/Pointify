@@ -401,4 +401,5 @@
     <string name="editor_community_imported_unavailable">An imported-image cursor cannot be shared.</string>
     <string name="editor_community_generated_unavailable">To share this cursor, recreate it using the Studio.</string>
     <string name="studio_community_not_verified">Refresh status</string>
+    <string name="about_github_feedback">Report a bug or request a feature on GitHub</string>
 </resources>

@@ -14,7 +14,7 @@ from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_vector import Unavailable as InvalidAsset
-from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _scan
+from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _scan, _scan_catalog_sources
 from firebase_library_legacy_witness import read_public_legacy_vector, verify_legacy_public_guest
 from firebase_library_visibility_review import _catalog_regular_links, _review_visible_sources
 from firestore_server import FirestoreError, gallery_deadline_scope, gallery_read_deadline
@@ -411,12 +411,12 @@ def _discover_guest_scope(db, check, *, include_regular):
         raise Unavailable()
 
     def read(tx):
-        rows = _scan(db, tx, "designs", check) if include_regular else ()
-        links = _catalog_regular_links(db, tx, rows, check)
+        inventory = dict(_scan_catalog_sources(db, tx, check, include_regular=include_regular))
+        links = _catalog_regular_links(db, tx, inventory.get("designs", ()), check)
         regular = tuple(key for key, (head, _) in links.items() if head is None)
         expert = {
             row.name.rsplit("/", 1)[-1]: row
-            for row in _scan(db, tx, EXPERT_MEDIA_COLLECTION, check)
+            for row in inventory[EXPERT_MEDIA_COLLECTION]
             if row.published_at is None and row.fields.get("publicationVisibility", "visible") == "visible"
         }
         # Discovery is a bounded candidate set, not authority. Explicitly

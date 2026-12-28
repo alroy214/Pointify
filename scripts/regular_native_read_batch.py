@@ -5,6 +5,7 @@ from hashlib import sha256
 
 from expert_media_ingest import MAX_BYTES as MAX_REGULAR_PNG_BYTES
 from firebase_gallery_catalog import Unavailable
+from firebase_library_source_snapshot import _catalog_read_wave, _catalog_wave_width
 from firestore_server import Document, fields
 from regular_firestore_contract import DESIGN, MAX_REGULAR_PROFILE_BYTES
 
@@ -143,36 +144,46 @@ class _NativeReadBatch:
         for collection in _MEDIA:
             groups.extend(_media_groups(paths, collection))
         groups.extend((path,) for path in paths if path[0] in _REPLACEMENT)
-        for chunk in groups:
-            self.check()
-            names = [self.prefix + "/" + "/".join(path) for path in chunk]
-            request = {"transaction": self.tx, "documents": names}
-            if len(json.dumps(request, ensure_ascii=True).encode("ascii")) > _MAX_REQUEST_BYTES:
-                raise Unavailable()
-            rows = self.db.read(self.tx, *chunk, require_complete=True)
-            if type(rows) not in (list, tuple) or len(rows) != len(chunk):
-                raise Unavailable()
-            # Firestore.read already verifies exact names and complete responses,
-            # then returns in requested order. Do not cache partially returned rows.
-            staged = {}
-            for path, row in zip(chunk, rows, strict=True):
-                size = _row_size(row)
-                if row is not None and path[0] in _MEDIA:
-                    key, max_payload, _ = _MEDIA[path[0]]
-                    payload = row.fields.get(key)
-                    # Full-document read, no selector changes. Assert the known
-                    # media contract and re-encoded row bound before caching.
-                    encoded_fields = len(json.dumps(fields(row.fields), ensure_ascii=True, allow_nan=False))
-                    row_wire = encoded_fields + len(self.prefix) + sum(map(len, path)) + len(row.version) + 512
-                    if (type(payload) is not bytes or not 1 <= len(payload) <= max_payload
-                            or row_wire > _media_row_budget(max_payload)):
-                        raise Unavailable()
-                self.cache_bytes += size
-                if self.cache_bytes > self.MAX_CACHE_BYTES:
+        # Parent validates all request bounds before submitting each pair. No
+        # next pair starts if either physical read or later row validation fails.
+        # Results are kept private until the complete dependency round succeeds.
+        staged = {}
+        cache_bytes = self.cache_bytes
+        width = _catalog_wave_width(self.db)
+        for offset in range(0, len(groups), width):
+            chunks = tuple(groups[offset:offset + width])
+            for chunk in chunks:
+                self.check()
+                names = [self.prefix + "/" + "/".join(path) for path in chunk]
+                request = {"transaction": self.tx, "documents": names}
+                if len(json.dumps(request, ensure_ascii=True).encode("ascii")) > _MAX_REQUEST_BYTES:
                     raise Unavailable()
-                staged[path] = deepcopy(row)
+            jobs = tuple(lambda database, transaction, _guard, chunk=chunk:
+                         database.read(transaction, *chunk, require_complete=True) for chunk in chunks)
+            replies = _catalog_read_wave(self.db, self.tx, self.check, jobs)
+            for chunk, rows in zip(chunks, replies, strict=True):
+                if type(rows) not in (list, tuple) or len(rows) != len(chunk):
+                    raise Unavailable()
+                # The existing transport checks exact names and complete results.
+                # Only the parent validates media/size bounds and mutates staging.
+                for path, row in zip(chunk, rows, strict=True):
+                    size = _row_size(row)
+                    if row is not None and path[0] in _MEDIA:
+                        key, max_payload, _ = _MEDIA[path[0]]
+                        payload = row.fields.get(key)
+                        encoded_fields = len(json.dumps(fields(row.fields), ensure_ascii=True, allow_nan=False))
+                        row_wire = encoded_fields + len(self.prefix) + sum(map(len, path)) + len(row.version) + 512
+                        if (type(payload) is not bytes or not 1 <= len(payload) <= max_payload
+                                or row_wire > _media_row_budget(max_payload)):
+                            raise Unavailable()
+                    cache_bytes += size
+                    if cache_bytes > self.MAX_CACHE_BYTES:
+                        raise Unavailable()
+                    staged[path] = deepcopy(row)
             self.check()
-            self.cache.update(staged)
+        self.check()
+        self.cache.update(staged)
+        self.cache_bytes = cache_bytes
 
 
 def read_native_proofs(db, tx, rows, check, prove, *, catalog_seed=None, catalog_ids=()):

@@ -1596,5 +1596,250 @@ class ExactTopTest(unittest.TestCase):
                 self.assertNotIn(reverse_path, requests)
 
 
+    def test_live_catalog_two_lane_snapshot_matches_serial_exact_requests_and_guest_brackets(self):
+        from collections import Counter
+        from contextlib import nullcontext
+        from threading import Barrier, Lock
+        from time import monotonic
+        from unittest.mock import patch
+        from firestore_server import gallery_deadline_scope, gallery_read_deadline
+        from firebase_library_source_snapshot import _catalog_wave_width
+
+        store, _, second, _ = populated()
+        source = store.rows[second]
+        store.rows[second] = Document(source.version, {
+            key: value for key, value in source.fields.items() if key != "publishedAt"})
+        previous = deepcopy(store.rows)
+
+        def exercise(parallel):
+            lock = Lock()
+            state = {"tx": None, "begins": 0, "inflight": 0, "peak": 0,
+                     "refresh": 0, "token_calls": 0}
+            requests, barriers, guest_calls = [], {}, []
+            end = monotonic() + 30
+            ambient = end + 5 if parallel else None
+
+            def token():
+                # Synthetic cold then warm equivalent of the lock-protected ADC supplier.
+                with lock:
+                    if not state["refresh"]:
+                        state["refresh"] += 1
+                    state["token_calls"] += 1
+                    return "synthetic-fixture-token"
+
+            def factory():
+                return Firestore("pointify-community-preview", oauth_token=token,
+                                 read_deadline=end, catalog_snapshot=True)
+
+            def urlopen(request, *, timeout):
+                body = json.loads(request.data)
+                suffix = request.full_url.rsplit("/documents", 1)[-1]
+                self.assertTrue(allows_catalog_operation("POST", suffix, body), suffix)
+                self.assertEqual(ambient, gallery_read_deadline())
+                self.assertGreater(timeout, 0)
+                self.assertLessEqual(timeout, 4)
+                with lock:
+                    requests.append((suffix, json.dumps(body, sort_keys=True)))
+                    if suffix == ":beginTransaction":
+                        self.assertEqual({"options": {"readOnly": {}}}, body)
+                        self.assertIsNone(state["tx"])
+                        state["begins"] += 1
+                        state["tx"] = "fixture-tx-" + str(state["begins"])
+                        barriers[state["tx"]] = Barrier(2, timeout=5)
+                        return BytesIO(json.dumps({"transaction": state["tx"]}).encode())
+                    self.assertEqual(state["tx"], body["transaction"])
+                    if suffix == ":rollback":
+                        self.assertEqual(0, state["inflight"])
+                        state["tx"] = None
+                        return BytesIO(b"{}")
+                    state["inflight"] += 1
+                    state["peak"] = max(state["peak"], state["inflight"])
+                try:
+                    if suffix == ":runQuery":
+                        query = body["structuredQuery"]
+                        collection = query["from"][0]["collectionId"]
+                        if parallel and collection in COLLECTIONS and "startAt" not in query:
+                            barriers[body["transaction"]].wait()
+                        result = store.request("POST", suffix, body | {"transaction": TX})
+                    elif suffix == ":batchGet":
+                        paths = [tuple(name.removeprefix(PREFIX + "/").split("/"))
+                                 for name in body["documents"]]
+                        found = store.read(TX, *paths, mask=body.get("mask", {}).get("fieldPaths"),
+                                           require_complete=True)
+                        result = [{"readTime": CUTOFF, "missing": name} if row is None else {
+                            "readTime": CUTOFF, "found": {"name": name, "updateTime": row.version,
+                                                             "createTime": CREATED, "fields": fields(row.fields)}}
+                                  for name, row in zip(body["documents"], found, strict=True)]
+                    else:
+                        self.fail("unexpected request or write")
+                    return BytesIO(json.dumps(result).encode())
+                finally:
+                    with lock:
+                        state["inflight"] -= 1
+
+            def guest(ident):
+                with lock:
+                    self.assertIsNone(state["tx"])
+                    self.assertEqual(0, state["inflight"])
+                    self.assertEqual(second[1], ident)
+                    guest_calls.append(state["begins"])
+                return source.fields["payload"]
+
+            db = factory()
+            with (gallery_deadline_scope(ambient) if parallel else nullcontext()), \
+                    patch("firestore_server.urlopen", side_effect=urlopen):
+                self.assertEqual(2 if parallel else 1, _catalog_wave_width(db))
+                result = review_exact_public_library(
+                    db, cutoff=CUTOFF, enabled=True, discovery_factory=factory,
+                    expert_guest_read=guest, read_legacy_asset_batch=legacy.read_legacy_asset_batch,
+                )
+            self.assertEqual([1, 2], guest_calls)
+            self.assertEqual(2 if parallel else 1, state["peak"])
+            self.assertEqual(2, state["begins"])
+            self.assertEqual(1, state["refresh"])
+            self.assertEqual(len(requests), state["token_calls"])
+            self.assertIsNone(state["tx"])
+            self.assertEqual(0, state["inflight"])
+            return result, Counter(requests)
+
+        serial, serial_requests = exercise(False)
+        paired, paired_requests = exercise(True)
+        self.assertEqual(serial, paired)
+        self.assertEqual(serial_requests, paired_requests)
+        self.assertEqual(previous, store.rows)
+
+    def test_catalog_wave_drains_both_before_rollback_and_never_retries_aborted(self):
+        from threading import Barrier, Event
+        from time import monotonic
+        from unittest.mock import patch
+        from firebase_library_source_snapshot import _catalog_read_wave
+        from firestore_server import FirestoreError, gallery_deadline_scope, gallery_read_deadline
+
+        for failed_index in (0, 1):
+            with self.subTest(failed_index=failed_index):
+                deadline = monotonic() + 20
+                db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture",
+                               read_deadline=deadline, catalog_snapshot=True)
+                pair = Barrier(2, timeout=5)
+                peer_done, failed = Event(), Event()
+                calls, noted = [], []
+
+                def request(method, suffix, body):
+                    calls.append(suffix)
+                    if suffix == ":beginTransaction":
+                        self.assertEqual({"options": {"readOnly": {}}}, body)
+                        return {"transaction": TX}
+                    self.assertEqual(":rollback", suffix)
+                    self.assertEqual({"transaction": TX}, body)
+                    self.assertTrue(peer_done.is_set())
+                    return {}
+
+                def worker(index, database, tx, guard):
+                    self.assertIs(db, database)
+                    self.assertEqual(TX, tx)
+                    self.assertEqual(deadline+5, gallery_read_deadline())
+                    guard()
+                    pair.wait()
+                    if index == failed_index:
+                        failed.set()
+                        raise FirestoreError("ABORTED")
+                    self.assertTrue(failed.wait(5))
+                    peer_done.set()
+                    return index
+
+                def note(index):
+                    self.assertTrue(peer_done.is_set())
+                    noted.append(index)
+
+                def callback(tx):
+                    jobs = tuple(lambda database, transaction, guard, i=i:
+                                 worker(i, database, transaction, guard) for i in range(2))
+                    return _catalog_read_wave(db, tx, lambda: None, jobs, on_failure=note), []
+
+                with gallery_deadline_scope(deadline+5), patch.object(db, "request", side_effect=request):
+                    with self.assertRaises(Unavailable):
+                        db.transact(callback, read_only=True)
+                self.assertEqual([":beginTransaction", ":rollback"], calls)
+                self.assertEqual([failed_index], noted)
+
+    def test_catalog_wave_deadline_and_nested_calls_fail_closed(self):
+        from threading import Barrier
+        from unittest.mock import patch
+        from firebase_library_source_snapshot import _catalog_read_wave
+        from firestore_server import FirestoreError, gallery_deadline_scope
+
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture",
+                       read_deadline=30, catalog_snapshot=True)
+        started = []
+        with gallery_deadline_scope(40), patch("firebase_library_source_snapshot.monotonic", return_value=31):
+            with self.assertRaises(FirestoreError) as expired:
+                _catalog_read_wave(db, TX, lambda: None, (lambda *_: started.append(1), lambda *_: started.append(2)))
+        self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
+        self.assertEqual([], started)
+        elapsed = [1]
+        pair = Barrier(2, timeout=5)
+        def slow(database, tx, guard):
+            pair.wait()
+            elapsed[0] = 31
+            return "computed-before-deadline-check"
+        with gallery_deadline_scope(40), patch("firebase_library_source_snapshot.monotonic", side_effect=lambda: elapsed[0]):
+            with self.assertRaises(FirestoreError) as expired:
+                _catalog_read_wave(db, TX, lambda: None, (slow, slow))
+        self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
+        def nested(database, tx, guard):
+            return _catalog_read_wave(database, tx, guard, (lambda *_: started.append(3),))
+        with gallery_deadline_scope(40), patch("firebase_library_source_snapshot.monotonic", return_value=1):
+            with self.assertRaises(Unavailable):
+                _catalog_read_wave(db, TX, lambda: None, (nested, lambda *_: None))
+        self.assertEqual([], started)
+
+    def test_native_two_lane_round_never_commits_partial_cache_after_later_pair_fails(self):
+        from threading import Barrier, Lock
+        from time import monotonic
+        from unittest.mock import patch
+        from regular_native_read_batch import _NativeReadBatch, _NeedNativeReads
+        from firestore_server import gallery_deadline_scope, gallery_read_deadline
+
+        deadline = monotonic() + 20
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture",
+                       read_deadline=deadline, catalog_snapshot=True)
+        pngs = [("regularGalleryCanonicalPng", f"{i:064x}") for i in range(1, 4)]
+        profile = ("regularGalleryCanonicalProfile", "c" * 64)
+        replacement_head = ("regularGalleryReplacementHeads", "d" * 64)
+        replacement_op = ("regularGalleryReplacementOperations", "e" * 64)
+        paths = pngs + [profile, replacement_head, replacement_op]
+        lock = Lock()
+        seen = []
+        first, second = Barrier(2, timeout=5), Barrier(2, timeout=5)
+
+        def read(tx, *chunk, mask=None, require_complete=False):
+            self.assertEqual(TX, tx)
+            self.assertIsNone(mask)
+            self.assertTrue(require_complete)
+            self.assertEqual(deadline+5, gallery_read_deadline())
+            self.assertTrue(allows_catalog_operation("POST", ":batchGet", {
+                "transaction": tx, "documents": [db.path(path) for path in chunk]}))
+            with lock:
+                seen.append(chunk)
+            if chunk[0][0] == "regularGalleryCanonicalPng":
+                first.wait()
+                return [Document(CREATED, {"png": b"fixture"}) for _ in chunk]
+            if chunk[0] in (profile, replacement_head):
+                second.wait()
+                # Parent rejects this malformed profile only after both replies are joined.
+                return [Document(CREATED, {"notProfile": b"bad"})] if chunk == (profile,) else [None]
+            self.fail("a later pair must never start")
+
+        batch = _NativeReadBatch(db, TX, lambda: None)
+        with gallery_deadline_scope(deadline+5), patch.object(db, "read", side_effect=read):
+            with self.assertRaises(_NeedNativeReads):
+                batch.read(TX, *paths, require_complete=True)
+            with self.assertRaises(Unavailable):
+                batch.flush()
+        self.assertCountEqual(seen, [tuple(pngs[:2]), tuple(pngs[2:]), (profile,), (replacement_head,)])
+        self.assertEqual({}, batch.cache)
+        self.assertEqual(0, batch.cache_bytes)
+
+
 if __name__ == "__main__":
     unittest.main()

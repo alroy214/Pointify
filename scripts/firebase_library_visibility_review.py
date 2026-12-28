@@ -7,7 +7,7 @@ from time import monotonic
 from firebase_gallery_attribution import NO_TRUSTED_JOB, UID, is_match, resolve_expert_owner, resolve_expert_owners_exact
 from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
-from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _transaction
+from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _scan_catalog_sources, _transaction
 from firebase_library_legacy_witness import (
     MAX_LEGACY_CURRENT, _LegacyOwnerGateCache, read_legacy_public_regular_witness,
 )
@@ -159,10 +159,13 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
     if (community is None or gallery is None or community.fields.get("enabled") is not True
             or community.fields.get("publicReadEnabled") is not True or gallery.fields.get("enabled") is not True):
         raise Unavailable()
-    inventory = []
-    for collection in COLLECTIONS:
-        note("regular-scan" if collection == "designs" else "expert-scan")
-        inventory.append((collection, _scan(db, tx, collection, check)))
+    if bracketed:
+        inventory = _scan_catalog_sources(db, tx, check, note=note)
+    else:
+        inventory = []
+        for collection in COLLECTIONS:
+            note("regular-scan" if collection == "designs" else "expert-scan")
+            inventory.append((collection, _scan(db, tx, collection, check)))
     owners = {}
     eligible = {}
     expert_owners = {} if legacy_expert_full else None

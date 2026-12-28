@@ -129,7 +129,7 @@ class GitHubReports:
     def _request(self, url, token, payload=None):
         headers = {"Authorization": "Bearer " + token,
                    "Accept": "application/vnd.github+json",
-                   "X-GitHub-Api-Version": "2022-11-28",
+                   "X-GitHub-Api-Version": "2026-03-10",
                    "Content-Type": "application/json", "User-Agent": "Pointify-Reports"}
         data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         req = Request(url, data=data, headers=headers, method="GET" if data is None else "POST")
@@ -151,10 +151,11 @@ class GitHubReports:
         assertion = jwt.encode({"iss": APP_ID, "iat": at - 30, "exp": at + 300}, key, algorithm="RS256")
         obj = self._request(API + "/app/installations/" + INSTALLATION + "/access_tokens", assertion,
                             {"repositories": ["Pointify-Moderation"], "permissions": {"issues": "write"}})
-        if obj.get("permissions") != {"issues": "write", "metadata": "read"}:
+        if obj.get("permissions") not in ({"issues": "write"}, {"issues": "write", "metadata": "read"}):
             raise ReportRejected()
         repos = obj.get("repositories")
-        if not isinstance(repos, list) or len(repos) != 1 or repos[0].get("full_name") != REPO or repos[0].get("private") is not True:
+        if (not isinstance(repos, list) or len(repos) != 1 or type(repos[0]) is not dict
+                or repos[0].get("full_name") != REPO or repos[0].get("private") is not True):
             raise ReportRejected()
         token = obj.get("token")
         if type(token) is not str or not re.fullmatch(r"ghs_[A-Za-z0-9_.-]{16,4092}", token):

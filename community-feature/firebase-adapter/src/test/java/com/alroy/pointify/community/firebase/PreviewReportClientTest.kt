@@ -4,11 +4,65 @@ import com.alroy.pointify.community.ReportAction
 import com.alroy.pointify.community.ReportReason
 import com.alroy.pointify.community.ReportReceipt
 import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreviewReportClientTest {
+    @Test fun mismatchedCapturedIdentityAndSwitchedSessionNeverPost() = runBlocking {
+        var reads = 0
+        var posts = 0
+        var active = "A"
+        var verified = true
+        val verify = { check(active == "A" && verified) }
+        val send: (String) -> ReportReceipt = { token ->
+            assertEquals("token-A", token)
+            posts++
+            ReportReceipt.COMPLETED
+        }
+        val wrongCapture = runCatching {
+            pinnedReportReceipt("A", "B", true, verify, { reads++; "token-B" }, send)
+        }
+        assertTrue(wrongCapture.isFailure)
+        assertEquals(0, reads)
+        val changedSession = runCatching {
+            pinnedReportReceipt("A", "A", true, verify, {
+                reads++
+                active = "B"
+                "token-A"
+            }, send)
+        }
+        assertTrue(changedSession.isFailure)
+        active = "A"
+        val revokedVerification = runCatching {
+            pinnedReportReceipt("A", "A", true, verify, {
+                reads++
+                verified = false
+                "token-A"
+            }, send)
+        }
+        assertTrue(revokedVerification.isFailure)
+        assertEquals(0, posts)
+        verified = true
+        var checks = 0
+        val changedAtDispatch = runCatching {
+            pinnedReportReceipt("A", "A", true, {
+                checks++
+                if (checks == 3) active = "B"
+                verify()
+            }, { "token-A" }, send)
+        }
+        assertTrue(changedAtDispatch.isFailure)
+        assertEquals(0, posts)
+        active = "A"
+        assertEquals(
+            ReportReceipt.COMPLETED,
+            pinnedReportReceipt("A", "A", true, verify, { "token-A" }, send)
+        )
+        assertEquals(1, posts)
+    }
+
     @Test fun submitAndRecoverSendOnlyCanonicalWireAndSameExactReason() {
         val bodies = mutableListOf<String>()
         val client = PreviewReportClient { url, token, body ->

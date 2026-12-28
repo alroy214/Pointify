@@ -8,6 +8,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val REPORT_ROUTE = "https://pointify-expert-preview-backup.onrender.com/" +
     "api/expert/v2/reports/submit"
@@ -16,6 +18,26 @@ private const val REPORT_REQUEST_CAP = 512
 private const val REPORT_RESPONSE_CAP = 128
 private val reportPathSegment = Regex("[A-Za-z0-9_.-]{1,200}")
 private val reportStatusWire = Regex("""\s*\{\s*"status"\s*:\s*"([a-z_]+)"\s*}\s*""")
+
+internal suspend fun pinnedReportReceipt(
+    viewer: String,
+    capturedUid: String,
+    capturedVerified: Boolean,
+    verifySession: () -> Unit,
+    readToken: suspend () -> String,
+    post: (String) -> ReportReceipt,
+): ReportReceipt {
+    require(capturedUid == viewer && capturedVerified)
+    verifySession()
+    val token = readToken()
+    verifySession()
+    val receipt = withContext(Dispatchers.IO) {
+        verifySession()
+        post(token)
+    }
+    verifySession()
+    return receipt
+}
 
 internal data class ReportHttpResult(val code: Int, val mime: String?, val body: String)
 

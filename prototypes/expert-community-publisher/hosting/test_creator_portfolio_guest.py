@@ -150,6 +150,7 @@ class GuestCreatorReaderTest(unittest.TestCase):
             return exact_request
         for change in (
             lambda rows: rows + rows,
+            lambda rows: [{"readTime": AT, "found": rows[0]["found"]}],
             lambda rows: [],
             lambda rows: [{"readTime": AT, "missing": db.path(path)}],
             lambda rows: [{"readTime": AT, "found": rows[0]["found"] | {"name": db.path((path[0], "f" * 64))}}],
@@ -199,7 +200,7 @@ class GuestCreatorReaderTest(unittest.TestCase):
                     return [{"readTime": AT, "missing": name}]
                 (path, row), = matches
                 self.assertEqual(path[0], "expertV2PublicMedia")
-                return [{"readTime": AT, "found": {"name": name, "fields": fields({
+                return [{"readTime": "2026-12-20T00:00:05Z", "found": {"name": name, "fields": fields({
                     key: value for key, value in row.fields.items() if key in selected
                 }), "createTime": CREATED, "updateTime": row.version}}]
             assert (method, endpoint, content["transaction"]) == ("POST", ":runQuery", "fixture")

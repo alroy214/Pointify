@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,6 +52,33 @@ import org.junit.Test
 class DesignerSharedPromptTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun wordFeedbackOmitsUnavailableMessageAndPlacesLegendBelowWords() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val words = mutableStateOf<List<BasicPromptWord>?>(null)
+        val images = LocalImages(context)
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    DesignerPrompt(null, images, "Red arrow", {}, {}, words = words.value)
+                }
+            }
+        }
+        compose.onNodeWithTag("designer-word-check").assertDoesNotExist()
+        compose.onNodeWithTag("designer-word-status").assertDoesNotExist()
+        compose.runOnIdle {
+            words.value = listOf(
+                BasicPromptWord("Red", BasicPromptStatus.RECOGNIZED),
+                BasicPromptWord("arrow", BasicPromptStatus.RECOGNIZED)
+            )
+        }
+        val checkedWords = compose.onNodeWithTag("designer-word-status")
+        val legend = compose.onNodeWithTag("designer-word-check")
+        checkedWords.assertExists()
+        legend.assertExists()
+        assertTrue(checkedWords.getUnclippedBoundsInRoot().bottom <= legend.getUnclippedBoundsInRoot().top)
+    }
 
     @Test
     fun switchingExpertModeKeepsPromptWithoutGenerating() {

@@ -180,6 +180,7 @@ private fun MountNativeCommunitySession(
                     enableOwnerExpertCatalog = config.ownerExpertCatalogEnabled,
                     ownerExpertReadOrigin = config.ownerExpertReadOrigin,
                     enablePublicExpertAvatar = config.publicExpertAvatarEnabled,
+                    enableReportReceipt = config.reportReceiptEnabled,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

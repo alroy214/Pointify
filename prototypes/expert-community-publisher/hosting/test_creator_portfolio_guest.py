@@ -271,7 +271,8 @@ class GuestCreatorReaderTest(unittest.TestCase):
                 db.rows[replacement_path] = bad
             with patch("creator_portfolio_guest._native_regular_proofs", side_effect=sequential):
                 denied = self.get(app, alias, "regular/latest")
-            self.assertEqual(denied[0], "404 Not Found")
+            self.assertEqual((denied[0], json.loads(denied[2])),
+                             ("503 Service Unavailable", {"status": "unavailable"}))
             self.assertEqual(self.get(app, alias, "regular/latest"), denied)
             db.rows[replacement_path] = operation
         for collection in ("regularGalleryCanonicalProfile", "regularGalleryStableReverse", "regularGalleryOperations"):
@@ -279,7 +280,8 @@ class GuestCreatorReaderTest(unittest.TestCase):
             row = db.rows.pop(path)
             with patch("creator_portfolio_guest._native_regular_proofs", side_effect=sequential):
                 denied = self.get(app, alias, "regular/latest")
-            self.assertEqual(denied[0], "404 Not Found")
+            self.assertEqual((denied[0], json.loads(denied[2])),
+                             ("503 Service Unavailable", {"status": "unavailable"}))
             self.assertEqual(self.get(app, alias, "regular/latest"), denied)
             db.rows[path] = row
         source_path = ("designs", UID + "_2")

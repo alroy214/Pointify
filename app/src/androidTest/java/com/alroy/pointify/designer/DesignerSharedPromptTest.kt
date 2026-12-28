@@ -77,7 +77,9 @@ class DesignerSharedPromptTest {
         val legend = compose.onNodeWithTag("designer-word-check")
         checkedWords.assertExists()
         legend.assertExists()
-        assertTrue(checkedWords.getUnclippedBoundsInRoot().bottom <= legend.getUnclippedBoundsInRoot().top)
+        val wordsBottom = checkedWords.getUnclippedBoundsInRoot().bottom
+        val legendTop = legend.getUnclippedBoundsInRoot().top
+        assertTrue(wordsBottom <= legendTop)
     }
 
     @Test

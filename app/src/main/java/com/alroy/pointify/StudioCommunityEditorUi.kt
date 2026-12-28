@@ -3,6 +3,7 @@ package com.alroy.pointify
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -187,11 +188,16 @@ private fun CommunityPublicationGlyph(state: CommunityIconState, label: Int) {
         CommunityIconState.Checking -> colors.onSurfaceVariant.copy(alpha = .65f)
         else -> colors.onSurfaceVariant
     }
-    Box(Modifier.size(36.dp).testTag("studio-community-glyph"), contentAlignment = Alignment.Center) {
+    val shape =
+        if (state == CommunityIconState.Uploading) CircleShape else RoundedCornerShape(11.dp)
+    Box(
+        Modifier.size(36.dp).testTag("studio-community-glyph"),
+        contentAlignment = Alignment.Center
+    ) {
         Box(
             Modifier.size(32.dp).background(
                 container,
-                if (state == CommunityIconState.Uploading) CircleShape else RoundedCornerShape(11.dp)
+                shape
             ),
             contentAlignment = Alignment.Center
         ) {
@@ -202,49 +208,55 @@ private fun CommunityPublicationGlyph(state: CommunityIconState, label: Int) {
                 tint = tint
             )
         }
-        when (state) {
-            CommunityIconState.Checking -> Box(
-                Modifier.align(Alignment.BottomEnd).size(14.dp)
-                    .background(colors.surface, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    Modifier.size(11.dp).testTag("studio-community-checking"),
-                    color = colors.onSurfaceVariant.copy(alpha = .65f),
-                    trackColor = colors.outlineVariant,
-                    strokeWidth = 1.5.dp,
-                    strokeCap = StrokeCap.Round
-                )
-            }
-            CommunityIconState.OnServer -> Box(
-                modifier = Modifier.align(Alignment.BottomEnd).size(14.dp)
-                    .background(colors.primary, CircleShape)
-                    .border(1.dp, colors.surface, CircleShape)
-                    .testTag("studio-community-on-server"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painterResource(StudioGlyph.Apply.drawable),
-                    contentDescription = null,
-                    modifier = Modifier.size(9.dp),
-                    tint = colors.onPrimary
-                )
-            }
-            CommunityIconState.Uploading -> CircularProgressIndicator(
-                Modifier.size(36.dp).testTag("studio-community-uploading"),
-                color = colors.primary,
+        CommunityPublicationBadge(state)
+    }
+}
+
+@Composable
+private fun BoxScope.CommunityPublicationBadge(state: CommunityIconState) {
+    val colors = MaterialTheme.colorScheme
+    when (state) {
+        CommunityIconState.Checking -> Box(
+            Modifier.align(Alignment.BottomEnd).size(14.dp)
+                .background(colors.surface, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                Modifier.size(11.dp).testTag("studio-community-checking"),
+                color = colors.onSurfaceVariant.copy(alpha = .65f),
                 trackColor = colors.outlineVariant,
-                strokeWidth = 1.75.dp,
+                strokeWidth = 1.5.dp,
                 strokeCap = StrokeCap.Round
             )
-            CommunityIconState.NotOnServer -> Box(
-                Modifier.align(Alignment.BottomEnd).size(12.dp)
-                    .background(colors.surface, CircleShape)
-                    .border(1.5.dp, colors.onSurfaceVariant, CircleShape)
-                    .testTag("studio-community-not-on-server")
-            )
-            CommunityIconState.Unverified -> Unit
         }
+        CommunityIconState.OnServer -> Box(
+            modifier = Modifier.align(Alignment.BottomEnd).size(14.dp)
+                .background(colors.primary, CircleShape)
+                .border(1.dp, colors.surface, CircleShape)
+                .testTag("studio-community-on-server"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(StudioGlyph.Apply.drawable),
+                contentDescription = null,
+                modifier = Modifier.size(9.dp),
+                tint = colors.onPrimary
+            )
+        }
+        CommunityIconState.Uploading -> CircularProgressIndicator(
+            Modifier.size(36.dp).testTag("studio-community-uploading"),
+            color = colors.primary,
+            trackColor = colors.outlineVariant,
+            strokeWidth = 1.75.dp,
+            strokeCap = StrokeCap.Round
+        )
+        CommunityIconState.NotOnServer -> Box(
+            Modifier.align(Alignment.BottomEnd).size(12.dp)
+                .background(colors.surface, CircleShape)
+                .border(1.5.dp, colors.onSurfaceVariant, CircleShape)
+                .testTag("studio-community-not-on-server")
+        )
+        CommunityIconState.Unverified -> Unit
     }
 }
 

@@ -74,7 +74,10 @@ internal interface ExpertGuestSource {
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? = null
     fun canonicalShareProjection(record: ExpertGuestRecipe): String? = null
-    fun cachedCanonicalShare(record: ExpertGuestRecipe, creator: ExpertSourceCreator): CanonicalExpertShareProof? = null
+    fun cachedCanonicalShare(
+        record: ExpertGuestRecipe,
+        creator: ExpertSourceCreator
+    ): CanonicalExpertShareProof? = null
     suspend fun canonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator,
@@ -170,15 +173,17 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
     override fun cachedCanonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator
-    ): CanonicalExpertShareProof? =
-        active[record]?.takeIf { creator.matches(record.id, record.digest) }?.let { shareReader.cached(it, creator) }
+    ): CanonicalExpertShareProof? = active[record]?.takeIf {
+        creator.matches(record.id, record.digest)
+    }?.let { shareReader.cached(it, creator) }
 
     override suspend fun canonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator,
         refresh: Boolean
     ): CanonicalExpertShareProof? {
-        val projection = active[record]?.takeIf { creator.matches(record.id, record.digest) } ?: return null
+        val projection =
+            active[record]?.takeIf { creator.matches(record.id, record.digest) } ?: return null
         return exactActiveCanonicalExpertShare(record, { active[record] }) {
             withContext(Dispatchers.IO) { shareReader.read(projection, creator, refresh) }
         }
@@ -537,7 +542,10 @@ private fun GuestPngCard(
         thumbnail = thumbnail,
         open = open,
         share = share ?: rememberCanonicalExpertShare(
-            thumbnails, item, creatorProof, visible && thumbnail?.isSuccess == true
+            thumbnails,
+            item,
+            creatorProof,
+            visible && thumbnail?.isSuccess == true
         ),
         favorite = favorites.action(item, thumbnails),
         // The successful Images catalog already has its own trusted AI header.

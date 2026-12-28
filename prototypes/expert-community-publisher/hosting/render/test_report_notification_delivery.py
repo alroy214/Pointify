@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from firestore_server import Document, Timestamp
 from report_notification_contract import PrivateModerationScope
 from report_notification_delivery import (
-    MAX_PER_MINUTE, NOTICE_COLLECTION, PREFIX, PROJECT, RATE_COLLECTION,
+    MAX_PER_MINUTE, MAX_INFLIGHT, LocalIngressGate, NOTICE_COLLECTION, PREFIX, PROJECT, RATE_COLLECTION,
     ingest_committed_report,
 )
 
@@ -79,9 +79,15 @@ class ReportNotificationDeliveryTests(unittest.TestCase):
         self.posts = []
         self.return_private_repo = True
         self.lose_issue_ack = False
+        self.erase_during_acquire = False
+        self.delete_during_acquire = False
 
     def acquire(self, installation_id, request):
         self.acquisitions.append((installation_id, request))
+        if self.erase_during_acquire:
+            self.db.erasure_open = False
+        if self.delete_during_acquire:
+            del self.db.rows[("designs", DESIGN, "reports", UID)]
         return {"token": "ghs_fixture_fixture_fixture", "permissions": {"issues": "write"},
                 "repositories": [{"id": SCOPE.repository_id, "full_name": SCOPE.full_name,
                                   "private": self.return_private_repo}]}
@@ -100,10 +106,10 @@ class ReportNotificationDeliveryTests(unittest.TestCase):
                 "html_url": f"https://github.com/{SCOPE.full_name}/issues/1",
                 "assignees": [{"login": SCOPE.owner}]}
 
-    def ingest(self, design=DESIGN, authorization="Bearer fixture"):
+    def ingest(self, design=DESIGN, authorization="Bearer fixture", **kwargs):
         return ingest_committed_report(authorization, design, db=self.db, dedupe_key=KEY,
             scope=SCOPE, verify_claims=lambda _token: self.claims, acquire_token=self.acquire,
-            post_issue=self.post, clock=lambda: NOW)
+            post_issue=self.post, clock=lambda: NOW, raw_body_size=64, **kwargs)
 
     def test_matching_report_reserves_before_single_send_and_never_replays(self):
         self.assertEqual(self.ingest(), "delivered")
@@ -129,7 +135,7 @@ class ReportNotificationDeliveryTests(unittest.TestCase):
         self.db.erasure_open = False
         self.assertEqual(self.ingest(), "rejected")
         self.db.erasure_open = True
-        for change in ({"actorUid": "other"}, {"details": "unexpected"}, {"reason": "invalid"},
+        for change in ({"actorUid": "other"}, {"details": "unexpected"}, {"reason": "invalid"}, {"extra": "fixture"},
                        {"createdAt": Timestamp((NOW - timedelta(days=2)).isoformat())}):
             self.db.put_report(**change)
             self.assertEqual(self.ingest(), "rejected")
@@ -152,7 +158,7 @@ class ReportNotificationDeliveryTests(unittest.TestCase):
     def test_wrong_scope_or_lost_issue_ack_never_replays(self):
         self.return_private_repo = False
         self.assertEqual(self.ingest(), "waiting")
-        self.assertEqual(self.ingest(), "already_reserved")
+        self.assertFalse(self.db.commits)
         self.assertEqual(self.posts, [])
         self.db.put_report("another_design")
         self.return_private_repo = True
@@ -160,6 +166,32 @@ class ReportNotificationDeliveryTests(unittest.TestCase):
         self.assertEqual(self.ingest("another_design"), "waiting")
         self.assertEqual(self.ingest("another_design"), "already_reserved")
         self.assertEqual(len(self.posts), 1)
+
+    def test_erasures_or_report_deletion_during_token_acquisition_prevent_reservation(self):
+        self.erase_during_acquire = True
+        self.assertEqual(self.ingest(), "rejected")
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self.db.commits, [])
+        self.erase_during_acquire = False
+        self.db.erasure_open = True
+        self.delete_during_acquire = True
+        self.assertEqual(self.ingest(), "rejected")
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self.db.commits, [])
+
+    def test_local_ingress_limits_failed_invalid_requests_and_body_size(self):
+        gate = LocalIngressGate()
+        for _ in range(MAX_INFLIGHT):
+            self.assertTrue(gate.acquire(1))
+        self.assertEqual(self.ingest(authorization="bad", ingress_gate=gate), "rate_limited")
+        self.assertFalse(gate.acquire(513))
+        self.assertEqual(self.db.commits, [])
+        self.assertEqual(self.acquisitions, [])
+        for _ in range(MAX_INFLIGHT):
+            gate.release()
+        self.assertEqual(self.ingest(authorization="bad", ingress_gate=gate), "rejected")
+        self.assertTrue(gate.acquire(1))
+        gate.release()
 
     def test_finish_failure_cannot_create_another_issue(self):
         self.db.fail_finish = True

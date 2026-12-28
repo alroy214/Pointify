@@ -124,6 +124,30 @@ class StudioNavigationTest {
         compose.onNode(isDialog()).assertIsDisplayed()
     }
 
+    @Test fun communityHomeCardTitleNoticeAndExpandOpenTheSamePage() {
+        mainList()
+        if (!COMMUNITY_TABLET_ENABLED) return
+        val title = compose.activity.getString(R.string.community_host_title)
+        val notice = compose.activity.getString(R.string.community_home_guest)
+        val showcase = hasAnyAncestor(hasTestTag("home-community-showcase"))
+        val targets = listOf(
+            hasText(title) and showcase,
+            hasText(notice) and showcase,
+            hasContentDescription(
+                compose.activity.getString(R.string.a11y_expand_section, title)
+            ) and showcase
+        )
+        targets.forEach { target ->
+            select("Community")
+            compose.onNode(target, useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
+            compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
+            compose.onNodeWithTag("studio-back").performClick()
+            mainList().assertIsDisplayed()
+        }
+    }
+
     @Test fun settingsToPointersReturnsToTheSameAnchor() {
         mainList()
         select("Library")

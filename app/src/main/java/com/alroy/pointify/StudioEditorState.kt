@@ -262,20 +262,6 @@ internal class StudioEditorState(initial: StudioState) {
                 else -> null
             }
 
-        // Older snapshots omitted recipe provenance. Recover only an exact canonical local
-        // design match, never infer provenance from an image ID or a title.
-        private fun restoreRecipe(
-            design: PointerDesign,
-            canonical: List<PointerDesign>,
-            legacy: Boolean
-        ): PointerDesign {
-            if (!legacy) return design
-            val matches = canonical.filter {
-                it.copy(expertRecipe = null) == design
-            }.distinct()
-            return matches.singleOrNull() ?: design
-        }
-
         private fun requireImagesExist(
             designs: List<PointerDesign>,
             imageExists: (String) -> Boolean
@@ -355,4 +341,18 @@ internal class StudioEditorState(initial: StudioState) {
             }
         }
     }
+}
+
+// Older snapshots omitted recipe provenance. Recover only an exact canonical local
+// design match, never infer provenance from an image ID or a title.
+private fun restoreRecipe(
+    design: PointerDesign,
+    canonical: List<PointerDesign>,
+    legacy: Boolean
+): PointerDesign {
+    if (!legacy) return design
+    val matches = canonical.filter {
+        it.copy(expertRecipe = null) == design
+    }.distinct()
+    return matches.singleOrNull() ?: design
 }

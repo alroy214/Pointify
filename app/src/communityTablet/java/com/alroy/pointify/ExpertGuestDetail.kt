@@ -66,14 +66,15 @@ private fun ExpertGuestDetail(
     BackHandler(onBack = close)
     val result = rememberExpertDetailMedia(client, thumbnails, record, invalidAnimation)
     val mediaVerified = result?.isSuccess == true
-    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
-        value = null
-        if (mediaVerified && record.mime == "image/png") {
-            value = guestRead { thumbnails.credit(record) }.getOrNull()
-        }
-    }
+    val credit = rememberExpertDetailCredit(thumbnails, record, mediaVerified)
     val context = LocalContext.current
     val creator = rememberVerifiedExpertCreator(thumbnails, record, mediaVerified)
+    val canonicalShare = capabilities.share ?: rememberCanonicalExpertShare(
+        thumbnails,
+        record,
+        creator,
+        mediaVerified
+    )
     val title = verifiedExpertPngTitle(
         record.mime,
         record.digest,
@@ -110,10 +111,30 @@ private fun ExpertGuestDetail(
         metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
         actions = {
             if (mediaVerified) {
-                ExpertDetailActionRow(record, label, capabilities, thumbnails.starSnapshots)
+                ExpertDetailActionRow(
+                    record,
+                    label,
+                    capabilities.copy(share = canonicalShare),
+                    thumbnails.starSnapshots
+                )
             }
         }
     )
+}
+
+@Composable
+private fun rememberExpertDetailCredit(
+    thumbnails: ExpertGuestThumbnails,
+    record: ExpertGuestRecipe,
+    mediaVerified: Boolean
+): ExpertGuestCredit? {
+    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
+        value = null
+        if (mediaVerified && record.mime == "image/png") {
+            value = guestRead { thumbnails.credit(record) }.getOrNull()
+        }
+    }
+    return credit
 }
 
 @Composable

@@ -227,7 +227,7 @@ class StillImageAnimationTest {
         }
         val control = compose.onNodeWithTag("studio-cursor-motion-control")
         control.assertIsDisplayed().assertWidthIsEqualTo(80.dp).assertHeightIsEqualTo(48.dp)
-        compose.onNodeWithText(help).assertIsDisplayed()
+        compose.onNodeWithText(help).assertDoesNotExist()
         val label = compose.onNodeWithText(title)
         val leftToRight = control.getUnclippedBoundsInRoot()
         val labelLeftToRight = label.getUnclippedBoundsInRoot()
@@ -278,6 +278,14 @@ class StillImageAnimationTest {
             compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
             val always = if (layout == LayoutDirection.Ltr) .8f else .2f
             val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
+            // Tapping the selected physical thumb cycles once in either direction.
+            slider.performTouchInput { click(Offset(width * (1f - always), center.y)) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
+            slider.performTouchInput { click(Offset(width * .5f, center.y)) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
+            slider.performTouchInput { click(Offset(width * always, center.y)) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+            // Other stops remain direct selection, with no cycling on drag release.
             slider.performTouchInput { click(Offset(width * always, center.y)) }
             compose.runOnIdle {
                 assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design))

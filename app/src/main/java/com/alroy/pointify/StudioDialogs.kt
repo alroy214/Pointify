@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -112,6 +113,9 @@ internal fun StudioDialogs(
     StudioAboutDialog(about, dismissAbout, versionName)
 }
 
+internal const val POINTIFY_GITHUB_NEW_ISSUE_URL =
+    "https://github.com/alroy214/Pointify/issues/new/choose"
+
 @Composable
 private fun StudioAboutDialog(
     about: Boolean,
@@ -164,6 +168,13 @@ private fun StudioAboutDialog(
                     )
                 )
                 Text(stringResource(R.string.ui_developer_eitan_alroy))
+                if (context.resources.getBoolean(R.bool.pointify_github_distribution)) {
+                    val uriHandler = LocalUriHandler.current
+                    TextButton(
+                        onClick = { uriHandler.openUri(POINTIFY_GITHUB_NEW_ISSUE_URL) },
+                        modifier = Modifier.testTag("about-github-feedback")
+                    ) { Text(stringResource(R.string.about_github_feedback)) }
+                }
             }
         }, confirmButton = {
             TextButton(onClick = dismissAbout) { Text(stringResource(R.string.ui_done)) }

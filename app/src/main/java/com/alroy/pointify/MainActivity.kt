@@ -5,6 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.PointerIcon
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
@@ -90,7 +96,7 @@ class MainActivity : MouseMotionActivity() {
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
         observeForegroundUpdates()
-        setContent {
+        setStudioContent {
             val state by model.state.collectAsStateWithLifecycle()
             val dark = when (state?.theme) {
                 ThemeMode.Light -> false
@@ -296,6 +302,44 @@ class MainActivity : MouseMotionActivity() {
             ) { backupRequested = false }
         }
     }
+}
+
+/** Keep Android's live default pointer rather than Compose's explicit stock arrow.
+ * Since API 35 the platform distinguishes a default (null) from TYPE_ARROW.
+ * Never cache, render, reapply, or restore a global pointer here. Text, hand,
+ * drag, custom icons and non-mouse input still use the platform's own resolution.
+ */
+internal class StudioPointerHost(context: Context) : FrameLayout(context) {
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? {
+        val resolved = super.onResolvePointerIcon(event, pointerIndex) ?: return null
+        val supportsNativeMouseDefault =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                event.isFromSource(InputDevice.SOURCE_MOUSE)
+        return if (
+            supportsNativeMouseDefault &&
+            event.getToolType(pointerIndex) == MotionEvent.TOOL_TYPE_MOUSE &&
+            resolved == PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
+        ) {
+            null
+        } else {
+            resolved
+        }
+    }
+}
+
+private fun MainActivity.setStudioContent(content: @Composable () -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        setContent(content = content)
+        return
+    }
+    // ComponentActivity.setContentView installs its lifecycle, saved-state and
+    // ViewModel owners on the decor. ComposeView inherits the same owners and
+    // insets through a single transparent, full-window parent.
+    val compose = ComposeView(this).apply { setContent(content) }
+    val host = StudioPointerHost(this).apply {
+        addView(compose, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+    setContentView(host, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 }
 
 private fun MainActivity.observeForegroundUpdates() {

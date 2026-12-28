@@ -124,27 +124,25 @@ internal fun DesignerPrompt(
 
 @Composable
 private fun BasicWordGuidance(words: List<BasicPromptWord>?) {
-    val message = when {
-        words == null -> R.string.designer_word_check_unavailable
-        words.isEmpty() -> return
-        else -> R.string.designer_word_check_legend
+    if (words.isNullOrEmpty()) return
+    val guidance = words.joinToString("  ") { word ->
+        val symbol = when (word.status) {
+            BasicPromptStatus.RECOGNIZED -> "✓"
+            BasicPromptStatus.UNSUPPORTED -> "✗"
+            BasicPromptStatus.UNVERIFIED -> "?"
+        }
+        "\u2068${word.text} $symbol\u2069"
     }
     Text(
-        stringResource(message),
+        guidance,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("designer-word-status")
+    )
+    Text(
+        stringResource(R.string.designer_word_check_legend),
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.testTag("designer-word-check")
     )
-    if (!words.isNullOrEmpty()) {
-        val guidance = words.joinToString("  ") { word ->
-            val symbol = when (word.status) {
-                BasicPromptStatus.RECOGNIZED -> "✓"
-                BasicPromptStatus.UNSUPPORTED -> "✗"
-                BasicPromptStatus.UNVERIFIED -> "?"
-            }
-            "\u2068${word.text} $symbol\u2069"
-        }
-        Text(guidance, style = MaterialTheme.typography.bodySmall)
-    }
 }
 
 @Composable

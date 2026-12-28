@@ -43,8 +43,6 @@ class PreviewOwnPublicationsGalleryTest {
     @Test
     fun expertHeadingAppearsOnlyWhenTheOwnerHasDesigns() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val heading = context.getString(CommunityR.string.community_own_expert_published)
-        val unavailable = context.getString(CommunityR.string.community_own_expert_unavailable)
         val firstPage = CompletableDeferred<Unit>()
         val attempts = AtomicInteger()
         val emptyCatalog = InMemoryGalleryRepository(emptyList())
@@ -85,24 +83,39 @@ class PreviewOwnPublicationsGalleryTest {
         try {
             compose.setContent { MaterialTheme { OwnPublicationsPanel(controller, onBack = {}) } }
             compose.waitUntil(5_000) { expert.state.value.busy }
-            compose.onNodeWithText(heading).assertDoesNotExist()
-            compose.onNodeWithText(unavailable).assertDoesNotExist()
+            assertExpertMessage(null)
             firstPage.complete(Unit)
             compose.waitUntil(5_000) { expert.state.value.loaded }
-            compose.onNodeWithText(heading).assertDoesNotExist()
-            compose.onNodeWithText(unavailable).assertDoesNotExist()
+            assertExpertMessage(CommunityR.string.community_own_expert_empty)
             compose.runOnIdle { expert.refresh() }
             compose.waitUntil(5_000) { expert.state.value.failure != null }
-            compose.onNodeWithText(heading).assertDoesNotExist()
-            compose.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+            assertExpertMessage(CommunityR.string.community_own_expert_load_failed)
             compose.onNodeWithText(
                 context.getString(CommunityR.string.community_retry)
             ).performClick()
             compose.waitUntil(5_000) { expert.state.value.items.isNotEmpty() }
-            compose.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(unavailable).assertDoesNotExist()
+            assertExpertMessage(CommunityR.string.community_own_expert_published)
         } finally {
             compose.runOnIdle { controller.close() }
+        }
+    }
+
+    private fun assertExpertMessage(expected: Int?) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val messages = listOf(
+            CommunityR.string.community_own_expert_published,
+            CommunityR.string.community_own_expert_unavailable,
+            CommunityR.string.community_own_expert_load_failed,
+            CommunityR.string.community_own_expert_empty,
+            CommunityR.string.community_own_expert_stale
+        )
+        messages.forEach { message ->
+            val node = compose.onNodeWithText(context.getString(message))
+            if (message == expected) {
+                node.performScrollTo().assertIsDisplayed()
+            } else {
+                node.assertDoesNotExist()
+            }
         }
     }
 

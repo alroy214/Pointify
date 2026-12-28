@@ -4,8 +4,10 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.inspector.WindowInspector
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -76,14 +78,7 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithTag("community-creator-creations").assertIsDisplayed()
             compose.onNodeWithTag("community-creator-back").assertHasClickAction().performClick()
             compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
-            // Wait for the restored list to settle, then send one real Android Back to the foreground.
-            compose.waitForIdle()
-            injectBackKey()
-            compose.waitUntil(timeoutMillis = 5_000) {
-                compose.onAllNodesWithTag(
-                    "community-creator-creations"
-                ).fetchSemanticsNodes().isEmpty()
-            }
+            assertNativeBackClosesCreatorList(moderation)
             compose.onNodeWithTag("community-creator-creations").assertDoesNotExist()
             compose.onNodeWithTag("community-detail-creator").assertIsDisplayed()
             compose.onNodeWithText(first.title).assertIsDisplayed()
@@ -94,6 +89,51 @@ class CreatorPortfolioPreviewTest {
                 moderation.close()
                 gallery.close()
             }
+        }
+    }
+
+    private data class BackEvidence(
+        val creatorOpen: Boolean,
+        val detailOpen: Boolean,
+        val busy: Boolean,
+        val visibleWindows: Int,
+        val focusedWindows: Int
+    )
+
+    private fun backEvidence(moderation: CommunityModerationController): BackEvidence =
+        compose.runOnIdle {
+            val state = moderation.state.value
+            val windows = WindowInspector.getGlobalWindowViews()
+            BackEvidence(
+                creatorOpen = state.creator != null,
+                detailOpen = state.selectedCreationId != null,
+                busy = state.busy,
+                visibleWindows = windows.count { it.isShown },
+                focusedWindows = windows.count { it.hasWindowFocus() }
+            )
+        }
+
+    private fun assertNativeBackClosesCreatorList(moderation: CommunityModerationController) {
+        // Keep a real Android Back, never replace it with a toolbar click or controller call.
+        compose.waitForIdle()
+        val before = backEvidence(moderation)
+        assertTrue(
+            "Native Back prerequisite: creator list restored; $before",
+            before.creatorOpen && !before.detailOpen && !before.busy
+        )
+        injectBackKey()
+        try {
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodesWithTag(
+                    "community-creator-creations"
+                ).fetchSemanticsNodes().isEmpty()
+            }
+        } catch (failure: ComposeTimeoutException) {
+            val after = backEvidence(moderation)
+            throw AssertionError(
+                "Native Back accepted but timed out: before=$before; after=$after",
+                failure
+            )
         }
     }
 

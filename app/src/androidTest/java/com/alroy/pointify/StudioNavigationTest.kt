@@ -51,37 +51,12 @@ import org.junit.runner.RunWith
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class StudioNavigationTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-
-    private fun mainList(): SemanticsNodeInteraction {
-        compose.waitUntil(15_000) {
-            compose.onAllNodesWithTag("studio-main-scroll").fetchSemanticsNodes().isNotEmpty()
-        }
-        return compose.onNodeWithTag("studio-main-scroll")
-    }
-
+class StudioNavigationTest : StudioCommunityNavigationChecks() {
     private fun range(tag: String) = compose.onNodeWithTag(
         tag
     ).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
 
     private fun scrollPosition(tag: String) = range(tag).value()
-
-    private fun select(stage: String) {
-        val tag = "nav-" + stage
-        // The main list can reappear before the Glass navigation bar after leaving a detail.
-        // Wait for the actual action target rather than injecting into a transitional tree.
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1
-        }
-        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(
-                hasTestTag(tag) and isSelected()
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.waitForIdle()
-    }
 
     private fun assertNaturalBottom(scrollTag: String, endTag: String) {
         compose.waitForIdle()
@@ -105,47 +80,6 @@ class StudioNavigationTest {
             }
         }
         compose.waitForIdle()
-    }
-
-    @Test fun communityDemoOnlyExistsInOptInAndOpensRealLocalCatalog() {
-        mainList()
-        val tab = compose.onNodeWithTag("nav-Community")
-        if (!COMMUNITY_TABLET_ENABLED) {
-            tab.assertDoesNotExist()
-            return
-        }
-        select("Community")
-        mainList().assertIsDisplayed()
-        compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
-        tab.performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
-        val title = compose.activity.getString(R.string.ui_community_arrow)
-        compose.onNode(hasText(title) and hasClickAction()).performClick()
-        compose.onNode(isDialog()).assertIsDisplayed()
-    }
-
-    @Test fun communityHomeCardTitleNoticeAndExpandOpenTheSamePage() {
-        mainList()
-        if (!COMMUNITY_TABLET_ENABLED) return
-        val title = compose.activity.getString(R.string.community_host_title)
-        val notice = compose.activity.getString(R.string.community_home_guest)
-        val showcase = hasAnyAncestor(hasTestTag("home-community-showcase"))
-        val targets = listOf(
-            hasText(title) and showcase,
-            hasText(notice) and showcase,
-            hasContentDescription(
-                compose.activity.getString(R.string.a11y_expand_section, title)
-            ) and showcase
-        )
-        targets.forEach { target ->
-            select("Community")
-            compose.onNode(target, useUnmergedTree = true)
-                .performScrollTo().assertIsDisplayed().performTouchInput { click() }
-            compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
-            compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
-            compose.onNodeWithTag("studio-back").performClick()
-            mainList().assertIsDisplayed()
-        }
     }
 
     @Test fun settingsToPointersReturnsToTheSameAnchor() {
@@ -707,6 +641,75 @@ class StudioNavigationTest {
             compose.onNodeWithText("Wallpaper colors").assertDoesNotExist()
             compose.onNodeWithText("Wallpaper colors require Android 12 or later.").assertExists()
             compose.onNodeWithText("Custom colors").assertExists()
+        }
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+abstract class StudioCommunityNavigationChecks {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    protected fun mainList(): SemanticsNodeInteraction {
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("studio-main-scroll").fetchSemanticsNodes().isNotEmpty()
+        }
+        return compose.onNodeWithTag("studio-main-scroll")
+    }
+
+    protected fun select(stage: String) {
+        val tag = "nav-" + stage
+        // The main list can reappear before the Glass navigation bar after leaving a detail.
+        // Wait for the actual action target rather than injecting into a transitional tree.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(
+                hasTestTag(tag) and isSelected()
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun communityDemoOnlyExistsInOptInAndOpensRealLocalCatalog() {
+        mainList()
+        val tab = compose.onNodeWithTag("nav-Community")
+        if (!COMMUNITY_TABLET_ENABLED) {
+            tab.assertDoesNotExist()
+            return
+        }
+        select("Community")
+        mainList().assertIsDisplayed()
+        compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
+        tab.performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
+        val title = compose.activity.getString(R.string.ui_community_arrow)
+        compose.onNode(hasText(title) and hasClickAction()).performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+    }
+
+    @Test fun communityHomeCardTitleNoticeAndExpandOpenTheSamePage() {
+        mainList()
+        if (!COMMUNITY_TABLET_ENABLED) return
+        val title = compose.activity.getString(R.string.community_host_title)
+        val notice = compose.activity.getString(R.string.community_home_guest)
+        val showcase = hasAnyAncestor(hasTestTag("home-community-showcase"))
+        val targets = listOf(
+            hasText(title) and showcase,
+            hasText(notice) and showcase,
+            hasContentDescription(
+                compose.activity.getString(R.string.a11y_expand_section, title)
+            ) and showcase
+        )
+        targets.forEach { target ->
+            select("Community")
+            compose.onNode(target, useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
+            compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
+            compose.onNodeWithTag("studio-back").performClick()
+            mainList().assertIsDisplayed()
         }
     }
 }

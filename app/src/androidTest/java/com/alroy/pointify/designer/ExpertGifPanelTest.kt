@@ -170,7 +170,8 @@ class ExpertGifPanelTest {
         val prompt = AtomicReference<String?>(null)
         val completed = AtomicBoolean(false)
 
-        fun witness(): String = "calls=${calls.get()}, prompt=${prompt.get()}, completed=${completed.get()}"
+        fun witness(): String =
+            "calls=${calls.get()}, prompt=${prompt.get()}, completed=${completed.get()}"
     }
 
     private class FixtureDispatcher : CoroutineDispatcher() {
@@ -199,9 +200,14 @@ class ExpertGifPanelTest {
         val generate = compose.onNodeWithTag("designer-generate").assertIsEnabled()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(10_000)
         generate.performClick()
-        val failedText = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.designer_failed)
-        fun ready(): Int = compose.onAllNodesWithTag("designer-gif-generate").fetchSemanticsNodes().size
-        fun unsupported(): Int = compose.onAllNodesWithTag("designer-expert-unsupported").fetchSemanticsNodes().size
+        val failedText =
+            InstrumentationRegistry.getInstrumentation()
+                .targetContext
+                .getString(R.string.designer_failed)
+        fun ready(): Int =
+            compose.onAllNodesWithTag("designer-gif-generate").fetchSemanticsNodes().size
+        fun unsupported(): Int =
+            compose.onAllNodesWithTag("designer-expert-unsupported").fetchSemanticsNodes().size
         fun failed(): Int = compose.onAllNodesWithText(failedText).fetchSemanticsNodes().size
         fixture.dispatcher?.runNext(deadline, fixture::witness)
         val remaining = deadline - System.nanoTime()
@@ -219,7 +225,10 @@ class ExpertGifPanelTest {
         assertEquals("still draft failure text visible: ${fixture.witness()}", 0, failed())
         assertEquals("still draft unsupported: ${fixture.witness()}", 0, unsupported())
         assertEquals("still draft did not mount GIF control: ${fixture.witness()}", 1, ready())
-        compose.onNodeWithTag("designer-gif-generate").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("designer-gif-generate")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
     }
 
     private fun waitForTag(tag: String) {

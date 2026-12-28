@@ -77,6 +77,26 @@ def _reviewed_selection(env, commit, operation, wake):
     return alias, mapping
 
 
+def _expert_attribution_for_run(env, commit, operation, wake):
+    # Configuration is supplied only by the existing protected owner job.
+    # Never infer it from the operation or a dispatch input. Other valid runs
+    # retain the established v1 behavior; the exact enrolled run cannot fall back.
+    source = env.get("POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2", "")
+    run = env.get("POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_RUN", "")
+    if not source and not run:
+        return False
+    if (type(source) is not str or not COMMIT.fullmatch(source)
+            or type(run) is not str or re.fullmatch(r"[1-9][0-9]{0,18}", run) is None):
+        raise WriterUnavailable("writer-identity")
+    if env.get("GITHUB_RUN_ID") != run:
+        return False
+    if (operation != "refresh-public" or wake or source != commit
+            or env.get("GITHUB_WORKFLOW_SHA") != commit or env.get("GITHUB_ACTOR") != "alroy214"
+            or env.get("GITHUB_RUN_ATTEMPT") != "1"):
+        raise WriterUnavailable("writer-identity")
+    return True
+
+
 def stage_from_workflow(env):
     if any(env.get(k) != v for k, v in WRITER_ID.items()):
         raise WriterUnavailable("writer-identity")
@@ -95,11 +115,7 @@ def stage_from_workflow(env):
     if operation != "recover-legacy-reviewed-two" and (env.get("POINTIFY_LIBRARY_REVIEWED_REVISION")
             or env.get("POINTIFY_LIBRARY_REVIEWED_LEGACY_LIFT")):
         raise WriterUnavailable("writer-identity")
-    expert_v2 = env.get("POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2", "")
-    if expert_v2 and (operation != "refresh-public" or wake or expert_v2 != commit
-            or env.get("GITHUB_WORKFLOW_SHA") != commit or env.get("GITHUB_ACTOR") != "alroy214"
-            or env.get("GITHUB_RUN_ATTEMPT") != "1"):
-        raise WriterUnavailable("writer-identity")
+    expert_v2 = _expert_attribution_for_run(env, commit, operation, wake)
     selected = _reviewed_selection(env, commit, operation, wake)
     phase = "oidc-request"
 

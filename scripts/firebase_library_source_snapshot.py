@@ -154,6 +154,12 @@ def _scan(db, tx, collection, check):
 _CATALOG_WAVE_ACTIVE = ContextVar("pointify_catalog_wave_active", default=False)
 
 
+def _catalog_wave_width(db):
+    return 2 if (type(db) is Firestore and db.catalog_snapshot is True
+                 and type(gallery_read_deadline()) in (int, float)
+                 and type(db.read_deadline) in (int, float) and db.prefix == PREFIX) else 1
+
+
 def _catalog_read_wave(db, tx, check, jobs, *, on_failure=None):
     """Run at most two already-admitted independent reads; join before returning."""
     if (type(jobs) is not tuple or not 1 <= len(jobs) <= 2
@@ -162,9 +168,7 @@ def _catalog_read_wave(db, tx, check, jobs, *, on_failure=None):
         raise Unavailable()
     ambient = gallery_read_deadline()
     transport_deadline = getattr(db, "read_deadline", None)
-    catalog = (type(db) is Firestore and db.catalog_snapshot is True
-               and type(ambient) in (int, float) and type(transport_deadline) in (int, float)
-               and db.prefix == PREFIX)
+    catalog = _catalog_wave_width(db) == 2
 
     def guard():
         if catalog:

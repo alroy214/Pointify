@@ -60,20 +60,26 @@ internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? =
         active.withPermit { client.credit(record) }
 
-    // No persistent creator cache: each visible composition, and the detail view, re-proves source identity.
+    // No persistent creator cache: every visible composition re-proves source identity.
+    // The detail view re-proves it too.
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
         active.withPermit { client.creatorProof(record) }
 
-    fun canonicalShareProjection(record: ExpertGuestRecipe): String? = client.canonicalShareProjection(record)
+    fun canonicalShareProjection(record: ExpertGuestRecipe): String? =
+        client.canonicalShareProjection(record)
 
-    fun cachedCanonicalShare(record: ExpertGuestRecipe, creator: ExpertSourceCreator): CanonicalExpertShareProof? =
-        client.cachedCanonicalShare(record, creator)
+    fun cachedCanonicalShare(
+        record: ExpertGuestRecipe,
+        creator: ExpertSourceCreator
+    ): CanonicalExpertShareProof? = client.cachedCanonicalShare(record, creator)
 
     suspend fun canonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator,
         refresh: Boolean = false
-    ): CanonicalExpertShareProof? = shareChecks.withPermit { client.canonicalShare(record, creator, refresh) }
+    ): CanonicalExpertShareProof? = shareChecks.withPermit {
+        client.canonicalShare(record, creator, refresh)
+    }
 
     suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {
         require(record.mime == "image/png")

@@ -5,7 +5,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,7 +118,7 @@ class ExpertSourceCreatorProofTest {
             source,
             digest,
             { active },
-            { active = null }
+            { active = "e".repeat(64) }
         ) { _, _ ->
             calls++
             throw SocketTimeoutException()
@@ -162,6 +167,31 @@ class ExpertSourceCreatorProofTest {
         assertFalse(transientCreatorResponse(HttpURLConnection.HTTP_OK, "application/json"))
         assertFalse(transientCreatorResponse(HttpURLConnection.HTTP_FORBIDDEN, "text/html"))
         assertFalse(transientCreatorResponse(HttpURLConnection.HTTP_NOT_FOUND, "text/html"))
+    }
+
+    @Test
+    fun cancellationDuringBackoffCannotIssueAnotherRequest() = runBlocking {
+        var calls = 0
+        val waiting = CompletableDeferred<Unit>()
+        val task = launch {
+            exactActiveExpertCreatorWithRetry(
+                "image/png",
+                source,
+                digest,
+                { projection },
+                {
+                    waiting.complete(Unit)
+                    awaitCancellation()
+                }
+            ) { _, _ ->
+                calls++
+                throw ExpertCreatorTemporarilyUnavailable()
+            }
+        }
+        withTimeout(5_000) { waiting.await() }
+        task.cancelAndJoin()
+        assertTrue(task.isCancelled)
+        assertEquals(1, calls)
     }
 
     @Test

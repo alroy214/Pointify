@@ -1,0 +1,284 @@
+"""Event-only, fail-closed delivery of authenticated Preview reports to a private queue."""
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import re
+from secrets import token_hex
+from time import time
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+PATH = "/api/expert/v2/community/report"
+REASONS = frozenset(("spam", "abuse", "copyright", "unsafe_design", "other"))
+REPO = "alroy214/Pointify-Moderation"
+APP_ID = "6425852"
+INSTALLATION = "198338031"
+KEY_FILE = "/etc/secrets/pointify-reports.pem"
+RENDER_SERVICE = "srv-dcdmtdnlot8c73926ue0"
+API = "https://api.github.com"
+ISSUE_URL = API + "/repos/" + REPO + "/issues"
+REFERENCE = re.compile(r"[a-f0-9]{32}")
+IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
+MARKER = re.compile(r"[A-Za-z0-9_-]{1,200}")
+MAX_DAY = 5
+
+
+class ReportRejected(Exception):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _ref_marker(ref):
+    if type(ref) is not str or REFERENCE.fullmatch(ref) is None:
+        raise ReportRejected()
+    return "<!-- pointify-report:" + ref + " -->"
+
+
+def issue_body(ref, reason, permalink=None):
+    if reason not in REASONS:
+        raise ReportRejected()
+    # Optional public URL can only come from a verified server-side mapping.
+    # Until that mapping is mounted, the opaque ref keeps the report actionable
+    # without leaking private Firestore IDs or fabricating a marker page.
+    body = "Reason: " + reason + "\nReference: " + ref
+    if permalink is not None:
+        # Only the canonical public GitHub Pages marker route is admitted by a
+        # future exact resolver; no default path or user input can supply it.
+        if not isinstance(permalink, str) or not re.fullmatch(
+                r"https://alroy214\.github\.io/Pointify/[A-Za-z0-9/_-]{1,160}", permalink):
+            raise ReportRejected()
+        body += "\nMarker: " + permalink
+    return body + "\n\n" + _ref_marker(ref)
+
+
+def _digest(*parts):
+    return sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+
+
+def _confirmed(issue, ref):
+    if type(issue) is not dict or type(issue.get("number")) is not int or issue["number"] < 1:
+        return None
+    number = issue["number"]
+    if issue.get("html_url") != "https://github.com/" + REPO + "/issues/" + str(number):
+        return None
+    if type(issue.get("body")) is not str or _ref_marker(ref) not in issue["body"]:
+        return None
+    if not any(type(p) is dict and p.get("login") == "alroy214" for p in issue.get("assignees", []) or []):
+        return None
+    return number
+
+
+class GitHubReports:
+    def __init__(self, key_path=KEY_FILE, opener=None, now=time):
+        self.key_path = key_path
+        self.opener = opener or build_opener(NoRedirect())
+        self.now = now
+
+    def _request(self, url, token, payload=None):
+        headers = {"Authorization": "Bearer " + token,
+                   "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28",
+                   "Content-Type": "application/json", "User-Agent": "Pointify-Reports"}
+        data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
+        req = Request(url, data=data, headers=headers, method="GET" if data is None else "POST")
+        with self.opener.open(req, timeout=4) as response:
+            if response.geturl() != url or response.status not in (200, 201):
+                raise ReportRejected()
+            wire = response.read(1_048_577)
+            if len(wire) > 1_048_576:
+                raise ReportRejected()
+            return json.loads(wire)
+
+    def token(self):
+        import jwt
+        with open(self.key_path, "rb") as handle:
+            key = handle.read(16_385)
+        if not (512 <= len(key) <= 16_384):
+            raise ReportRejected()
+        at = int(self.now())
+        assertion = jwt.encode({"iss": APP_ID, "iat": at - 30, "exp": at + 300}, key, algorithm="RS256")
+        obj = self._request(API + "/app/installations/" + INSTALLATION + "/access_tokens", assertion,
+                            {"repositories": ["Pointify-Moderation"], "permissions": {"issues": "write"}})
+        if obj.get("permissions") != {"issues": "write", "metadata": "read"}:
+            raise ReportRejected()
+        repos = obj.get("repositories")
+        if not isinstance(repos, list) or len(repos) != 1 or repos[0].get("full_name") != REPO or repos[0].get("private") is not True:
+            raise ReportRejected()
+        token = obj.get("token")
+        if type(token) is not str or not re.fullmatch(r"ghs_[A-Za-z0-9_.-]{16,4092}", token):
+            raise ReportRejected()
+        return token
+
+    def create(self, token, ref, reason, permalink=None):
+        issue = self._request(ISSUE_URL, token, {"title": "Pointify Community report",
+                            "body": issue_body(ref, reason, permalink), "assignees": ["alroy214"]})
+        return _confirmed(issue, ref)
+
+    def reconcile(self, token, ref):
+        # A missing result is *not* proof that GitHub did not accept a POST.
+        rows = self._request(ISSUE_URL + "?state=all&per_page=100&sort=created&direction=desc", token)
+        if not isinstance(rows, list):
+            return None
+        found = [_confirmed(obj, ref) for obj in rows]
+        confirmed = [n for n in found if n is not None]
+        return confirmed[0] if len(confirmed) == 1 else None
+
+
+class ReportCoordinator:
+    def __init__(self, db, github, clock=None, resolve_permalink=None):
+        self.db = db
+        self.github = github
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.resolve_permalink = resolve_permalink or (lambda _marker_id: None)
+
+    @staticmethod
+    def _outbox(marker, actor):
+        return "pointifyReportDelivery", _digest("report-v1", marker, actor)
+
+    def prepare(self, actor, marker, reason):
+        if type(actor) is not str or IDENTIFIER.fullmatch(actor) is None or type(marker) is not str or MARKER.fullmatch(marker) is None or type(reason) is not str or reason not in REASONS:
+            raise ReportRejected()
+        path = ("designs", marker)
+        report = path + ("reports", actor)
+        box = self._outbox(marker, actor)
+        quota = ("pointifyReportQuota", _digest("quota-v1", actor))
+        now = self.clock()
+        day = now.date().isoformat()
+        ref = token_hex(16)
+
+        def txn(tx):
+            row, existing, delivery, limit = self.db.read(tx, path, report, box, quota, require_complete=True)
+            if row is None or row.fields.get("status") != "published" or row.fields.get("version") != 1 or row.fields.get("hasImage") is not False:
+                raise ReportRejected()
+            owner = row.fields.get("ownerUid")
+            slot = row.fields.get("slot")
+            if type(owner) is not str or not IDENTIFIER.fullmatch(owner) or owner == actor or type(slot) is not str or slot not in tuple(str(i) for i in range(1, 11)) or marker != owner + "_" + slot:
+                raise ReportRejected()
+            # Check existing canonical record and reject changing its accepted reason.
+            if existing is not None:
+                if existing.fields.get("actorUid") != actor or existing.fields.get("reason") != reason or existing.fields.get("details") != "":
+                    raise ReportRejected()
+            if delivery is not None:
+                fields = delivery.fields
+                if existing is None or fields.get("reason") != reason or fields.get("markerId") != marker or not REFERENCE.fullmatch(fields.get("ref", "")) or fields.get("state") not in ("ready", "sending", "delivered"):
+                    raise ReportRejected()
+                return fields, []
+            # One notification per canonical marker/reporter pair. Rate admission
+            # is in the same Firestore transaction; no issue before commit.
+            count = limit.fields.get("count", 0) if limit is not None and limit.fields.get("day") == day else 0
+            if type(count) is not int or not 0 <= count < MAX_DAY:
+                raise ReportRejected()
+            delivery_fields = {"ref": ref, "reason": reason, "markerId": marker, "state": "ready", "nextCheckAt": 0}
+            writes = []
+            if existing is None:
+                write = self.db.write(report, {"actorUid": actor, "reason": reason, "details": ""}, exists=False)
+                write["updateTransforms"] = [{"fieldPath": "createdAt", "setToServerValue": "REQUEST_TIME"}]
+                writes.append(write)
+            writes.extend((self.db.write(box, delivery_fields, exists=False),
+                           self.db.write(quota, {"day": day, "count": count + 1},
+                               exists=False if limit is None else None, version=None if limit is None else limit.version)))
+            return delivery_fields, writes
+
+        return self.db.transact(txn)
+
+    def transition(self, actor, marker, ref, previous, new, number=None, claim=False):
+        path = self._outbox(marker, actor)
+
+        def txn(tx):
+            (row,) = self.db.read(tx, path, require_complete=True)
+            if row is None or row.fields.get("ref") != ref or row.fields.get("state") != previous:
+                return False, []
+            fields = dict(row.fields, state=new)
+            if claim:
+                now = int(self.clock().timestamp())
+                when = row.fields.get("nextCheckAt", 0)
+                if type(when) is not int or when > now:
+                    return False, []
+                fields["nextCheckAt"] = now + 60
+            if new == "delivered":
+                fields["issueNumber"] = number
+            return True, [self.db.write(path, fields, version=row.version)]
+
+        return self.db.transact(txn)
+
+    def submit(self, actor, marker, reason):
+        record = self.prepare(actor, marker, reason)
+        state, ref = record["state"], record["ref"]
+        if state == "delivered":
+            return "delivered"
+        if state == "sending":
+            if not self.transition(actor, marker, ref, "sending", "sending", claim=True):
+                return "pending"
+            # Unknown results never automatically reissue a POST. A later
+            # explicit report confirmation may reconcile an already-created issue.
+            try:
+                token = self.github.token()
+                number = self.github.reconcile(token, ref)
+                if number and self.transition(actor, marker, ref, "sending", "delivered", number):
+                    return "delivered"
+            except Exception:
+                pass
+            return "pending"
+        if not self.transition(actor, marker, ref, "ready", "sending", claim=True):
+            return "pending"
+        try:
+            token = self.github.token()
+        except Exception:
+            # No issue request was sent, so a later explicit retry is safe.
+            self.transition(actor, marker, ref, "sending", "ready")
+            return "pending"
+        try:
+            permalink = self.resolve_permalink(marker)
+            try:
+                issue_body(ref, reason, permalink)
+            except ReportRejected:
+                permalink = None
+            number = self.github.create(token, ref, reason, permalink)
+            if number and self.transition(actor, marker, ref, "sending", "delivered", number):
+                return "delivered"
+        except Exception:
+            pass
+        return "pending"
+
+
+def make_report_wsgi(coordinator, verify_claims):
+    def response(start, status, result):
+        wire = json.dumps({"status": result}, separators=(",", ":")).encode()
+        start(status, [("Content-Type", "application/json"), ("Content-Length", str(len(wire))),
+                       ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
+        return [wire]
+
+    def app(env, start):
+        if env.get("PATH_INFO") != PATH or env.get("REQUEST_METHOD") != "POST":
+            return response(start, "404 Not Found", "not_found")
+        bearer = env.get("HTTP_AUTHORIZATION", "")
+        if type(bearer) is not str or not bearer.startswith("Bearer ") or not 20 <= len(bearer) <= 8_192:
+            return response(start, "401 Unauthorized", "unauthorized")
+        try:
+            claims = verify_claims(bearer[7:])
+            actor = claims.get("sub")
+            if claims.get("email_verified") is not True or type(actor) is not str or not IDENTIFIER.fullmatch(actor):
+                raise ReportRejected()
+        except Exception:
+            return response(start, "401 Unauthorized", "unauthorized")
+        try:
+            raw_len = env.get("CONTENT_LENGTH", "")
+            if not re.fullmatch(r"[1-9][0-9]{0,2}", raw_len) or int(raw_len) > 512 or env.get("HTTP_TRANSFER_ENCODING") or env.get("HTTP_CONTENT_ENCODING") or env.get("CONTENT_TYPE") != "application/json":
+                raise ReportRejected()
+            wire = env["wsgi.input"].read(int(raw_len))
+            if len(wire) != int(raw_len):
+                raise ReportRejected()
+            body = json.loads(wire)
+            if type(body) is not dict or set(body) != {"markerId", "reason"}:
+                raise ReportRejected()
+            result = coordinator.submit(actor, body["markerId"], body["reason"])
+        except (ReportRejected, ValueError, TypeError, KeyError):
+            return response(start, "400 Bad Request", "rejected")
+        except Exception:
+            return response(start, "503 Service Unavailable", "unknown")
+        return response(start, "200 OK" if result == "delivered" else "202 Accepted", result)
+
+    return app

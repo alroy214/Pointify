@@ -154,4 +154,7 @@
     <string name="community_my_shapes_clear_filter">My published designs · Clear filter</string>
     <string name="community_avatar_expert">Expert avatar</string>
     <string name="community_publish_prompt">Publish this cursor in Community?</string>
+    <string name="community_report_pending">Report saved. Delivery is pending. Try again later.</string>
+    <string name="community_report_unconfirmed">Could not confirm the report. Try again from this design.</string>
+    <string name="community_report_rejected">The report could not be accepted.</string>
 </resources>

@@ -27,6 +27,11 @@ interface CommunityCatalogRepository : CommunityGalleryRepository {
 
 enum class ReportReason { SPAM, ABUSE, COPYRIGHT, UNSAFE_DESIGN, OTHER }
 
+enum class ReportDeliveryStatus { PENDING, UNCONFIRMED, REJECTED }
+
+class CommunityReportDeliveryException(val deliveryStatus: ReportDeliveryStatus) :
+    IllegalStateException("Report delivery not confirmed")
+
 interface CommunityReportsRepository {
     suspend fun reportDesign(designId: String, reason: ReportReason, details: String)
     suspend fun reportComment(designId: String, authorId: String, reason: ReportReason, details: String)

@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.os.Looper
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -41,7 +43,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.StudioState
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -283,6 +290,65 @@ class StudioNavigationTest : StudioCommunityNavigationChecks() {
             ).fetchSemanticsNode().config[SemanticsProperties.Text]
         )
         assertSavedDesignActions()
+    }
+
+    @Test fun saveDialogRemainsGatedThroughWorkerHeldDataStoreTransaction() {
+        enterEditor()
+        changeSize()
+        val size = compose.onNodeWithContentDescription("Size").performScrollTo()
+            .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        val name = "QA-" + UUID.randomUUID().toString().take(8)
+        val model = compose.runOnIdle {
+            ViewModelProvider(compose.activity)[StudioViewModel::class.java]
+        }
+        compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
+        compose.onNodeWithTag("design-name").performTextInput(name)
+        val release = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val worker = Executors.newSingleThreadExecutor()
+        val held = worker.submit {
+            runBlocking {
+                model.store.change { state ->
+                    check(Looper.myLooper() != Looper.getMainLooper())
+                    entered.countDown()
+                    check(release.await(30, TimeUnit.SECONDS))
+                    state
+                }
+            }
+        }
+        try {
+            assertTrue(
+                "Worker must own the DataStore transaction",
+                entered.await(10, TimeUnit.SECONDS)
+            )
+            val save = compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog()))
+            save.assertIsEnabled().performClick()
+            compose.onNodeWithText("Save your design").assertIsDisplayed()
+            compose.onNodeWithTag("design-name").assertIsNotEnabled()
+            save.assertIsNotEnabled()
+            compose.onNodeWithText("Cancel").assertIsNotEnabled()
+            assertTrue(model.state.value?.saved.orEmpty().none { it.name == name })
+        } finally {
+            release.countDown()
+            try {
+                held.get(15, TimeUnit.SECONDS)
+            } finally {
+                worker.shutdownNow()
+            }
+        }
+        compose.waitUntil(10_000) {
+            model.state.value?.saved.orEmpty().any { it.name == name }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
+        }
+        val saved = model.state.value?.saved.orEmpty().single { it.name == name }
+        assertEquals(size, saved.design.sizeDp, 0.1f)
+        compose.onNodeWithTag("save-design").assertExists()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
+        mainList()
+        runBlocking { StudioPersistence(model.store).removeDesign(saved.id) }
     }
 
     @Test fun editNewCursorUsesFreshDefaultsWithoutChangingHome() {

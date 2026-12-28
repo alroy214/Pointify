@@ -27,7 +27,25 @@ interface CommunityCatalogRepository : CommunityGalleryRepository {
 
 enum class ReportReason { SPAM, ABUSE, COPYRIGHT, UNSAFE_DESIGN, OTHER }
 
+enum class ReportReceipt {
+    COMPLETED, SAVED_PENDING, EXISTING, WAITING, RETRY, REJECTED, MISSING, UNKNOWN
+}
+
+enum class ReportAction { SUBMIT, RECOVER }
+
 interface CommunityReportsRepository {
+    val usesReportReceipt: Boolean get() = false
+
+    suspend fun submitDesignReport(
+        designId: String,
+        reason: ReportReason,
+        action: ReportAction
+    ): ReportReceipt {
+        require(action == ReportAction.SUBMIT)
+        reportDesign(designId, reason, "")
+        return ReportReceipt.COMPLETED
+    }
+
     suspend fun reportDesign(designId: String, reason: ReportReason, details: String)
     suspend fun reportComment(designId: String, authorId: String, reason: ReportReason, details: String)
 }

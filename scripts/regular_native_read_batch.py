@@ -2,8 +2,38 @@
 from copy import deepcopy
 import json
 
+from expert_media_ingest import MAX_BYTES as MAX_REGULAR_PNG_BYTES
 from firebase_gallery_catalog import Unavailable
 from firestore_server import Document, fields
+from regular_firestore_contract import MAX_REGULAR_PROFILE_BYTES
+
+
+# Firestore returns base64 inside JSON. Keep each homogeneous media batch
+# below the unchanged 1 MiB response cap using the canonical payload caps
+# and a conservative 4 KiB envelope allowance per row (names, versions,
+# typed fields, hash strings and JSON delimiters). Unknown/oversized rows
+# still fail closed at the original transport cap; never split/retry them.
+_RESPONSE_BYTES = 1_048_576
+_MAX_REQUEST_BYTES = 16_384
+_ROW_ENVELOPE_BYTES = 4_096
+_MEDIA = {
+    "regularGalleryCanonicalPng": ("png", MAX_REGULAR_PNG_BYTES, 2),
+    "regularGalleryCanonicalProfile": ("profile", MAX_REGULAR_PROFILE_BYTES, 8),
+}
+_REPLACEMENT = {"regularGalleryReplacementHeads", "regularGalleryReplacementOperations"}
+
+
+def _media_row_budget(max_payload):
+    return 4 * ((max_payload + 2) // 3) + _ROW_ENVELOPE_BYTES
+
+
+def _media_groups(paths, collection):
+    _, max_payload, max_docs = _MEDIA[collection]
+    width = min(max_docs, _RESPONSE_BYTES // _media_row_budget(max_payload))
+    if width < 1:
+        raise Unavailable()
+    selected = tuple(path for path in paths if path[0] == collection)
+    return [selected[offset:offset + width] for offset in range(0, len(selected), width)]
 
 
 # A native asset proof needs several causally dependent full-document reads.
@@ -43,16 +73,20 @@ class _NativeReadBatch:
             raise Unavailable()
         paths = tuple(self.pending)
         self.pending.clear()
-        # The existing full-document transport caps a response at 1 MiB.
-        # Do not aggregate independent media-bearing documents: three maximum
-        # 256 KiB PNGs already exceed that cap in Firestore base64 JSON.
-        media = {"regularGalleryCanonicalPng", "regularGalleryCanonicalProfile",
-                 "regularGalleryReplacementHeads", "regularGalleryReplacementOperations"}
-        metadata = tuple(path for path in paths if path[0] not in media)
+        # Every pending read was already requested by the unchanged proof.
+        # Keep metadata batches unchanged; group homogeneous, bounded media
+        # only. Replacement lookups must remain unmasked singletons.
+        metadata = tuple(path for path in paths if path[0] not in _MEDIA and path[0] not in _REPLACEMENT)
         groups = [metadata[offset:offset + 8] for offset in range(0, len(metadata), 8)]
-        groups.extend((path,) for path in paths if path[0] in media)
+        for collection in _MEDIA:
+            groups.extend(_media_groups(paths, collection))
+        groups.extend((path,) for path in paths if path[0] in _REPLACEMENT)
         for chunk in groups:
             self.check()
+            names = [self.prefix + "/" + "/".join(path) for path in chunk]
+            request = {"transaction": self.tx, "documents": names}
+            if len(json.dumps(request, ensure_ascii=True).encode("ascii")) > _MAX_REQUEST_BYTES:
+                raise Unavailable()
             rows = self.db.read(self.tx, *chunk, require_complete=True)
             if type(rows) not in (list, tuple) or len(rows) != len(chunk):
                 raise Unavailable()
@@ -65,6 +99,16 @@ class _NativeReadBatch:
                 size = 1 if row is None else len(json.dumps(
                     fields(row.fields), ensure_ascii=True, allow_nan=False, separators=(",", ":"),
                 )) + len(row.version)
+                if row is not None and path[0] in _MEDIA:
+                    key, max_payload, _ = _MEDIA[path[0]]
+                    payload = row.fields.get(key)
+                    # Full-document read, no selector changes. Assert the known
+                    # media contract and re-encoded row bound before caching.
+                    encoded_fields = len(json.dumps(fields(row.fields), ensure_ascii=True, allow_nan=False))
+                    row_wire = encoded_fields + len(self.prefix) + sum(map(len, path)) + len(row.version) + 512
+                    if (type(payload) is not bytes or not 1 <= len(payload) <= max_payload
+                            or row_wire > _media_row_budget(max_payload)):
+                        raise Unavailable()
                 self.cache_bytes += size
                 if self.cache_bytes > self.MAX_CACHE_BYTES:
                     raise Unavailable()

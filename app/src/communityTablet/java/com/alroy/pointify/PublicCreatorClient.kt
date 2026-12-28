@@ -242,14 +242,16 @@ internal suspend fun exactActiveExpertCreatorWithRetry(
             throw error
         }
         currentCoroutineContext().ensureActive()
-        if (activeProjection() != source) return null
-        waitBeforeRetry()
-        currentCoroutineContext().ensureActive()
-        if (activeProjection() != source) return null
-        lookup(publicationId, digest)
+        if (activeProjection() == source) {
+            waitBeforeRetry()
+            currentCoroutineContext().ensureActive()
+            if (activeProjection() == source) lookup(publicationId, digest) else null
+        } else {
+            null
+        }
     }
     currentCoroutineContext().ensureActive()
-    return creator.takeIf { activeProjection() == source && it.matches(publicationId, digest) }
+    return creator?.takeIf { activeProjection() == source && it.matches(publicationId, digest) }
 }
 
 internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int): Int? {

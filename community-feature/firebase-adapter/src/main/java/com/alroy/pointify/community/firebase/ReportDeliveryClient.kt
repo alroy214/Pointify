@@ -12,16 +12,20 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object ReportDeliveryClient {
-    private const val Origin = "https://pointify-expert-preview-backup.onrender.com"
-    private const val Path = "/api/expert/v2/community/report"
-    private const val ResponseLimit = 128
+    private const val ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
+    private const val PATH = "/api/expert/v2/community/report"
+    private const val RESPONSE_LIMIT = 128
 
     fun confirm(code: Int, bytes: ByteArray) {
         val status = try {
-            require(bytes.size in 1..ResponseLimit)
-            val data = JSONObject(bytes.decodeToString())
-            require(data.keys().asSequence().toSet() == setOf("status"))
-            data.getString("status")
+            require(bytes.size in 1..RESPONSE_LIMIT)
+            when (bytes.decodeToString(throwOnInvalidSequence = true)) {
+                "{\"status\":\"delivered\"}" -> "delivered"
+                "{\"status\":\"pending\"}" -> "pending"
+                "{\"status\":\"rejected\"}" -> "rejected"
+                "{\"status\":\"unauthorized\"}" -> "unauthorized"
+                else -> error("Unexpected report receipt")
+            }
         } catch (_: Exception) {
             throw CommunityReportDeliveryException(ReportDeliveryStatus.UNCONFIRMED)
         }
@@ -29,7 +33,7 @@ internal object ReportDeliveryClient {
             code == 200 && status == "delivered" -> Unit
             code == 202 && status == "pending" ->
                 throw CommunityReportDeliveryException(ReportDeliveryStatus.PENDING)
-            code in setOf(400, 401) && status in setOf("rejected", "unauthorized") ->
+            (code == 400 && status == "rejected") || (code == 401 && status == "unauthorized") ->
                 throw CommunityReportDeliveryException(ReportDeliveryStatus.REJECTED)
             else -> throw CommunityReportDeliveryException(ReportDeliveryStatus.UNCONFIRMED)
         }
@@ -41,7 +45,7 @@ internal object ReportDeliveryClient {
         val body = JSONObject().put("markerId", markerId)
             .put("reason", reason.name.lowercase(Locale.ROOT)).toString().encodeToByteArray()
         require(body.size <= 512)
-        val conn = URI.create(Origin + Path).toURL().openConnection() as HttpsURLConnection
+        val conn = URI.create(ORIGIN + PATH).toURL().openConnection() as HttpsURLConnection
         try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
@@ -57,7 +61,7 @@ internal object ReportDeliveryClient {
             val code = conn.responseCode
             require(conn.contentType?.substringBefore(';') == "application/json")
             val bytes = (if (code >= 400) conn.errorStream else conn.inputStream)?.use { input ->
-                val buffer = ByteArray(ResponseLimit + 1)
+                val buffer = ByteArray(RESPONSE_LIMIT + 1)
                 var count = 0
                 while (count < buffer.size) {
                     val amount = input.read(buffer, count, buffer.size - count)

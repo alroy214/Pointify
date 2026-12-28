@@ -17,8 +17,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
@@ -125,24 +125,8 @@ class AiDesignerScrollStateTest {
             }
         }
         compose.onNodeWithText(buttonLabel).assertIsEnabled().performClick()
+        assertPromptTypingKeepsLayout()
         val prompt = compose.onNodeWithTag("designer-prompt")
-        assertFocusedPromptLayout()
-        val beforeTyping = designerGeometry()
-        val promptBefore = prompt.fetchSemanticsNode().boundsInRoot
-        val footer = compose.onNodeWithTag("designer-footer")
-        val footerBefore = footer.fetchSemanticsNode().boundsInRoot
-        var expected = "blue"
-        for (letter in " arrow") {
-            prompt.performTextInput(letter.toString())
-            expected += letter
-            prompt.assertIsFocused().assertTextContains(expected)
-            assertEquals(beforeTyping, designerGeometry())
-            assertEquals(promptBefore, prompt.fetchSemanticsNode().boundsInRoot)
-            assertEquals(footerBefore, footer.fetchSemanticsNode().boundsInRoot)
-            val selection = prompt.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
-            assertEquals(expected.length, selection.start)
-            assertEquals(expected.length, selection.end)
-        }
         compose.onNodeWithTag("designer-generate").performClick()
         val regenerate = compose.onNodeWithTag("designer-regenerate")
         compose.waitUntil(timeoutMillis = 5_000) {
@@ -162,6 +146,28 @@ class AiDesignerScrollStateTest {
         prompt.assertTextContains("blue arrow")
         compose.onNodeWithTag("designer-use").assertIsEnabled()
         assertEquals(2, requests.get())
+    }
+
+    private fun assertPromptTypingKeepsLayout() {
+        val prompt = compose.onNodeWithTag("designer-prompt")
+        assertFocusedPromptLayout()
+        val beforeTyping = designerGeometry()
+        val promptBefore = prompt.fetchSemanticsNode().boundsInRoot
+        val footer = compose.onNodeWithTag("designer-footer")
+        val footerBefore = footer.fetchSemanticsNode().boundsInRoot
+        var expected = "blue"
+        for (letter in " arrow") {
+            prompt.performTextInput(letter.toString())
+            expected += letter
+            prompt.assertIsFocused().assertTextContains(expected)
+            assertEquals(beforeTyping, designerGeometry())
+            assertEquals(promptBefore, prompt.fetchSemanticsNode().boundsInRoot)
+            assertEquals(footerBefore, footer.fetchSemanticsNode().boundsInRoot)
+            val selection =
+                prompt.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+            assertEquals(expected.length, selection.start)
+            assertEquals(expected.length, selection.end)
+        }
     }
 
     private data class DesignerGeometry(val sheet: Rect, val header: Rect)

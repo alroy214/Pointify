@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.content.Intent
 import android.os.SystemClock
+import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +18,8 @@ import java.net.URI
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 private const val SHARE_ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
@@ -29,6 +32,8 @@ private const val MAX_PROOF_BYTES = 1_024
 private const val MAX_INDEX_BYTES = 350_000
 private const val MAX_PAGE_BYTES = 16_384
 private const val MAX_ASSET_BYTES = 2_000_000
+private const val SHARE_CACHE_TTL_MS = 30_000L
+private const val SHARE_CACHE_CAPACITY = 16
 private val shareDigest = Regex("[a-f0-9]{64}")
 private val canonicalStem = Regex("cursor-[a-f0-9]{64}")
 
@@ -117,28 +122,79 @@ private fun readShareText(url: String, cap: Int, allowedMime: Set<String>): Stri
     }
 }
 
-internal fun readCanonicalExpertShareProof(id: String, digest: String): CanonicalExpertShareProof {
-    require(shareDigest.matches(id) && shareDigest.matches(digest))
-    val raw = readShareText(SHARE_ORIGIN + SHARE_PROOF + id + "/" + digest, MAX_PROOF_BYTES, setOf("application/json"))
-    val proof = decodeCanonicalExpertShareProof(JSONObject(raw), id, digest)
-    val index = readShareText(PUBLIC_RAW + "asset-index.json", MAX_INDEX_BYTES, setOf("text/plain", "application/json"))
-    require(verifiedPublicSharePair(JSONObject(index), proof))
-    val page = readShareText(PUBLIC_RAW + "cursors/" + proof.stem + ".md", MAX_PAGE_BYTES, setOf("text/plain", "text/markdown"))
-    require(verifiedPublicSharePage(page, proof))
-    return proof
+private data class ShareCacheKey(val projection: String, val creator: ExpertSourceCreator)
+private data class TimedShare(val at: Long, val proof: CanonicalExpertShareProof?)
+private data class TimedIndex(val at: Long, val value: JSONObject)
+
+/** One source instance, bounded TTL, no polling, exact identity keys. */
+internal class CanonicalExpertShareReader(
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+    private val readText: (String, Int, Set<String>) -> String = ::readShareText
+) {
+    private val serialized = Mutex()
+    private val proofs = LruCache<ShareCacheKey, TimedShare>(SHARE_CACHE_CAPACITY)
+    private var index: TimedIndex? = null
+
+    private fun fresh(at: Long): Boolean = clock() - at in 0L..SHARE_CACHE_TTL_MS
+
+    fun cached(projection: String, creator: ExpertSourceCreator): CanonicalExpertShareProof? =
+        proofs.get(ShareCacheKey(projection, creator))?.takeIf { fresh(it.at) }?.proof
+
+    private fun currentIndex(force: Boolean): JSONObject {
+        if (!force) index?.takeIf { fresh(it.at) }?.let { return it.value }
+        val raw = readText(PUBLIC_RAW + "asset-index.json", MAX_INDEX_BYTES, setOf("text/plain", "application/json"))
+        return JSONObject(raw).also { index = TimedIndex(clock(), it) }
+    }
+
+    suspend fun read(projection: String, creator: ExpertSourceCreator, force: Boolean): CanonicalExpertShareProof? =
+        serialized.withLock {
+            val key = ShareCacheKey(projection, creator)
+            if (!force) proofs.get(key)?.takeIf { fresh(it.at) }?.let { return@withLock it.proof }
+            if (force) proofs.remove(key)
+            currentCoroutineContext().ensureActive()
+            val publicIndex = currentIndex(force)
+            val result = readExactPair(publicIndex, creator)
+            currentCoroutineContext().ensureActive()
+            proofs.put(key, TimedShare(clock(), result))
+            result
+        }
+
+    private fun readExactPair(publicIndex: JSONObject, creator: ExpertSourceCreator): CanonicalExpertShareProof? {
+        val id = creator.publicationId
+        val digest = creator.digest
+        require(creator.matches(id, digest) && shareDigest.matches(id) && shareDigest.matches(digest))
+        // This only skips obvious absences. A digest match is NOT an identity proof.
+        if (!hasPublicPngCandidate(publicIndex, digest)) return null
+        val raw = readText(SHARE_ORIGIN + SHARE_PROOF + id + "/" + digest, MAX_PROOF_BYTES, setOf("application/json"))
+        val proof = decodeCanonicalExpertShareProof(JSONObject(raw), id, digest)
+        if (proof.creator != creator || !verifiedPublicSharePair(publicIndex, proof)) return null
+        val page = readText(PUBLIC_RAW + "cursors/" + proof.stem + ".md", MAX_PAGE_BYTES, setOf("text/plain", "text/markdown"))
+        return proof.takeIf { verifiedPublicSharePage(page, it) }
+    }
+}
+
+private fun hasPublicPngCandidate(index: JSONObject, digest: String): Boolean {
+    if (index.get("schema") != 1) return false
+    val assets = index.getJSONArray("assets")
+    return (0 until assets.length()).any { i ->
+        val row = assets.getJSONObject(i)
+        val name = row.get("name") as? String
+        row.get("sha256") == digest && name != null && name.endsWith(".png") &&
+            canonicalStem.matches(name.removeSuffix(".png"))
+    }
 }
 
 internal suspend fun exactActiveCanonicalExpertShare(
     record: ExpertGuestRecipe,
     activeProjection: () -> String?,
-    lookup: suspend () -> CanonicalExpertShareProof
+    lookup: suspend () -> CanonicalExpertShareProof?
 ): CanonicalExpertShareProof? {
     if (record.mime != "image/png" || !shareDigest.matches(record.id) || !shareDigest.matches(record.digest)) return null
     val source = activeProjection()?.takeIf(shareDigest::matches) ?: return null
     currentCoroutineContext().ensureActive()
     val proof = lookup()
     currentCoroutineContext().ensureActive()
-    return proof.takeIf { activeProjection() == source && it.creator.matches(record.id, record.digest) }
+    return proof?.takeIf { activeProjection() == source && it.creator.matches(record.id, record.digest) }
 }
 
 @Composable
@@ -150,10 +206,13 @@ internal fun rememberCanonicalExpertShare(
 ): (() -> Unit)? {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val proof by produceState<CanonicalExpertShareProof?>(null, thumbnails, record, creator, visible) {
-        value = null
-        if (visible && creator != null) {
-            value = guestRead { thumbnails.canonicalShare(record) }.getOrNull()?.takeIf { it.creator == creator }
+    val cached = remember(thumbnails, record, creator, visible) {
+        if (visible && creator != null) thumbnails.cachedCanonicalShare(record, creator) else null
+    }
+    val proof by produceState<CanonicalExpertShareProof?>(cached, thumbnails, record, creator, visible) {
+        value = cached
+        if (cached == null && visible && creator != null) {
+            value = guestRead { thumbnails.canonicalShare(record, creator) }.getOrNull()?.takeIf { it.creator == creator }
         }
     }
     var busy by remember(thumbnails, record) { mutableStateOf(false) }
@@ -164,7 +223,7 @@ internal fun rememberCanonicalExpertShare(
             busy = true
             scope.launch {
                 try {
-                    val fresh = guestRead { thumbnails.canonicalShare(record) }.getOrNull()
+                    val fresh = guestRead { thumbnails.canonicalShare(record, expected.creator, refresh = true) }.getOrNull()
                     if (fresh != null && fresh == expected) {
                         val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_TEXT, fresh.pageUrl)

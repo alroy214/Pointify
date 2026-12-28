@@ -212,7 +212,10 @@ internal fun StudioCursorMotionPreviews(
                         Modifier.size(32.dp).testTag("studio-cursor-motion-icon"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(painterResource(R.drawable.ic_action_motion), contentDescription = null)
+                        Icon(
+                            painterResource(R.drawable.ic_action_motion),
+                            contentDescription = null
+                        )
                     }
                     CursorMotionLabels(mode, compactCard, Modifier.weight(1f))
                 }
@@ -223,11 +226,7 @@ internal fun StudioCursorMotionPreviews(
 }
 
 @Composable
-private fun CursorMotionLabels(
-    mode: CursorMotionMode,
-    compactCard: Boolean,
-    modifier: Modifier
-) {
+private fun CursorMotionLabels(mode: CursorMotionMode, compactCard: Boolean, modifier: Modifier) {
     Column(modifier) {
         Text(
             stringResource(cursorMotionTitle(compactCard)),

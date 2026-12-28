@@ -73,6 +73,7 @@ internal interface ExpertGuestSource {
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? = null
+    fun canonicalShareProjection(record: ExpertGuestRecipe): String? = null
     fun cachedCanonicalShare(record: ExpertGuestRecipe, creator: ExpertSourceCreator): CanonicalExpertShareProof? = null
     suspend fun canonicalShare(
         record: ExpertGuestRecipe,
@@ -164,7 +165,12 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
         }
 
-    override fun cachedCanonicalShare(record: ExpertGuestRecipe, creator: ExpertSourceCreator): CanonicalExpertShareProof? =
+    override fun canonicalShareProjection(record: ExpertGuestRecipe): String? = active[record]
+
+    override fun cachedCanonicalShare(
+        record: ExpertGuestRecipe,
+        creator: ExpertSourceCreator
+    ): CanonicalExpertShareProof? =
         active[record]?.takeIf { creator.matches(record.id, record.digest) }?.let { shareReader.cached(it, creator) }
 
     override suspend fun canonicalShare(

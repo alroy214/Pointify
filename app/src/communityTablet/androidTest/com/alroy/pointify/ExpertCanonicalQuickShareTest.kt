@@ -25,29 +25,49 @@ class ExpertCanonicalQuickShareTest {
     private val active = "0".repeat(64)
     private val creator = "@lunar_otter_1234"
 
-    private fun wire() = JSONObject().put("schema", 1).put("publicationId", source).put("sha256", digest)
-        .put("alias", alias).put("name", creator).put("stem", stem).put("profileSha256", profile)
-        .put("creatorItemId", item)
+    private fun wire() =
+        JSONObject().put("schema", 1).put("publicationId", source).put("sha256", digest)
+            .put(
+                "alias",
+                alias
+            ).put("name", creator).put("stem", stem).put("profileSha256", profile)
+            .put("creatorItemId", item)
 
     private fun proof() = decodeCanonicalExpertShareProof(wire(), source, digest)
 
     private fun asset(name: String, hash: String) = JSONObject()
-        .put("id", if (name.endsWith(".png")) 1 else 2).put("name", name).put("sha256", hash).put("size", 64)
+        .put(
+            "id",
+            if (name.endsWith(".png")) 1 else 2
+        ).put("name", name).put("sha256", hash).put("size", 64)
 
     private fun index() = JSONObject().put("schema", 1).put("release", 1)
-        .put("assets", JSONArray().put(asset(stem + ".png", digest)).put(asset(stem + ".pointify", profile)))
+        .put(
+            "assets",
+            JSONArray().put(asset(stem + ".png", digest)).put(asset(stem + ".pointify", profile))
+        )
 
-    private fun metadata(asset: CanonicalShareAsset) = JSONObject().put("id", asset.id).put("name", asset.name)
-        .put("size", asset.size).put("state", "uploaded").put("digest", "sha256:" + asset.digest)
-        .put("browser_download_url", "https://github.com/alroy214/Pointify/releases/download/" +
-            "community-cursor-library/" + asset.name)
+    private fun metadata(asset: CanonicalShareAsset) =
+        JSONObject().put("id", asset.id).put("name", asset.name)
+            .put(
+                "size",
+                asset.size
+            ).put("state", "uploaded").put("digest", "sha256:" + asset.digest)
+            .put(
+                "browser_download_url",
+                "https://github.com/alroy214/Pointify/releases/download/" +
+                    "community-cursor-library/" + asset.name
+            )
 
     private fun page(): String {
-        val base = "https://github.com/alroy214/Pointify/releases/download/community-cursor-library/"
+        val base =
+            "https://github.com/alroy214/Pointify/releases/download/" + "community-cursor-library/"
         val png = base + stem + ".png"
         val portable = base + stem + ".pointify"
-        return "# Test pointer\n\nType: Expert\n\n[`lunar_otter_1234`](../creators/lunar_otter_1234/)\n\n" +
-            "<a href=\"" + png + "\"><img src=\"" + png + "\" alt=\"Test cursor\" width=\"260\"></a>\n\n" +
+        return "# Test pointer\n\nType: Expert\n\n" +
+            "[`lunar_otter_1234`](../creators/lunar_otter_1234/)\n\n" +
+            "<a href=\"" + png + "\"><img src=\"" + png +
+            "\" alt=\"Test cursor\" width=\"260\"></a>\n\n" +
             "[**Download image**](" + png + ") · [**Download cursor profile**](" + portable + ")\n"
     }
 
@@ -57,17 +77,28 @@ class ExpertCanonicalQuickShareTest {
         assertEquals(creator, exact.creator.name)
         assertEquals(item, exact.creatorItemId)
         assertEquals(
-            "https://github.com/alroy214/Pointify/blob/main/docs/community-cursor-library/cursors/" + stem + ".md",
+            "https://github.com/alroy214/Pointify/blob/main/docs/" +
+                "community-cursor-library/cursors/" +
+                stem +
+                ".md",
             exact.pageUrl
         )
         val invalid = listOf(
-            wire().put("schema", 2), wire().put("publicationId", digest), wire().put("sha256", source),
-            wire().put("stem", "https://example.invalid"), wire().put("creatorItemId", source),
-            wire().put("profileSha256", "invalid"), wire().put("name", "@unknown"),
+            wire().put("schema", 2),
+            wire().put("publicationId", digest),
+            wire().put("sha256", source),
+            wire().put("stem", "https://example.invalid"),
+            wire().put("creatorItemId", source),
+            wire().put("profileSha256", "invalid"),
+            wire().put("name", "@unknown"),
             wire().put("url", "https://example.invalid")
         )
         invalid.forEach { candidate ->
-            assertTrue(runCatching { decodeCanonicalExpertShareProof(candidate, source, digest) }.isFailure)
+            assertTrue(
+                runCatching {
+                    decodeCanonicalExpertShareProof(candidate, source, digest)
+                }.isFailure
+            )
         }
     }
 
@@ -93,9 +124,13 @@ class ExpertCanonicalQuickShareTest {
     fun generatedMarkerPageMustNameExactCreatorAndExactPair() {
         val exact = proof()
         assertTrue(verifiedPublicSharePage(page(), exact))
-        assertFalse(verifiedPublicSharePage(page().replace("lunar_otter_1234", "pixel_mouse_6253"), exact))
+        assertFalse(
+            verifiedPublicSharePage(page().replace("lunar_otter_1234", "pixel_mouse_6253"), exact)
+        )
         assertFalse(verifiedPublicSharePage(page().replace("Type: Expert", "Type: Regular"), exact))
-        assertFalse(verifiedPublicSharePage(page().replace(stem, "cursor-" + "1".repeat(64)), exact))
+        assertFalse(
+            verifiedPublicSharePage(page().replace(stem, "cursor-" + "1".repeat(64)), exact)
+        )
         assertFalse(verifiedPublicSharePage(page() + "[Other](../creators/other/)\n", exact))
     }
 
@@ -152,9 +187,12 @@ class ExpertCanonicalQuickShareTest {
         val asset = verifiedPublicShareAssets(index(), proof())!!.first()
         assertTrue(validReleaseAssetMetadata(metadata(asset), asset))
         listOf(
-            metadata(asset).put("id", 9), metadata(asset).put("state", "new"),
-            metadata(asset).put("size", 99), metadata(asset).put("name", "other.png"),
-            metadata(asset).put("digest", "sha256:" + profile), metadata(asset).put("digest", JSONObject.NULL),
+            metadata(asset).put("id", 9),
+            metadata(asset).put("state", "new"),
+            metadata(asset).put("size", 99),
+            metadata(asset).put("name", "other.png"),
+            metadata(asset).put("digest", "sha256:" + profile),
+            metadata(asset).put("digest", JSONObject.NULL),
             metadata(asset).put("browser_download_url", "https://example.invalid")
         ).forEach { assertFalse(validReleaseAssetMetadata(it, asset)) }
     }
@@ -237,12 +275,25 @@ class ExpertCanonicalQuickShareTest {
         val record = ExpertGuestRecipe(source, "image/png", digest, 0.5, 0.5)
         val tapped = CanonicalShareUiState(record, exact.creator, true, active, exact)
         assertTrue(shouldDispatchCanonicalShare(tapped, tapped, exact, active))
-        assertFalse(shouldDispatchCanonicalShare(tapped, tapped.copy(visible = false), exact, active))
+        assertFalse(
+            shouldDispatchCanonicalShare(tapped, tapped.copy(visible = false), exact, active)
+        )
         val otherRecord = ExpertGuestRecipe("9".repeat(64), "image/png", digest, 0.5, 0.5)
-        assertFalse(shouldDispatchCanonicalShare(tapped, tapped.copy(record = otherRecord), exact, active))
-        assertFalse(shouldDispatchCanonicalShare(tapped, tapped.copy(creator = null), exact, active))
+        assertFalse(
+            shouldDispatchCanonicalShare(tapped, tapped.copy(record = otherRecord), exact, active)
+        )
+        assertFalse(
+            shouldDispatchCanonicalShare(tapped, tapped.copy(creator = null), exact, active)
+        )
         assertFalse(shouldDispatchCanonicalShare(tapped, tapped, exact, null))
-        assertFalse(shouldDispatchCanonicalShare(tapped, tapped, exact.copy(creatorItemId = "1".repeat(32)), active))
+        assertFalse(
+            shouldDispatchCanonicalShare(
+                tapped,
+                tapped,
+                exact.copy(creatorItemId = "1".repeat(32)),
+                active
+            )
+        )
     }
 
     @Test
@@ -259,19 +310,25 @@ class ExpertCanonicalQuickShareTest {
         projection = active
         assertEquals(proof(), exactActiveCanonicalExpertShare(record, { projection }, lookup))
         assertEquals(1, calls)
-        assertNull(exactActiveCanonicalExpertShare(record, { projection }) {
-            projection = null
-            proof()
-        })
+        assertNull(
+            exactActiveCanonicalExpertShare(record, { projection }) {
+                projection = null
+                proof()
+            }
+        )
         projection = active
-        assertNull(exactActiveCanonicalExpertShare(record, { projection }) {
-            projection = "9".repeat(64)
-            proof()
-        })
+        assertNull(
+            exactActiveCanonicalExpertShare(record, { projection }) {
+                projection = "9".repeat(64)
+                proof()
+            }
+        )
         projection = active
-        assertNull(exactActiveCanonicalExpertShare(record, { projection }) {
-            val other = ExpertSourceCreator(source, profile, alias, creator)
-            proof().copy(creator = other)
-        })
+        assertNull(
+            exactActiveCanonicalExpertShare(record, { projection }) {
+                val other = ExpertSourceCreator(source, profile, alias, creator)
+                proof().copy(creator = other)
+            }
+        )
     }
 }

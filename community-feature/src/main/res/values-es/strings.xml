@@ -154,7 +154,7 @@
     <string name="community_my_shapes_clear_filter">Mis diseños publicados · Quitar filtro</string>
     <string name="community_avatar_expert">Avatar experto</string>
     <string name="community_publish_prompt">¿Publicar este cursor en la comunidad?</string>
-    <string name="community_report_pending">Informe guardado. El envío está pendiente. Inténtalo más tarde.</string>
+    <string name="community_report_pending">Informe guardado. Envío pendiente.</string>
     <string name="community_report_unconfirmed">No pudimos confirmar el informe. Inténtalo otra vez desde este diseño.</string>
     <string name="community_report_rejected">No se pudo aceptar el informe.</string>
 </resources>

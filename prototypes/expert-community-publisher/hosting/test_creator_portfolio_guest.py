@@ -489,6 +489,7 @@ class GuestCreatorReaderTest(unittest.TestCase):
         from time import monotonic
         from creator_portfolio_guest import _NativeReadBatch, _NeedNativeReads
         from firestore_server import Firestore, FirestoreError
+        from regular_firestore_contract import MAX_REGULAR_PROFILE_BYTES
         # Synthetic bytes test the actual transport sizing, not PNG semantics.
         body = b"x" * 262_144
         paths = tuple(("regularGalleryCanonicalPng", str(i)) for i in range(3)) + (
@@ -497,7 +498,13 @@ class GuestCreatorReaderTest(unittest.TestCase):
         )
         db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture-bearer",
                        read_deadline=monotonic() + 20)
-        values = {db.path(path): {"png": body} if path[0] != "regularGalleryCurrent" else {"schema": 1}
+        png_row = {"schema": 1, "operationId": "a" * 64, "publicationKey": "b" * 64,
+                   "incarnation": "c" * 64, "mime": "image/png", "png": body,
+                   "pngSha256": "d" * 64, "pixelSha256": "e" * 64}
+        profile_row = {"schema": 1, "operationId": "a" * 64, "mime": "application/json",
+                       "profile": b"p" * MAX_REGULAR_PROFILE_BYTES, "profileSha256": "b" * 64}
+        values = {db.path(path): png_row if path[0] == "regularGalleryCanonicalPng" else
+                  profile_row if path[0] == "regularGalleryCanonicalProfile" else {"schema": 1}
                   for path in paths}
         requests = []
         def urlopen(request, *, timeout):
@@ -518,8 +525,9 @@ class GuestCreatorReaderTest(unittest.TestCase):
                 batch.read("fixture", *paths, require_complete=True)
             batch.flush()
             rows = batch.read("fixture", *paths, require_complete=True)
-        self.assertEqual(len(requests), len(paths))
-        self.assertTrue(all(len(group) == 1 for group in requests))
+        self.assertEqual(5, len(requests))
+        self.assertEqual([[db.path(paths[5])], [db.path(path) for path in paths[:2]],
+                          [db.path(paths[2])], [db.path(paths[3])], [db.path(paths[4])]], requests)
         self.assertEqual([row.fields for row in rows], [values[db.path(path)] for path in paths])
 
     def test_native_batch_never_caches_partial_or_cross_transaction_reads(self):

@@ -76,4 +76,23 @@ class TestRuntime(unittest.TestCase):
         self.assertIsNone(route)
         self.assertEqual(calls,[])
 
+    def test_exact_router_disabled_and_separate_from_gallery(self):
+        from render_wsgi import create_render_wsgi
+        def unexpected(*args, **kwargs):
+            raise AssertionError("unrelated route must not execute")
+        env={"PATH_INFO":PATH,"REQUEST_METHOD":"POST"}
+        observed=[]
+        start=lambda *a:observed.extend(a)
+        off=create_render_wsgi(unexpected,unexpected,gallery=unexpected)
+        self.assertEqual(json.loads(b"".join(off(env,start))),{"status":"missing"})
+        self.assertEqual(observed[0],"404 Not Found")
+        observed.clear()
+        def adapter(actual,start_response):
+            self.assertIs(actual,env)
+            start_response("202 Accepted",[])
+            return [b'{"status":"saved_pending"}']
+        on=create_render_wsgi(unexpected,unexpected,gallery=unexpected,report_submission=adapter)
+        self.assertEqual(json.loads(b"".join(on(env,start))),{"status":"saved_pending"})
+        self.assertEqual(observed[0],"202 Accepted")
+
 if __name__=="__main__": unittest.main()

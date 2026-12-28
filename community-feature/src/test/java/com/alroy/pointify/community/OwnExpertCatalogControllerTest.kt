@@ -100,6 +100,49 @@ class OwnExpertCatalogControllerTest {
     }
 
     @Test
+    fun connectionLossKeepsOnlyLastVerifiedRowsUntilSuccessfulRetry() = runTest(dispatcher) {
+        var fail = false
+        var remote = listOf(first)
+        val repository = object : CommunityCatalogRepository {
+            override val supportsOwnerExpertCatalog = true
+
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
+                error("Profile must not query the public gallery")
+
+            override suspend fun loadOwnerExpertPage(owner: String, cursor: CatalogCursor?): CatalogPage {
+                assertEquals(this@OwnExpertCatalogControllerTest.owner, owner)
+                if (fail) throw CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException("Offline"))
+                return CatalogPage(remote, null)
+            }
+        }
+        val controller = OwnExpertCatalogController(repository, owner)
+        fail = true
+        controller.refresh(); runCurrent()
+        assertEquals(CommunityFailure.CONNECTION, controller.state.value.failure)
+        assertTrue(!controller.state.value.loaded)
+        assertTrue(controller.state.value.items.isEmpty())
+        fail = false
+        controller.refresh(); runCurrent()
+        assertEquals(listOf(first), controller.state.value.items)
+        fail = true
+        controller.reconcileVisible()
+        assertEquals(listOf(first), controller.state.value.items)
+        assertEquals(CommunityFailure.CONNECTION, controller.state.value.failure)
+        assertTrue(!controller.state.value.canLoadMore)
+        controller.refresh(); runCurrent()
+        assertEquals(listOf(first), controller.state.value.items)
+        assertEquals(CommunityFailure.CONNECTION, controller.state.value.failure)
+        fail = false
+        remote = emptyList()
+        controller.refresh(); runCurrent()
+        assertEquals(OwnExpertCatalogState(loaded = true), controller.state.value)
+        controller.close()
+        assertEquals(OwnExpertCatalogState(), controller.state.value)
+    }
+
+    @Test
     fun refreshUsesOwnerAndCursorAndRejectsForeignData() = runTest(dispatcher) {
         val next = object : CatalogCursor {}
         val second = first.copy(id = "second")

@@ -31,6 +31,7 @@ class FirestoreCommunityRepository internal constructor(
     private val ownerExpertCatalog: CanonicalExpertPublication? = null,
     private val nativeOwnerExpertCatalog: ExpertRecipePublicationClient? = null,
     private val publicExpertAvatarEnabled: Boolean = false,
+    private val enableReportReceipt: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
@@ -47,6 +48,7 @@ class FirestoreCommunityRepository internal constructor(
 
     init {
         require(regularFinalizer == null || environment == FirebaseEnvironment.PREVIEW)
+        require(!enableReportReceipt || environment == FirebaseEnvironment.PREVIEW)
         require(regularHandoff == null || regularFinalizer != null)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
@@ -455,9 +457,41 @@ class FirestoreCommunityRepository internal constructor(
         return loadSocial(designId)
     }
 
+    override val usesReportReceipt: Boolean get() = enableReportReceipt
+
+    override suspend fun submitDesignReport(
+        designId: String,
+        reason: ReportReason,
+        action: ReportAction
+    ): ReportReceipt {
+        if (!enableReportReceipt) {
+            require(action == ReportAction.SUBMIT)
+            reportDesign(designId, reason, "")
+            return ReportReceipt.COMPLETED
+        }
+        val viewer = uid()
+        val user = requireNotNull(auth.currentUser)
+        require(sessionVerified && user.isEmailVerified)
+        val token = requireNotNull(user.getIdToken(false).await().token)
+        sameSession(viewer)
+        require(auth.currentUser?.isEmailVerified == true)
+        val result = withContext(Dispatchers.IO) {
+            sameSession(viewer)
+            PreviewReportClient().submit(token, designId, reason, action)
+        }
+        sameSession(viewer)
+        require(auth.currentUser?.isEmailVerified == true)
+        return result
+    }
+
     override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) {
         val viewer = uid()
         require(details.isEmpty())
+        if (enableReportReceipt) {
+            val receipt = submitDesignReport(designId, reason, ReportAction.SUBMIT)
+            check(receipt == ReportReceipt.COMPLETED)
+            return
+        }
         designs.document(pathSegment(designId)).collection("reports").document(viewer)
             .set(mapOf("actorUid" to viewer, "reason" to reason.name.lowercase(Locale.ROOT), "details" to details,
                 "createdAt" to FieldValue.serverTimestamp())).await()

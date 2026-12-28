@@ -64,6 +64,8 @@ internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
         active.withPermit { client.creatorProof(record) }
 
+    fun canonicalShareProjection(record: ExpertGuestRecipe): String? = client.canonicalShareProjection(record)
+
     fun cachedCanonicalShare(record: ExpertGuestRecipe, creator: ExpertSourceCreator): CanonicalExpertShareProof? =
         client.cachedCanonicalShare(record, creator)
 

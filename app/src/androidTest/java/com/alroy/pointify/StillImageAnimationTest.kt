@@ -301,12 +301,19 @@ class StillImageAnimationTest {
     }
 
     private fun assertMotionLabelCycles(controls: StillImageCursorControls, design: PointerDesign) {
-        val label = compose.onNodeWithTag("studio-cursor-motion-label")
-        label.performTouchInput { click(center) }
-        compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
-        label.performTouchInput { click(center) }
-        compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
-        label.performTouchInput { click(center) }
-        compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+        val hitTargets = listOf(
+            "studio-cursor-motion-label",
+            "studio-cursor-motion-icon",
+            "studio-cursor-motion-title"
+        )
+        for (tag in hitTargets) {
+            val target = compose.onNodeWithTag(tag, useUnmergedTree = true)
+            target.performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
+            target.performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
+            target.performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+        }
     }
 }

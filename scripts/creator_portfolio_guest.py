@@ -112,10 +112,16 @@ class _NativeReadBatch:
             raise Unavailable()
         paths = tuple(self.pending)
         self.pending.clear()
-        for offset in range(0, len(paths), 8):
+        # The existing full-document transport caps a response at 1 MiB.
+        # Do not aggregate independent media-bearing documents: three maximum
+        # 256 KiB PNGs already exceed that cap in Firestore base64 JSON.
+        media = {"regularGalleryCanonicalPng", "regularGalleryCanonicalProfile",
+                 "regularGalleryReplacementOperations"}
+        metadata = tuple(path for path in paths if path[0] not in media)
+        groups = [metadata[offset:offset + 8] for offset in range(0, len(metadata), 8)]
+        groups.extend((path,) for path in paths if path[0] in media)
+        for chunk in groups:
             self.check()
-            # Full documents (including media) remain below the transport cap.
-            chunk = paths[offset:offset + 8]
             rows = self.db.read(self.tx, *chunk, require_complete=True)
             if type(rows) not in (list, tuple) or len(rows) != len(chunk):
                 raise Unavailable()

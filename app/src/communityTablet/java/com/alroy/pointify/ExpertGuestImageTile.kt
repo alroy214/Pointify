@@ -40,6 +40,7 @@ private const val THUMBNAIL_TARGET_SIDE = 128
 internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     private val cache = LruCache<ExpertGuestRecipe, Bitmap>(THUMBNAIL_CACHE_SIZE)
     private val active = Semaphore(2)
+    private val shareChecks = Semaphore(2)
     val starSnapshots = ExpertStarSnapshots()
     private val detailCache = LruCache<ExpertGuestRecipe, Drawable.ConstantState>(DETAIL_CACHE_SIZE)
 
@@ -62,6 +63,9 @@ internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     // No persistent creator cache: each visible composition, and the detail view, re-proves source identity.
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
         active.withPermit { client.creatorProof(record) }
+
+    suspend fun canonicalShare(record: ExpertGuestRecipe): CanonicalExpertShareProof? =
+        shareChecks.withPermit { client.canonicalShare(record) }
 
     suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {
         require(record.mime == "image/png")

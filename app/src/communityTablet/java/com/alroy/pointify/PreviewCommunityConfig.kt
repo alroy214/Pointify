@@ -24,7 +24,8 @@ internal class PreviewCommunityConfig(
     val ownerExpertCatalogEnabled: Boolean = false,
     val ownerExpertReadOrigin: String? = null,
     val publicExpertAvatarEnabled: Boolean = false,
-    val expertCreatorSourceAliasEnabled: Boolean = false
+    val expertCreatorSourceAliasEnabled: Boolean = false,
+    val reportReceiptEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -79,9 +80,17 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         publicExpertAvatarEnabled =
         ownerCatalogReady &&
             json.opt("enablePublicExpertAvatar") == true,
-        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin)
+        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(
+            json,
+            publicationOrigin
+        ),
+        reportReceiptEnabled = reportReceiptRequested(json)
     )
 }.getOrNull()
+
+// Report receipt transport is off until explicitly enabled in a reviewed Preview build.
+internal fun reportReceiptRequested(json: JSONObject): Boolean =
+    json.opt("enableReportNotificationReceipt") == true
 
 // Separately opt in only after the exact source-proof backend is deployed and reviewed.
 internal fun expertCreatorSourceAliasRequested(json: JSONObject, origin: String): Boolean =

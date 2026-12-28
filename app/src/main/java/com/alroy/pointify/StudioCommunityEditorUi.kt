@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -178,24 +180,46 @@ private fun communityHintAction(
 @Composable
 private fun CommunityPublicationGlyph(state: CommunityIconState, label: Int) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (state == CommunityIconState.OnServer) colors.primary else colors.onSurfaceVariant
-    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-        Icon(
-            painterResource(StudioGlyph.Community.drawable),
-            contentDescription = stringResource(label),
-            modifier = Modifier.size(StudioDimensions.ActionIcon),
-            tint = tint
-        )
-        when (state) {
-            CommunityIconState.Checking -> CircularProgressIndicator(
-                Modifier.align(Alignment.BottomEnd).size(12.dp)
-                    .testTag("studio-community-checking"),
-                color = colors.onSurfaceVariant.copy(alpha = .55f),
-                strokeWidth = 1.dp
+    val active = state == CommunityIconState.OnServer || state == CommunityIconState.Uploading
+    val container = if (active) colors.primaryContainer else colors.surfaceContainerHigh
+    val tint = when (state) {
+        CommunityIconState.OnServer, CommunityIconState.Uploading -> colors.onPrimaryContainer
+        CommunityIconState.Checking -> colors.onSurfaceVariant.copy(alpha = .65f)
+        else -> colors.onSurfaceVariant
+    }
+    Box(Modifier.size(36.dp).testTag("studio-community-glyph"), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(32.dp).background(
+                container,
+                if (state == CommunityIconState.Uploading) CircleShape else RoundedCornerShape(11.dp)
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(StudioGlyph.Community.drawable),
+                contentDescription = stringResource(label),
+                modifier = Modifier.size(20.dp),
+                tint = tint
             )
+        }
+        when (state) {
+            CommunityIconState.Checking -> Box(
+                Modifier.align(Alignment.BottomEnd).size(14.dp)
+                    .background(colors.surface, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    Modifier.size(11.dp).testTag("studio-community-checking"),
+                    color = colors.onSurfaceVariant.copy(alpha = .65f),
+                    trackColor = colors.outlineVariant,
+                    strokeWidth = 1.5.dp,
+                    strokeCap = StrokeCap.Round
+                )
+            }
             CommunityIconState.OnServer -> Box(
-                modifier = Modifier.align(Alignment.BottomEnd).size(13.dp)
+                modifier = Modifier.align(Alignment.BottomEnd).size(14.dp)
                     .background(colors.primary, CircleShape)
+                    .border(1.dp, colors.surface, CircleShape)
                     .testTag("studio-community-on-server"),
                 contentAlignment = Alignment.Center
             ) {
@@ -207,13 +231,16 @@ private fun CommunityPublicationGlyph(state: CommunityIconState, label: Int) {
                 )
             }
             CommunityIconState.Uploading -> CircularProgressIndicator(
-                Modifier.size(30.dp).testTag("studio-community-uploading"),
-                strokeWidth = 1.dp
+                Modifier.size(36.dp).testTag("studio-community-uploading"),
+                color = colors.primary,
+                trackColor = colors.outlineVariant,
+                strokeWidth = 1.75.dp,
+                strokeCap = StrokeCap.Round
             )
             CommunityIconState.NotOnServer -> Box(
-                Modifier.align(Alignment.BottomEnd).size(11.dp)
+                Modifier.align(Alignment.BottomEnd).size(12.dp)
                     .background(colors.surface, CircleShape)
-                    .border(1.dp, colors.onSurfaceVariant, CircleShape)
+                    .border(1.5.dp, colors.onSurfaceVariant, CircleShape)
                     .testTag("studio-community-not-on-server")
             )
             CommunityIconState.Unverified -> Unit

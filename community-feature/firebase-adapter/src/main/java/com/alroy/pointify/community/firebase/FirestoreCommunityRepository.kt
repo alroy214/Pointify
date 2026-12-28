@@ -54,6 +54,7 @@ class FirestoreCommunityRepository internal constructor(
             requireLiveFirestore(db)
         }
     }
+    private val reportViaPreviewServer = environment == FirebaseEnvironment.PREVIEW
     private val auth = FirebaseAuth.getInstance(app)
     private val sessionUid = auth.currentUser?.uid
     private val sessionVerified = auth.currentUser?.isEmailVerified == true
@@ -458,6 +459,13 @@ class FirestoreCommunityRepository internal constructor(
     override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) {
         val viewer = uid()
         require(details.isEmpty())
+        if (reportViaPreviewServer) {
+            val bearer = requireNotNull(auth.currentUser?.getIdToken(false)?.await()?.token)
+            sameSession(viewer)
+            ReportDeliveryClient.submit(pathSegment(designId), reason, bearer)
+            sameSession(viewer)
+            return
+        }
         designs.document(pathSegment(designId)).collection("reports").document(viewer)
             .set(mapOf("actorUid" to viewer, "reason" to reason.name.lowercase(Locale.ROOT), "details" to details,
                 "createdAt" to FieldValue.serverTimestamp())).await()

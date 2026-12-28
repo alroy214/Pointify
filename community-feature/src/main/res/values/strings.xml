@@ -62,7 +62,10 @@
     <string name="community_account_request_sent">If eligible, check your email for the requested message.</string>
     <string name="community_my_designs">My community designs</string>
     <string name="community_own_expert_published">Published Expert designs</string>
-    <string name="community_own_expert_unavailable">Expert designs unavailable</string>
+    <string name="community_own_expert_unavailable">Expert designs are not available in this version</string>
+    <string name="community_own_expert_load_failed">Could not load Expert designs</string>
+    <string name="community_own_expert_stale">Last verified designs (may be outdated)</string>
+    <string name="community_own_expert_empty">No published Expert designs</string>
     <string name="community_own_regular_empty">No regular designs</string>
     <string name="community_no_publications">No community designs yet.</string>
     <string name="community_status_draft">Draft</string>

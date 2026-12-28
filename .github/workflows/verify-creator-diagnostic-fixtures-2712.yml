@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - lane: atomic-producer
-            source: 04d3d3b68ef9688a8a9c8ab3e88cabd1310e1f0a
+            source: 02d1243df062a08f188dd11fba73f2020ead28c1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -51,6 +51,11 @@ jobs:
           fixture_home="$RUNNER_TEMP/pointify-gallery-fixture-home"
           mkdir -p "$fixture_home"
           # No fallback to online tests: the network namespace must be isolated.
+          sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
+            env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
+            "$python_bin" -m unittest -v \
+            test_stage_expert_attribution_v2 test_firebase_library_expert_attribution_scope test_firebase_library_exact_top test_stage_public_cursor_library test_public_cursor_library_manifest_wsgi \
+            test_firebase_library_legacy_assets test_firebase_library_legacy_witness test_firebase_library_legacy_review test_regular_gallery_github_library test_creator_portfolio_guest
           sudo unshare --net --setuid="$(id -u)" --setgid="$(id -g)" -- \
             env -i HOME="$fixture_home" PATH="$PATH" PYTHONPATH="$fixture_path" PYTHONNOUSERSITE=1 \
             "$python_bin" "$PWD/scripts/check_expert_attribution_v2_client.py" --client-checkout "$PWD/client-v2"

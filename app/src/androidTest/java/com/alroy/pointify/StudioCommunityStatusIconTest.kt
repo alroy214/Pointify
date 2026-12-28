@@ -1,18 +1,23 @@
 package com.alroy.pointify
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -61,6 +66,35 @@ class StudioCommunityStatusIconTest {
         compose.runOnIdle { label.intValue = R.string.studio_community_not_published }
         compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)
             .assertDoesNotExist()
+    }
+
+    @Test
+    fun compactStatusBadgeMirrorsWithoutChangingClickTarget() {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        var actions = 0
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                    CommunityPublicationIcon(R.string.studio_community_not_on_server) { actions++ }
+                }
+            }
+        }
+        val button = compose.onNodeWithTag("studio-community-status")
+        val glyph = compose.onNodeWithTag("studio-community-glyph", useUnmergedTree = true)
+        val badge = compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)
+        val ltrButton = button.fetchSemanticsNode().boundsInRoot
+        val ltrGlyph = glyph.fetchSemanticsNode().boundsInRoot
+        assertTrue(ltrButton.width > ltrGlyph.width)
+        assertTrue(badge.fetchSemanticsNode().boundsInRoot.center.x > ltrGlyph.center.x)
+        compose.runOnIdle { direction.value = LayoutDirection.Rtl }
+        val rtlButton = button.fetchSemanticsNode().boundsInRoot
+        val rtlGlyph = glyph.fetchSemanticsNode().boundsInRoot
+        assertEquals(ltrButton.width, rtlButton.width, .5f)
+        assertEquals(ltrButton.height, rtlButton.height, .5f)
+        assertTrue(badge.fetchSemanticsNode().boundsInRoot.center.x < rtlGlyph.center.x)
+        openHint()
+        compose.onNodeWithText(text(R.string.editor_community_hint_not_published)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, actions) }
     }
 
     @Test

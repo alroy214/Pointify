@@ -1194,6 +1194,30 @@ class ExactTopTest(unittest.TestCase):
         original = db.read
         bindings = {path for path in db.rows if path[0] == "regularGalleryStableSlots"}
         single, final, reverse, masked_native = [], [], [], []
+        # Every authority input still precedes the reverse/receipt/assets in the
+        # same authoritative transaction, even across bounded physical chunks.
+        parent, erase = native_erasure_operation_path(UID)
+        common = {("communityAccountErasureAccountGenerations", UID), ("config", "community"),
+                  (parent, erase), (parent, erase.upper()),
+                  ("communityAccountErasureOwnerFences", erase),
+                  ("communityAccountErasureOwnerFences", erase.upper()),
+                  ("communityVectorAccountVisibility", UID), ("communityVectorOwnerVisibility", UID),
+                  ("communityAccountVisibility", OWNER)}
+        authority, receipts, assets, expected_probes = {}, {}, {}, {}
+        for binding in bindings:
+            row = db.rows[binding].fields
+            design = row["designId"]
+            head = ("regularGalleryHeads", design)
+            required = common | {head, ("designs", design), binding}
+            expected_probes[head] = binding
+            rev = ("regularGalleryStableReverse", row["stableId"])
+            receipt = ("regularGalleryOperations", db.rows[head].fields["operationId"])
+            authority[rev] = required
+            receipts[receipt] = rev
+            operation = row["operationId"]
+            for collection in ("regularGalleryFinalOperations", "regularGalleryCanonicalPng", "regularGalleryCanonicalProfile"):
+                assets[(collection, operation)] = receipt
+        observed, link_probes = set(), []
 
         def read(tx, *paths, mask=None, require_complete):
             wire = {"transaction": tx, "documents": [db.path(path) for path in paths]}
@@ -1204,16 +1228,33 @@ class ExactTopTest(unittest.TestCase):
                 single.extend(paths)
             if mask == list(COLLECTIONS["designs"][1]) and all(path[0] == "designs" for path in paths):
                 masked_native.extend(paths)
-            if len(paths) == 1 and paths[0][0] == "regularGalleryStableReverse":
+            self.assertEqual(TX, tx)
+            self.assertIs(True, require_complete)
+            self.assertLessEqual(len(paths), 16)
+            self.assertEqual(len(set(paths)), len(paths))
+            if db.read_transactions == 2 and mask is None:
+                # Catalog classification reads exact head/binding pairs before the
+                # native proof. They are not evidence for its later authority read.
+                if all(path[0] in ("regularGalleryHeads", "regularGalleryStableSlots") for path in paths):
+                    self.assertFalse(final or reverse or set(receipts) & observed)
+                    self.assertEqual(0, len(paths) % 2)
+                    for head, binding in zip(paths[::2], paths[1::2], strict=True):
+                        self.assertEqual(expected_probes[head], binding)
+                        link_probes.append((head, binding))
+                    return original(tx, *paths, mask=mask, require_complete=require_complete)
                 for path in paths:
-                    self.assertIn(("regularGalleryStableSlots", db.rows[path].fields["bindingKey"]), final)
-                reverse.extend(paths)
-            if (any(path[0] == "designs" for path in paths) and
-                    any(path in bindings for path in paths) and len(paths) > 1):
-                self.assertIn(("communityAccountErasureAccountGenerations", UID), paths)
-                self.assertIn(("communityVectorAccountVisibility", UID), paths)
-                self.assertIn(("communityAccountVisibility", OWNER), paths)
+                    if path in authority:
+                        self.assertTrue(authority[path] <= observed, authority[path] - observed)
+                        self.assertIn(("regularGalleryStableSlots", db.rows[path].fields["bindingKey"]), final)
+                        reverse.append(path)
+                    if path in receipts:
+                        self.assertIn(receipts[path], observed)
+                    if path in assets:
+                        self.assertIn(assets[path], observed)
                 final.extend(path for path in paths if path in bindings)
+                rows = original(tx, *paths, mask=mask, require_complete=require_complete)
+                observed.update(paths)
+                return rows
             return original(tx, *paths, mask=mask, require_complete=require_complete)
 
         db.read = read
@@ -1225,8 +1266,11 @@ class ExactTopTest(unittest.TestCase):
         self.assertEqual(2, db.read_transactions)
         self.assertEqual([], single)  # native catalog reuses binding from full authority group
         self.assertEqual([], masked_native)  # the full source projection is the exact native read
+        self.assertCountEqual(link_probes, expected_probes.items())
         self.assertCountEqual(final, bindings)
-        self.assertEqual(len(bindings), len(reverse))
+        self.assertCountEqual(reverse, authority)
+        self.assertTrue(set(assets) <= observed)
+        self.assertTrue(set(receipts) <= observed)
         self.assertEqual({expected[1], expected[3]}, {payloads[entry["row"]["stem"] + ".png"]
                          for entry in regular["rows"]})
 

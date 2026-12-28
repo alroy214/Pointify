@@ -312,20 +312,23 @@ class MainActivity : MouseMotionActivity() {
 internal class StudioPointerHost(context: Context) : FrameLayout(context) {
     override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? {
         val resolved = super.onResolvePointerIcon(event, pointerIndex) ?: return null
-        if (
-            Build.VERSION.SDK_INT >= 35 &&
-            event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+        val supportsNativeMouseDefault =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                event.isFromSource(InputDevice.SOURCE_MOUSE)
+        return if (
+            supportsNativeMouseDefault &&
             event.getToolType(pointerIndex) == MotionEvent.TOOL_TYPE_MOUSE &&
             resolved == PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
         ) {
-            return null
+            null
+        } else {
+            resolved
         }
-        return resolved
     }
 }
 
 private fun MainActivity.setStudioContent(content: @Composable () -> Unit) {
-    if (Build.VERSION.SDK_INT < 35) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         setContent(content = content)
         return
     }

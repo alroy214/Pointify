@@ -21,13 +21,18 @@ internal suspend fun exactActiveCanonicalExpertShare(
     activeProjection: () -> String?,
     lookup: suspend () -> CanonicalExpertShareProof?
 ): CanonicalExpertShareProof? {
-    val validRecord = record.mime == "image/png" && shareDigest.matches(record.id) && shareDigest.matches(record.digest)
+    val validRecord =
+        record.mime == "image/png" && shareDigest.matches(record.id) &&
+            shareDigest.matches(record.digest)
     val source = if (validRecord) activeProjection()?.takeIf(shareDigest::matches) else null
     source ?: return null
     currentCoroutineContext().ensureActive()
     val proof = lookup()
     currentCoroutineContext().ensureActive()
-    return proof?.takeIf { activeProjection() == source && it.creator.matches(record.id, record.digest) }
+    return proof?.takeIf {
+        activeProjection() == source &&
+            it.creator.matches(record.id, record.digest)
+    }
 }
 
 internal data class CanonicalShareUiState(
@@ -83,14 +88,20 @@ internal fun rememberCanonicalExpertShare(
                     currentCoroutineContext().ensureActive()
                     val sameSource = latestThumbnails === thumbnails
                     val currentProjection = latestThumbnails.canonicalShareProjection(latest.record)
-                    if (sameSource && shouldDispatchCanonicalShare(tapped, latest, fresh, currentProjection)) {
+                    if (sameSource &&
+                        shouldDispatchCanonicalShare(tapped, latest, fresh, currentProjection)
+                    ) {
                         val intent = Intent(Intent.ACTION_SEND)
                             .setType("text/plain")
                             .putExtra(Intent.EXTRA_TEXT, expected.pageUrl)
                         context.startActivity(Intent.createChooser(intent, null))
                     } else if (sameSource && latest == tapped) {
                         rejected = true
-                        Toast.makeText(context, R.string.expert_v2_media_unavailable, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            R.string.expert_v2_media_unavailable,
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 } finally {
                     busy = false
@@ -124,7 +135,8 @@ private fun rememberCanonicalShareProof(
         projection
     ) {
         value = cached
-        if (cached == null && visible && creator != null && projection != null) {
+        val needsProof = cached == null && visible
+        if (needsProof && creator != null && projection != null) {
             value = guestRead { thumbnails.canonicalShare(record, creator) }.getOrNull()
                 ?.takeIf { it.creator == creator }?.let { projection to it }
         }

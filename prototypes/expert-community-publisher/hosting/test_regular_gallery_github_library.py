@@ -335,3 +335,90 @@ class LibraryRoutesTest(unittest.TestCase):
         self.assertEqual(b"catalog", b"".join(self.mount({"PATH_INFO": CATALOG_TOP_THREE}, None)))
         self.assertEqual(b"regular", b"".join(self.mount({"PATH_INFO": REGULAR_ASSETS}, None)))
         self.stage.assert_not_called()
+
+    def test_owner_attribution_exact_run_only_and_actual_atomic_bundle(self):
+        from test_stage_expert_attribution_v2 import fixture, RawFixture, UID
+        from firestore_server import gallery_read_deadline
+        source, _, _ = fixture()
+        source_pin, run_pin = "a" * 40, "123456789"
+        ordinary, authorized = [], []
+        def normal():
+            raw = RawFixture(source, enabled=False)
+            ordinary.append(raw)
+            return raw
+        def owner():
+            raw = RawFixture(source, enabled=True)
+            authorized.append(raw)
+            return raw
+        with patch.object(library, "_FixedGithubKeys", return_value=self.jwks):
+            mounted = library.make_github_gallery_library(
+                normal, enabled=True, writer_enabled=True, discovery_factory=normal,
+                owner_attribution_source=source_pin, owner_attribution_run=run_pin,
+                owner_attribution_factory=owner, event_writer_actor_id="371642217")
+        mount = create_render_wsgi(lambda *_: [], library_snapshot=mounted)
+        claims = library._owner_attribution_claims(source_pin, run_pin) | {"aud": library.WRITER_AUDIENCE}
+        for route, data in ((library.ASSET_ROUTE,self.selector),(library.CATALOG_ROUTE,{"revision":self.revision})):
+            self.assertEqual("403 Forbidden",self.request(route,data,mount=mount,override=claims)[0])
+        for frame in ({"QUERY_STRING":"schema=2"},{"CONTENT_LENGTH":"1"},{"HTTP_TRANSFER_ENCODING":"chunked"}):
+            self.assertEqual("400 Bad Request",self.request(library.BUNDLE_ROUTE,mount=mount,override=claims,envelope=frame)[0])
+        self.assertEqual([],authorized)
+        code, _, bundle = self.request(library.BUNDLE_ROUTE,mount=mount,override=claims)
+        self.assertEqual("200 OK",code)
+        pos=len(library.BUNDLE_MAGIC)
+        mlen=int.from_bytes(bundle[pos:pos+4],"big")
+        manifest=bundle[pos+4:pos+4+mlen]
+        pos+=4+mlen
+        clen=int.from_bytes(bundle[pos:pos+4],"big")
+        catalog=json.loads(bundle[pos+4:pos+4+clen])
+        self.assertEqual(2,json.loads(manifest)["schema"])
+        self.assertEqual(2,catalog["schema"])
+        self.assertEqual(2,len(catalog["expertProof"]))
+        self.assertEqual("200 OK",self.request(library.MANIFEST_ROUTE,mount=mount,override=claims)[0])
+        self.assertEqual(2,len(authorized))
+        for db in authorized:
+            self.assertTrue(db.extra)
+            self.assertEqual(1,db.read_transactions)
+            self.assertEqual(source.rows,db.rows)
+            self.assertIsNone(db._catalog_creator_transaction)
+            self.assertIsNone(db._catalog_creator_read)
+        for db in ordinary:
+            self.assertEqual([],db.extra)
+        self.assertNotIn(UID.encode(),manifest)
+        self.assertIsNone(gallery_read_deadline())
+        # A genuine proof failure in the admitted authoritative transaction
+        # must not fall back to v1 or emit any partial bundle.
+        def failed_owner():
+            raw=RawFixture(source,enabled=True,foreign=True)
+            authorized.append(raw)
+            return raw
+        with patch.object(library,"_FixedGithubKeys",return_value=self.jwks):
+            failure=library.make_github_gallery_library(normal,enabled=True,writer_enabled=True,discovery_factory=normal,
+                owner_attribution_source=source_pin,owner_attribution_run=run_pin,owner_attribution_factory=failed_owner)
+        code, _, body=self.request(library.BUNDLE_ROUTE,mount=create_render_wsgi(lambda *_:[],library_snapshot=failure),override=claims)
+        self.assertEqual("503 Service Unavailable",code)
+        self.assertNotIn(library.BUNDLE_MAGIC,body)
+        self.assertIsNone(authorized[-1]._catalog_creator_transaction)
+        self.assertIsNone(authorized[-1]._catalog_creator_read)
+
+    def test_v2_gate_default_off_and_ordinary_event_v1_compatibility(self):
+        v2 = Mock(side_effect=AssertionError("unexpected private stage"))
+        source, run = "a"*40, "123456789"
+        owner = library._owner_attribution_claims(source,run) | {"aud":library.WRITER_AUDIENCE}
+        def mounted(**kwargs):
+            return create_render_wsgi(lambda *_:[],library_snapshot=library._make_library(self.stage,self.jwks,
+                enabled=True,writer_enabled=True,event_writer_actor_id="371642217",read_attribution_stage=v2,**kwargs))
+        off=mounted()
+        self.assertEqual(1,json.loads(self.request(library.MANIFEST_ROUTE,mount=off,override=owner)[2])["schema"])
+        on=mounted(owner_attribution_source=source,owner_attribution_run=run)
+        self.assertEqual(1,json.loads(self.request(library.MANIFEST_ROUTE,mount=on)[2])["schema"])
+        event={"aud":library.EVENT_WRITER_AUDIENCE,"workflow_ref":library.EVENT_WRITER_WORKFLOW,
+               "job_workflow_ref":library.EVENT_WRITER_WORKFLOW,"environment":library.EVENT_WRITER_ENVIRONMENT,
+               "actor_id":"371642217","sub":library.CLAIMS["sub"].replace(library.ENVIRONMENT,library.EVENT_WRITER_ENVIRONMENT)}
+        self.assertEqual(1,json.loads(self.request(library.MANIFEST_ROUTE,mount=on,override=event)[2])["schema"])
+        for change in ({"sha":"b"*40},{"job_workflow_sha":"b"*40},{"run_attempt":"2"},
+                       {"run_id":"123456780"},{"job_workflow_ref":library.WORKFLOW},{"actor":"not-owner"}):
+            code,_,body=self.request(library.MANIFEST_ROUTE,mount=on,override=owner|change)
+            self.assertEqual("200 OK",code)
+            self.assertEqual(1,json.loads(body)["schema"])
+        self.assertEqual("403 Forbidden",self.request(library.MANIFEST_ROUTE,mount=on,override=owner,key=self.second)[0])
+        v2.assert_not_called()

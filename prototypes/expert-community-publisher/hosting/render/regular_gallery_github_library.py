@@ -297,14 +297,14 @@ def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic
     if callable(owner_attribution_factory) and _owner_attribution_claims(owner_attribution_source, owner_attribution_run):
         def attribution_stage(*, note=lambda *_: None):
             from stage_expert_attribution_v2 import stage_expert_attribution_v2
-            db = owner_attribution_factory()
+            db = db_factory()
             if getattr(db, "prefix", None) != PREFIX:
                 raise ValueError("unexpected library transport")
             cutoff = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             return stage_expert_attribution_v2(
                 db, cutoff=cutoff, enabled=True, clock=monotonic, note=note,
                 read_legacy_assets=read_legacy_assets, expert_guest_read=expert_guest_read,
-                read_legacy_asset_batch=read_legacy_asset_batch, discovery_factory=discovery_factory,
+                read_legacy_asset_batch=read_legacy_asset_batch, discovery_factory=owner_attribution_factory,
             )
 
     return _make_library(stage, _FixedGithubKeys() if enabled is True else None, enabled=enabled,

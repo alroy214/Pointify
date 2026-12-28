@@ -66,7 +66,10 @@ internal fun CommunityHomeShowcase(open: () -> Unit) {
     LaunchedEffect(controller, ui?.gallery?.loadState, ui?.gallery?.refreshing, ui?.loadingMore) {
         controller?.ensureHomeLoaded()
     }
+    // The panel is an entry target even while its catalog is loading. Nested
+    // design cards and action buttons keep their own click and scroll handling.
     Card(
+        onClick = open,
         modifier = Modifier.fillMaxWidth().testTag("home-community-showcase"),
         shape = panelShape,
         colors = CardDefaults.cardColors(

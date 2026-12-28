@@ -1203,12 +1203,13 @@ class ExactTopTest(unittest.TestCase):
                   ("communityAccountErasureOwnerFences", erase.upper()),
                   ("communityVectorAccountVisibility", UID), ("communityVectorOwnerVisibility", UID),
                   ("communityAccountVisibility", OWNER)}
-        authority, receipts, assets = {}, {}, {}
+        authority, receipts, assets, expected_probes = {}, {}, {}, {}
         for binding in bindings:
             row = db.rows[binding].fields
             design = row["designId"]
             head = ("regularGalleryHeads", design)
             required = common | {head, ("designs", design), binding}
+            expected_probes[head] = binding
             rev = ("regularGalleryStableReverse", row["stableId"])
             receipt = ("regularGalleryOperations", db.rows[head].fields["operationId"])
             authority[rev] = required
@@ -1216,7 +1217,7 @@ class ExactTopTest(unittest.TestCase):
             operation = row["operationId"]
             for collection in ("regularGalleryFinalOperations", "regularGalleryCanonicalPng", "regularGalleryCanonicalProfile"):
                 assets[(collection, operation)] = receipt
-        observed = set()
+        observed, link_probes = set(), []
 
         def read(tx, *paths, mask=None, require_complete):
             wire = {"transaction": tx, "documents": [db.path(path) for path in paths]}
@@ -1232,6 +1233,15 @@ class ExactTopTest(unittest.TestCase):
             self.assertLessEqual(len(paths), 16)
             self.assertEqual(len(set(paths)), len(paths))
             if db.read_transactions == 2 and mask is None:
+                # Catalog classification reads exact head/binding pairs before the
+                # native proof. They are not evidence for its later authority read.
+                if all(path[0] in ("regularGalleryHeads", "regularGalleryStableSlots") for path in paths):
+                    self.assertFalse(final or reverse or set(receipts) & observed)
+                    self.assertEqual(0, len(paths) % 2)
+                    for head, binding in zip(paths[::2], paths[1::2], strict=True):
+                        self.assertEqual(expected_probes[head], binding)
+                        link_probes.append((head, binding))
+                    return original(tx, *paths, mask=mask, require_complete=require_complete)
                 for path in paths:
                     if path in authority:
                         self.assertTrue(authority[path] <= observed, authority[path] - observed)
@@ -1256,6 +1266,7 @@ class ExactTopTest(unittest.TestCase):
         self.assertEqual(2, db.read_transactions)
         self.assertEqual([], single)  # native catalog reuses binding from full authority group
         self.assertEqual([], masked_native)  # the full source projection is the exact native read
+        self.assertCountEqual(link_probes, expected_probes.items())
         self.assertCountEqual(final, bindings)
         self.assertCountEqual(reverse, authority)
         self.assertTrue(set(assets) <= observed)

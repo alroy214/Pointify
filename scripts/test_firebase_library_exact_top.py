@@ -1394,5 +1394,119 @@ class ExactTopTest(unittest.TestCase):
                                             read_legacy_asset_batch=legacy.read_legacy_asset_batch)
 
 
+    def test_three_native_regular_media_groups_match_direct_snapshot(self):
+        db, _, _, _ = populated()
+        db.insert_regular(3, date(25), image(100, 6))
+        before = deepcopy(db.rows)
+        expected = review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+        original = db.read
+        samples = {"regularGalleryCanonicalPng": [], "regularGalleryCanonicalProfile": []}
+
+        def read(tx, *paths, mask=None, require_complete):
+            self.assertEqual(TX, tx)
+            self.assertTrue(require_complete)
+            wire = {"transaction": tx, "documents": [db.path(path) for path in paths]}
+            if mask is not None:
+                wire["mask"] = {"fieldPaths": list(mask)}
+            self.assertTrue(allows_catalog_operation("POST", ":batchGet", wire), paths)
+            for collection in samples:
+                if any(path[0] == collection for path in paths):
+                    self.assertTrue(all(path[0] == collection for path in paths))
+                    self.assertIsNone(mask)
+                    samples[collection].append(len(paths))
+            if any(path[0] in ("regularGalleryReplacementHeads", "regularGalleryReplacementOperations")
+                   for path in paths):
+                self.assertEqual(1, len(paths))
+                self.assertIsNone(mask)
+            return original(tx, *paths, mask=mask, require_complete=require_complete)
+
+        db.read = read
+        actual = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+            discovery_factory=lambda: db, read_legacy_asset_batch=legacy.read_legacy_asset_batch,
+        )
+        self.assertEqual(expected, actual)
+        self.assertEqual(3, len(actual[0]["rows"]))
+        self.assertEqual([2, 1], samples["regularGalleryCanonicalPng"])
+        self.assertEqual([3], samples["regularGalleryCanonicalProfile"])
+        self.assertEqual(before, db.rows)
+
+    def test_native_maximum_media_batch_response_and_fail_closed(self):
+        from regular_native_read_batch import _NativeReadBatch, _NeedNativeReads, _RESPONSE_BYTES, _media_row_budget
+        from expert_media_ingest import MAX_BYTES as MAX_PNG
+        from regular_firestore_contract import MAX_REGULAR_PROFILE_BYTES as MAX_PROFILE
+        from firestore_server import FirestoreError
+        from unittest.mock import patch
+        from time import monotonic
+
+        pngs = [("regularGalleryCanonicalPng", f"{i:064x}") for i in range(1, 4)]
+        profiles = [("regularGalleryCanonicalProfile", f"{i:064x}") for i in range(1, 4)]
+        replacements = [("regularGalleryReplacementHeads", "a" * 64),
+                        ("regularGalleryReplacementOperations", "b" * 64)]
+        values = {path: {"schema": 1, "operationId": "a" * 64,
+                         "publicationKey": "b" * 64, "incarnation": "c" * 64,
+                         "mime": "image/png", "png": b"p" * MAX_PNG,
+                         "pngSha256": "d" * 64, "pixelSha256": "e" * 64}
+                  for path in pngs}
+        values.update({path: {"schema": 1, "operationId": "a" * 64,
+                             "mime": "application/json", "profile": b"r" * MAX_PROFILE,
+                             "profileSha256": "b" * 64} for path in profiles})
+        self.assertLess(2 * _media_row_budget(MAX_PNG), _RESPONSE_BYTES)
+        self.assertGreater(3 * _media_row_budget(MAX_PNG), _RESPONSE_BYTES)
+        self.assertLess(8 * _media_row_budget(MAX_PROFILE), _RESPONSE_BYTES)
+        for defect in (None, "payload-over", "wire-over", "incomplete"):
+            with self.subTest(defect=defect):
+                db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture-only",
+                               read_deadline=monotonic() + 30, catalog_snapshot=True)
+                observed = []
+
+                def reply(request, timeout):
+                    wire = json.loads(request.data)
+                    self.assertTrue(allows_catalog_operation("POST", ":batchGet", wire))
+                    self.assertEqual(TX, wire["transaction"])
+                    self.assertLessEqual(len(request.data), 16384)
+                    paths = [tuple(name.removeprefix(db.prefix + "/").split("/"))
+                             for name in wire["documents"]]
+                    observed.append(paths)
+                    rows = []
+                    for name, path in zip(wire["documents"], paths, strict=True):
+                        data = values.get(path)
+                        if data is None:
+                            rows.append({"missing": name, "readTime": CUTOFF})
+                            continue
+                        if defect == "payload-over" and path == pngs[0]:
+                            data = data | {"png": b"p" * (MAX_PNG + 1)}
+                        if defect == "wire-over" and path == pngs[0]:
+                            data = data | {"png": b"p" * _RESPONSE_BYTES}
+                        rows.append({"readTime": CUTOFF, "found": {"name": name,
+                                     "updateTime": CREATED, "createTime": CREATED,
+                                     "fields": fields(data)}})
+                    if defect == "incomplete":
+                        rows.pop()
+                    payload = json.dumps(rows, ensure_ascii=True).encode()
+                    if defect == "wire-over":
+                        self.assertGreater(len(payload), _RESPONSE_BYTES)
+                    else:
+                        self.assertLessEqual(len(payload), _RESPONSE_BYTES)
+                    return BytesIO(payload)
+
+                paths = pngs + profiles + replacements
+                batch = _NativeReadBatch(db, TX, lambda: None)
+                with self.assertRaises(_NeedNativeReads):
+                    batch.read(TX, *paths, require_complete=True)
+                with patch("firestore_server.urlopen", side_effect=reply):
+                    if defect is None:
+                        batch.flush()
+                        self.assertEqual([pngs[:2], pngs[2:], profiles, [replacements[0]], [replacements[1]]], observed)
+                        self.assertEqual([values.get(path) for path in paths],
+                                         [row.fields if row else None for row in batch.read(
+                                             TX, *paths, require_complete=True)])
+                    else:
+                        with self.assertRaises((Unavailable, FirestoreError, ValueError)):
+                            batch.flush()
+                        self.assertEqual([pngs[:2]], observed)
+                        self.assertEqual({}, batch.cache)
+
+
 if __name__ == "__main__":
     unittest.main()

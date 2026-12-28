@@ -116,23 +116,7 @@ class StudioPointerHostTest {
                 assertSame(activity, composeView.findViewTreeViewModelStoreOwner())
                 assertSame(activity, composeView.findViewTreeSavedStateRegistryOwner())
                 assertNotNull(composeView.rootWindowInsets)
-                // Exercise the actual Activity host's native mouse resolution.
-                // Compose owns its internal Android view; setting its ordinary
-                // View pointer icon reproduces the explicit-arrow reset.
-                val composeOwner = composeView.getChildAt(0)
-                val before = composeOwner.pointerIcon
-                val mouse = hover(host.width / 2f, host.height / 2f)
-                try {
-                    composeOwner.pointerIcon =
-                        PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_ARROW)
-                    assertNull(host.onResolvePointerIcon(mouse, 0))
-                    val text = PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_TEXT)
-                    composeOwner.pointerIcon = text
-                    assertEquals(text, host.onResolvePointerIcon(mouse, 0))
-                } finally {
-                    composeOwner.pointerIcon = before
-                    mouse.recycle()
-                }
+                assertNativeMouseResolution(activity, host, composeView)
             }
             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             assertEquals(selected, runBlocking { store.states.first().lastPointerRequest })
@@ -143,6 +127,30 @@ class StudioPointerHostTest {
         } finally {
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             runBlocking { store.change { original } }
+        }
+    }
+
+    private fun assertNativeMouseResolution(
+        activity: MainActivity,
+        host: StudioPointerHost,
+        composeView: ComposeView
+    ) {
+        // Exercise the actual Activity host's native mouse resolution.
+        // Compose owns its internal Android view; setting its ordinary
+        // View pointer icon reproduces the explicit-arrow reset.
+        val composeOwner = composeView.getChildAt(0)
+        val before = composeOwner.pointerIcon
+        val mouse = hover(host.width / 2f, host.height / 2f)
+        try {
+            composeOwner.pointerIcon =
+                PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_ARROW)
+            assertNull(host.onResolvePointerIcon(mouse, 0))
+            val text = PointerIcon.getSystemIcon(activity, PointerIcon.TYPE_TEXT)
+            composeOwner.pointerIcon = text
+            assertEquals(text, host.onResolvePointerIcon(mouse, 0))
+        } finally {
+            composeOwner.pointerIcon = before
+            mouse.recycle()
         }
     }
 

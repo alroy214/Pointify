@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.booleanResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -169,7 +168,7 @@ private fun StudioAboutDialog(
                     )
                 )
                 Text(stringResource(R.string.ui_developer_eitan_alroy))
-                if (booleanResource(R.bool.pointify_github_distribution)) {
+                if (context.resources.getBoolean(R.bool.pointify_github_distribution)) {
                     val uriHandler = LocalUriHandler.current
                     TextButton(
                         onClick = { uriHandler.openUri(POINTIFY_GITHUB_NEW_ISSUE_URL) },

@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.58",
+      "versionName": "0.2.58-preview-2372",
+      "versionCode": 102372,
+      "title": "Pointify Preview 2372",
+      "notes": "Enables verified creator lookup for Expert Community designs and retains the previous UI fixes. Android API 29/31/35/37 and Community UI validation passed. Fresh live gallery publication and physical tablet testing remain separate. Preview only.",
+      "published": "2026-12-28T14:07:49Z",
+      "bytes": 6441713,
+      "sha256": "0305db53bd90e4692b46b91d273cfc37d65749789fa72405d4de8b1c9204487f",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52307951939-1/Pointify.0.2.58.Preview.2372.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-52307951939-1"
+    },
+    {
+      "version": "0.2.58",
       "versionName": "0.2.58-preview-2369",
       "versionCode": 102369,
       "title": "Pointify Preview 2369",

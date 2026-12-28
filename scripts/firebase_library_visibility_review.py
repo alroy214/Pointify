@@ -148,9 +148,10 @@ def _catalog_regular_links(db, tx, rows, check):
 
 
 def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witnesses=None, guest_read=None,
-                            legacy_expert_full=False, bracketed=False, defer_regular_exact=False):
+                            legacy_expert_full=False, bracketed=False, defer_regular_exact=False, native_catalog_seed=None):
     """Private in-transaction seam. Do not serialize the returned source rows."""
-    if db.prefix != PREFIX or not _transaction(tx):
+    if (db.prefix != PREFIX or not _transaction(tx)
+            or (native_catalog_seed is not None and not (bracketed and defer_regular_exact and legacy_witnesses is not None))):
         raise Unavailable()
     note("configuration")
     community, gallery = db.read(tx, ("config", "community"), ("config", "communityGallery"),
@@ -232,6 +233,10 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                                    legacy_regular_owners=regular_owners if legacy_expert_full else None,
                                    exact_expert_media_later=bracketed, resolved_expert=resolved_expert, note=note,
                                    defer_native_catalog_exact=defer_regular_exact and links is not None):
+                if native_catalog_seed is not None and collection == "designs":
+                    # Already read exact unmasked head + binding in this authoritative
+                    # transaction. Native proof must still validate both full rows.
+                    native_catalog_seed.remember(db, tx, ident, pair)
                 current.append(row)
             check()
         eligible[collection] = tuple(current)

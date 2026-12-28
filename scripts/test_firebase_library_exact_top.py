@@ -1233,15 +1233,19 @@ class ExactTopTest(unittest.TestCase):
             self.assertLessEqual(len(paths), 16)
             self.assertEqual(len(set(paths)), len(paths))
             if db.read_transactions == 2 and mask is None:
-                # Catalog classification reads exact head/binding pairs before the
-                # native proof. They are not evidence for its later authority read.
+                # The exact unmasked classification head/binding is the only seeded
+                # evidence in the authoritative transaction; all remaining authority
+                # still precedes the reverse, receipt and assets.
                 if all(path[0] in ("regularGalleryHeads", "regularGalleryStableSlots") for path in paths):
                     self.assertFalse(final or reverse or set(receipts) & observed)
                     self.assertEqual(0, len(paths) % 2)
                     for head, binding in zip(paths[::2], paths[1::2], strict=True):
                         self.assertEqual(expected_probes[head], binding)
                         link_probes.append((head, binding))
+                        final.append(binding)
+                    observed.update(paths)
                     return original(tx, *paths, mask=mask, require_complete=require_complete)
+                self.assertFalse(set(paths) & (set(expected_probes) | bindings))
                 for path in paths:
                     if path in authority:
                         self.assertTrue(authority[path] <= observed, authority[path] - observed)
@@ -1251,7 +1255,6 @@ class ExactTopTest(unittest.TestCase):
                         self.assertIn(receipts[path], observed)
                     if path in assets:
                         self.assertIn(assets[path], observed)
-                final.extend(path for path in paths if path in bindings)
                 rows = original(tx, *paths, mask=mask, require_complete=require_complete)
                 observed.update(paths)
                 return rows
@@ -1264,7 +1267,7 @@ class ExactTopTest(unittest.TestCase):
         )
         self.assertTrue(regular["complete"] and expert["complete"])
         self.assertEqual(2, db.read_transactions)
-        self.assertEqual([], single)  # native catalog reuses binding from full authority group
+        self.assertEqual([], single)  # native catalog reuses exact classification binding
         self.assertEqual([], masked_native)  # the full source projection is the exact native read
         self.assertCountEqual(link_probes, expected_probes.items())
         self.assertCountEqual(final, bindings)
@@ -1370,7 +1373,7 @@ class ExactTopTest(unittest.TestCase):
         self.assertEqual((reverse_path,), calls[1])
 
     def test_current_regular_direct_catalog_rejects_bad_reverse_and_final_binding(self):
-        for defect in ("wrong-reverse-key", "wrong-reverse-version", "changed-final-binding"):
+        for defect in ("wrong-reverse-key", "wrong-reverse-version", "changed-classification-binding"):
             db, _, _, _ = populated()
             binding_path = next(path for path in db.rows if path[0] == "regularGalleryStableSlots")
             binding = db.rows[binding_path]
@@ -1384,7 +1387,8 @@ class ExactTopTest(unittest.TestCase):
                 original = db.read
                 def read(tx, *paths, mask=None, require_complete):
                     rows = original(tx, *paths, mask=mask, require_complete=require_complete)
-                    if len(paths) > 1 and binding_path in paths and any(path[0] == "designs" for path in paths):
+                    if (db.read_transactions == 2 and mask is None and binding_path in paths
+                            and all(path[0] in ("regularGalleryHeads", "regularGalleryStableSlots") for path in paths)):
                         rows[paths.index(binding_path)] = Document(date(57), binding.fields)
                     return rows
                 db.read = read
@@ -1399,7 +1403,17 @@ class ExactTopTest(unittest.TestCase):
         db.insert_regular(3, date(25), image(100, 6))
         before = deepcopy(db.rows)
         expected = review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+        db.read_transactions = 0
         original = db.read
+        parent, erase = native_erasure_operation_path(UID)
+        authority = {("communityAccountErasureAccountGenerations", UID), ("config", "community"),
+                     (parent, erase), (parent, erase.upper()),
+                     ("communityAccountErasureOwnerFences", erase),
+                     ("communityAccountErasureOwnerFences", erase.upper()),
+                     ("communityVectorAccountVisibility", UID), ("communityVectorOwnerVisibility", UID),
+                     ("communityAccountVisibility", OWNER)} | {("designs", UID + "_" + str(slot)) for slot in (1, 2, 3)}
+        exact_links = {path for path in db.rows if path[0] in ("regularGalleryHeads", "regularGalleryStableSlots")}
+        authority_requests, link_requests = [], []
         samples = {"regularGalleryCanonicalPng": [], "regularGalleryCanonicalProfile": []}
 
         def read(tx, *paths, mask=None, require_complete):
@@ -1409,6 +1423,12 @@ class ExactTopTest(unittest.TestCase):
             if mask is not None:
                 wire["mask"] = {"fieldPaths": list(mask)}
             self.assertTrue(allows_catalog_operation("POST", ":batchGet", wire), paths)
+            if db.read_transactions == 2 and mask is None:
+                if set(paths) <= authority:
+                    authority_requests.append(paths)
+                if set(paths) & exact_links:
+                    self.assertTrue(set(paths) <= exact_links)
+                    link_requests.append(paths)
             for collection in samples:
                 if any(path[0] == collection for path in paths):
                     self.assertTrue(all(path[0] == collection for path in paths))
@@ -1427,6 +1447,10 @@ class ExactTopTest(unittest.TestCase):
         )
         self.assertEqual(expected, actual)
         self.assertEqual(3, len(actual[0]["rows"]))
+        self.assertEqual([8, 4], [len(paths) for paths in authority_requests])
+        self.assertCountEqual([p for paths in authority_requests for p in paths], authority)
+        self.assertEqual([6], [len(paths) for paths in link_requests])
+        self.assertCountEqual(link_requests[0], exact_links)
         self.assertEqual([2, 1], samples["regularGalleryCanonicalPng"])
         self.assertEqual([3], samples["regularGalleryCanonicalProfile"])
         self.assertEqual(before, db.rows)
@@ -1506,6 +1530,70 @@ class ExactTopTest(unittest.TestCase):
                             batch.flush()
                         self.assertEqual([pngs[:2]], observed)
                         self.assertEqual({}, batch.cache)
+
+
+    def test_catalog_link_seed_requires_exact_transaction_and_defensive_rows(self):
+        from regular_native_read_batch import _CatalogLinkSeed, _NativeReadBatch
+        db, _, _, _ = populated()
+        binding_path = next(path for path in db.rows if path[0] == "regularGalleryStableSlots")
+        binding = db.rows[binding_path]
+        ident = binding.fields["designId"]
+        head_path = ("regularGalleryHeads", ident)
+        head = deepcopy(db.rows[head_path])
+        seed = _CatalogLinkSeed(db, TX)
+        seed.remember(db, TX, ident, (head, binding))
+        head.fields["schema"] = 99
+        observed = seed.for_window(db, TX, (ident,))
+        self.assertEqual(db.rows[head_path], observed[head_path])
+        self.assertEqual(binding, observed[binding_path])
+        observed[head_path].fields["schema"] = 88
+        initial = seed.for_window(db, TX, (ident,))
+        batch = _NativeReadBatch(db, TX, lambda: None, initial_reads=initial)
+        self.assertEqual([db.rows[head_path], binding], batch.read(TX, head_path, binding_path, require_complete=True))
+        self.assertGreater(batch.cache_bytes, 0)
+        self.assertEqual({}, batch.pending)
+        for call in (
+            lambda: seed.for_window(Store(), TX, (ident,)),
+            lambda: seed.for_window(db, "different-tx", (ident,)),
+            lambda: seed.for_window(db, TX, (ident, ident)),
+            lambda: seed.for_window(db, TX, (UID + "_9",)),
+            lambda: seed.remember(db, TX, ident, (head, binding)),
+            lambda: seed.remember(db, TX, "../bad", (head, binding)),
+            lambda: seed.remember(db, TX, UID + "_9", (None, binding)),
+            lambda: seed.remember(db, TX, UID + "_9", [head, binding]),
+            lambda: _NativeReadBatch(db, TX, lambda: None, initial_reads={("config", "community"): binding}),
+            lambda: batch.read("another-tx", head_path, require_complete=True),
+            lambda: batch.read(TX, head_path, mask=["schema"], require_complete=True),
+        ):
+            with self.assertRaises(Unavailable):
+                call()
+        absent = _CatalogLinkSeed(db, TX)
+        absent.remember(db, TX, ident, (db.rows[head_path], None))
+        batch = _NativeReadBatch(db, TX, lambda: None, initial_reads=absent.for_window(db, TX, (ident,)))
+        self.assertIsNone(batch.read(TX, binding_path, require_complete=True)[0])
+
+    def test_seeded_native_missing_or_invalid_binding_fails_before_related_reverse(self):
+        for defect in ("absent", "malformed"):
+            with self.subTest(defect=defect):
+                db, _, _, _ = populated()
+                binding_path = next(path for path in db.rows if path[0] == "regularGalleryStableSlots")
+                binding = db.rows[binding_path]
+                reverse_path = ("regularGalleryStableReverse", binding.fields["stableId"])
+                if defect == "absent":
+                    del db.rows[binding_path]
+                else:
+                    db.rows[binding_path] = Document(binding.version, binding.fields | {"schema": 99})
+                original = db.read
+                requests = []
+                def read(tx, *paths, mask=None, require_complete):
+                    requests.extend(paths)
+                    return original(tx, *paths, mask=mask, require_complete=require_complete)
+                db.read = read
+                with self.assertRaises(Unavailable):
+                    review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                                discovery_factory=lambda: db,
+                                                read_legacy_asset_batch=legacy.read_legacy_asset_batch)
+                self.assertNotIn(reverse_path, requests)
 
 
 if __name__ == "__main__":

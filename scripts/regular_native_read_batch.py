@@ -1,11 +1,12 @@
 """Transaction-local scheduling of exact canonical Regular proof reads."""
 from copy import deepcopy
 import json
+from hashlib import sha256
 
 from expert_media_ingest import MAX_BYTES as MAX_REGULAR_PNG_BYTES
 from firebase_gallery_catalog import Unavailable
 from firestore_server import Document, fields
-from regular_firestore_contract import MAX_REGULAR_PROFILE_BYTES
+from regular_firestore_contract import DESIGN, MAX_REGULAR_PROFILE_BYTES
 
 
 # Firestore returns base64 inside JSON. Keep each homogeneous media batch
@@ -43,16 +44,77 @@ class _NeedNativeReads(BaseException):
     """Private suspension: not a missing row or a validation/transport error."""
 
 
+class _CatalogLinkSeed:
+    """Only unmasked, complete native classification links in this exact transaction."""
+    MAX_BYTES = 16_000_000
+
+    def __init__(self, db, tx):
+        self.db, self.tx = db, tx
+        self._links = {}
+        self._bytes = 0
+
+    def _scope(self, db, tx):
+        if db is not self.db or tx != self.tx:
+            raise Unavailable()
+
+    def remember(self, db, tx, ident, pair):
+        self._scope(db, tx)
+        if (type(ident) is not str or DESIGN.fullmatch(ident) is None or ident in self._links
+                or type(pair) is not tuple or len(pair) != 2 or pair[0] is None):
+            raise Unavailable()
+        # A missing binding is an explicitly attested missing document, not
+        # a transport failure; the unchanged native validator must reject it.
+        size = sum(_row_size(row) for row in pair)
+        if self._bytes + size > self.MAX_BYTES:
+            raise Unavailable()
+        self._bytes += size
+        self._links[ident] = deepcopy(pair)
+
+    def for_window(self, db, tx, idents):
+        self._scope(db, tx)
+        if (type(idents) is not tuple or not 1 <= len(idents) <= 4
+                or len(set(idents)) != len(idents)):
+            raise Unavailable()
+        reads = {}
+        for ident in idents:
+            if ident not in self._links:
+                raise Unavailable()
+            head, binding = self._links[ident]
+            key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+            reads[("regularGalleryHeads", ident)] = deepcopy(head)
+            reads[("regularGalleryStableSlots", key)] = deepcopy(binding)
+        return reads
+
+
+def _row_size(row):
+    if row is None:
+        return 1
+    if type(row) is not Document or type(row.fields) is not dict or type(row.version) is not str:
+        raise Unavailable()
+    return len(json.dumps(fields(row.fields), ensure_ascii=True, allow_nan=False,
+                          separators=(",", ":"))) + len(row.version)
+
+
 class _NativeReadBatch:
     MAX_ROUNDS = 8
     MAX_PATHS = 160
     MAX_CACHE_BYTES = 16_000_000
 
-    def __init__(self, db, tx, check):
+    def __init__(self, db, tx, check, *, initial_reads=None):
         self.db, self.tx, self.check = db, tx, check
         self.prefix = db.prefix
         self.cache, self.pending = {}, {}
         self.cache_bytes = 0
+        if initial_reads is not None:
+            if type(initial_reads) is not dict or len(initial_reads) > 8:
+                raise Unavailable()
+            for path, row in initial_reads.items():
+                if path[0] not in ("regularGalleryHeads", "regularGalleryStableSlots"):
+                    raise Unavailable()
+                self.cache_bytes += _row_size(row)
+                if self.cache_bytes > self.MAX_CACHE_BYTES:
+                    raise Unavailable()
+                self.cache[path] = deepcopy(row)
 
     def read(self, tx, *paths, mask=None, require_complete=False):
         self.check()
@@ -94,11 +156,7 @@ class _NativeReadBatch:
             # then returns in requested order. Do not cache partially returned rows.
             staged = {}
             for path, row in zip(chunk, rows, strict=True):
-                if row is not None and (type(row) is not Document or type(row.fields) is not dict):
-                    raise Unavailable()
-                size = 1 if row is None else len(json.dumps(
-                    fields(row.fields), ensure_ascii=True, allow_nan=False, separators=(",", ":"),
-                )) + len(row.version)
+                size = _row_size(row)
                 if row is not None and path[0] in _MEDIA:
                     key, max_payload, _ = _MEDIA[path[0]]
                     payload = row.fields.get(key)
@@ -117,17 +175,25 @@ class _NativeReadBatch:
             self.cache.update(staged)
 
 
-def read_native_proofs(db, tx, rows, check, prove):
+def read_native_proofs(db, tx, rows, check, prove, *, catalog_seed=None, catalog_ids=()):
     """Schedule the unchanged proof for each row in one existing transaction."""
     if not callable(prove) or type(rows) is not dict:
         raise Unavailable()
     if not rows:
         return {}
+    initial_reads = None
+    if catalog_seed is not None:
+        if type(catalog_seed) is not _CatalogLinkSeed or len(catalog_ids) != len(rows):
+            raise Unavailable()
+        initial_reads = catalog_seed.for_window(db, tx, catalog_ids)
+    elif catalog_ids:
+        raise Unavailable()
     if len(rows) == 1:
+        # No single-row transport round is saved; preserve its direct proof.
         index, row = next(iter(rows.items()))
         check()
         return {index: prove(db, tx, row)}
-    batch = _NativeReadBatch(db, tx, check)
+    batch = _NativeReadBatch(db, tx, check, initial_reads=initial_reads)
     results = {}
     for round_index in range(batch.MAX_ROUNDS + 1):
         for index, row in rows.items():

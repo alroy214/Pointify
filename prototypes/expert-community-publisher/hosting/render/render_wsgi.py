@@ -7,6 +7,7 @@ from time import monotonic as _clock
 from preview_mount import client_env, client_path, enabled, request_shape
 
 DISPATCH = "/v2/community/expert/worker"
+REPORT_DELIVERY = "/api/expert/v2/community/report"
 REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
 REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
@@ -139,13 +140,14 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
                        regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
                        creator_guest=None, legacy_owner_repair=None, selected_library=None, creator_regular_inventory=None,
                        current_regular_event=None, current_regular_review=None,
-                       creator_regular_recovery_asset=None):
+                       creator_regular_recovery_asset=None, report_delivery=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
     library_active = BoundedSemaphore(value=1)
     creator_active = BoundedSemaphore(value=1)
     legacy_migration_active = BoundedSemaphore(value=1)
+    report_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -158,6 +160,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if path == REPORT_DELIVERY:
+            if report_delivery is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(report_delivery, environ, start_response, limit=report_active)
         if type(path) is str and path.startswith("/api/expert/v2/creator/"):
             if creator_guest is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -277,9 +283,12 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     import os
     from functools import lru_cache
     from time import monotonic
-    from preview_mount import PROJECT, adc_supplier, make_client_wsgi, trusted_worker_bearer
+    from preview_mount import PROJECT, adc_supplier, make_client_wsgi, preview_claims, trusted_worker_bearer
 
     preview_enabled = enabled()
+    reports_enabled = (preview_enabled and os.getenv("POINTIFY_REPORTS_DELIVERY_ENABLED") == "1"
+                       and os.getenv("POINTIFY_REPORTS_IAM_VERIFIED") == "1"
+                       and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
     catalog_runtime, sender_runtime = _configured_gallery_runtime(os.environ, preview_enabled)
     if regular_gallery_credential is None:
         regular_gallery_credential = sender_runtime
@@ -388,6 +397,14 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     @lru_cache(maxsize=1)
     def preview_token_supplier():
         return supplier or adc_supplier()
+
+    def reports_gateway(env, start):
+        from firestore_server import Firestore
+        from report_delivery import GitHubReports, ReportCoordinator, make_report_wsgi
+        # The caller is authenticated before the coordinator obtains ADC; no
+        # secret or network access on startup or when the route is disabled.
+        db = Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()())
+        return make_report_wsgi(ReportCoordinator(db, GitHubReports()), preview_claims)(env, start)
 
     def db_for_downstream_outcome(raw):
         # Only the authenticated exact phase or owner-CAS caller reaches this.
@@ -678,7 +695,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             current_regular_review=current_regular_review if current_review_enabled else None,
             creator_regular_recovery_asset=creator_recovery_asset if creator_recovery_enabled else None,
             legacy_migration=legacy_migration if migrate_enabled else None,
-            legacy_owner_repair=owner_repair if owner_repair_enabled else None)
+            legacy_owner_repair=owner_repair if owner_repair_enabled else None,
+            report_delivery=reports_gateway if reports_enabled else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

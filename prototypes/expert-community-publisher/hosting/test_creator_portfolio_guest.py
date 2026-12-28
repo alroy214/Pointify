@@ -295,6 +295,63 @@ class GuestCreatorReaderTest(unittest.TestCase):
         self.assertEqual(db.rows, before)
         self.assertEqual(db.commits, commits)
 
+        # Compare the exact whole-catalog scheduler to independent sequential canonical proofs.
+        from firebase_library_exact_top import _native_regular_rows
+        from firebase_library_source_snapshot import COLLECTIONS
+        from firebase_library_transport_scope import allows_catalog_operation
+        from regular_firestore_contract import read_current_regular_catalog_assets
+        from firebase_gallery_catalog import Unavailable
+        mask = COLLECTIONS["designs"][1]
+        catalog = tuple((ident, SimpleNamespace(version=row.version,
+            published_at=row.fields["publishedAt"].value,
+            fields={key: row.fields[key] for key in mask if key in row.fields}))
+            for (_collection, ident), row in db.rows.items()
+            if _collection == "designs" and row.fields.get("status") == "published")
+        def sequential_catalog():
+            return tuple((ident, read_current_regular_catalog_assets(
+                db, "fixture", ident, source_version=row.version,
+                published_at=row.published_at, catalog_fields=row.fields,
+            )) for ident, row in catalog)
+        def batched_catalog():
+            return tuple(_native_regular_rows(db, "fixture", catalog, lambda: None))
+        with patch.object(db, "read", wraps=db.read) as raw:
+            wanted = sequential_catalog()
+            count = raw.call_count
+        with patch.object(db, "read", wraps=db.read) as raw:
+            observed = batched_catalog()
+            self.assertLess(raw.call_count, count)
+            for call in raw.call_args_list:
+                self.assertEqual(call.args[0], "fixture")
+                self.assertTrue(call.kwargs["require_complete"])
+                self.assertTrue(allows_catalog_operation("POST", ":batchGet", {
+                    "transaction": "fixture", "documents": [db.path(p) for p in call.args[1:]],
+                }))
+        self.assertEqual(observed, wanted)
+        self.assertTrue(any(r["pngSha256"] == png_sha for _, r in observed))
+        with self.assertRaises(Unavailable):
+            tuple(_native_regular_rows(db, "fixture", catalog + catalog[:1], lambda: None))
+        for path in (replacement_path, next(p for p in before if p[0] == "regularGalleryCanonicalProfile")):
+            row = db.rows.pop(path)
+            try:
+                with self.assertRaises(Exception) as sequential_error:
+                    sequential_catalog()
+                with self.assertRaises(type(sequential_error.exception)):
+                    batched_catalog()
+            finally:
+                db.rows[path] = row
+        source_path = ("designs", UID + "_2")
+        source_row = db.rows[source_path]
+        db.rows[source_path] = Document(AT, source_row.fields | {"status": "hidden"})
+        try:
+            with self.assertRaises(Exception) as sequential_error:
+                sequential_catalog()
+            with self.assertRaises(type(sequential_error.exception)):
+                batched_catalog()
+        finally:
+            db.rows[source_path] = source_row
+        self.assertEqual(db.rows, before)
+        self.assertEqual(db.commits, commits)
+
     def test_native_media_batch_preserves_real_transport_one_mib_cap(self):
         from io import BytesIO
         from time import monotonic

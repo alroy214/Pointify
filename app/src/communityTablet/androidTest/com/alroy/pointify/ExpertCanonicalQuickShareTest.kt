@@ -2,6 +2,8 @@ package com.alroy.pointify
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +36,11 @@ class ExpertCanonicalQuickShareTest {
 
     private fun index() = JSONObject().put("schema", 1).put("release", 1)
         .put("assets", JSONArray().put(asset(stem + ".png", digest)).put(asset(stem + ".pointify", profile)))
+
+    private fun metadata(asset: CanonicalShareAsset) = JSONObject().put("id", asset.id).put("name", asset.name)
+        .put("size", asset.size).put("state", "uploaded").put("digest", "sha256:" + asset.digest)
+        .put("browser_download_url", "https://github.com/alroy214/Pointify/releases/download/" +
+            "community-cursor-library/" + asset.name)
 
     private fun page(): String {
         val base = "https://github.com/alroy214/Pointify/releases/download/community-cursor-library/"
@@ -116,6 +123,12 @@ class ExpertCanonicalQuickShareTest {
             when {
                 url.endsWith("asset-index.json") -> index().toString()
                 url.endsWith(".md") -> page()
+                url.contains("/releases/assets/") -> {
+                    val asset = verifiedPublicShareAssets(index(), proof())!!.single {
+                        url.endsWith("/" + it.id)
+                    }
+                    metadata(asset).toString()
+                }
                 else -> wire().put("creatorItemId", generationItem).toString()
             }
         }
@@ -129,9 +142,107 @@ class ExpertCanonicalQuickShareTest {
         val changed = reader.read(active, exact.creator, true)
         assertEquals(generationItem, changed?.creatorItemId)
         assertFalse(exact == changed)
-        assertEquals(6, requests.size)
+        assertEquals(8, requests.size)
         now += 31_000L
         assertNull(reader.cached(active, exact.creator))
+    }
+
+    @Test
+    fun releaseAssetMetadataMustProveExactUploadedPair() {
+        val asset = verifiedPublicShareAssets(index(), proof())!!.first()
+        assertTrue(validReleaseAssetMetadata(metadata(asset), asset))
+        listOf(
+            metadata(asset).put("id", 9), metadata(asset).put("state", "new"),
+            metadata(asset).put("size", 99), metadata(asset).put("name", "other.png"),
+            metadata(asset).put("digest", "sha256:" + profile), metadata(asset).put("digest", JSONObject.NULL),
+            metadata(asset).put("browser_download_url", "https://example.invalid")
+        ).forEach { assertFalse(validReleaseAssetMetadata(it, asset)) }
+    }
+
+    @Test
+    fun metadata404OrRedirectRejectsTapWithoutTileMetadataTraffic() = runBlocking {
+        var status = 404
+        var metadataCalls = 0
+        val reader = CanonicalExpertShareReader({ 100L }) { url, _, _ ->
+            when {
+                url.endsWith("asset-index.json") -> index().toString()
+                url.endsWith(".md") -> page()
+                url.contains("/releases/assets/") -> {
+                    metadataCalls++
+                    throw IOException("HTTP " + status)
+                }
+                else -> wire().toString()
+            }
+        }
+        assertEquals(proof(), reader.read(active, proof().creator, false))
+        assertEquals(0, metadataCalls)
+        assertNull(reader.read(active, proof().creator, true))
+        assertEquals(1, metadataCalls)
+        status = 302
+        assertNull(reader.read(active, proof().creator, true))
+        assertEquals(2, metadataCalls)
+    }
+
+    @Test
+    fun failedIndexIsSharedAcrossTilesAndProofFailureIsCached() = runBlocking {
+        var now = 100L
+        var indexCalls = 0
+        var proofCalls = 0
+        var mode = 0
+        val reader = CanonicalExpertShareReader({ now }) { url, _, _ ->
+            if (url.endsWith("asset-index.json")) {
+                indexCalls++
+                when (mode) {
+                    0 -> throw IOException("Unavailable")
+                    1 -> "invalid-json"
+                    else -> index().toString()
+                }
+            } else {
+                proofCalls++
+                throw IOException("Unavailable proof")
+            }
+        }
+        repeat(3) { assertNull(reader.read(it.toString().repeat(64), proof().creator, false)) }
+        assertEquals(1, indexCalls)
+        mode = 1
+        now += 31_000L
+        repeat(3) { assertNull(reader.read(it.toString().repeat(64), proof().creator, false)) }
+        assertEquals(2, indexCalls)
+        mode = 2
+        now += 31_000L
+        repeat(3) { assertNull(reader.read(active, proof().creator, false)) }
+        assertEquals(3, indexCalls)
+        assertEquals(1, proofCalls)
+    }
+
+    @Test
+    fun cancellationIsNotCached() = runBlocking {
+        var canceled = true
+        var calls = 0
+        val reader = CanonicalExpertShareReader({ 100L }) { _, _, _ ->
+            calls++
+            if (canceled) throw CancellationException("Test cancellation")
+            index().put("assets", JSONArray()).toString()
+        }
+        val failure = runCatching { reader.read(active, proof().creator, false) }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        canceled = false
+        assertNull(reader.read(active, proof().creator, false))
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun staleVisibleRecordOrProjectionNeverDispatchesChooser() {
+        val exact = proof()
+        val record = ExpertGuestRecipe(source, "image/png", digest, 0.5, 0.5)
+        val tapped = CanonicalShareUiState(record, exact.creator, true, active, exact)
+        assertTrue(shouldDispatchCanonicalShare(tapped, tapped, exact, active))
+        assertFalse(shouldDispatchCanonicalShare(tapped, tapped.copy(visible = false), exact, active))
+        val otherRecord = ExpertGuestRecipe("9".repeat(64), "image/png", digest, 0.5, 0.5)
+        assertFalse(shouldDispatchCanonicalShare(tapped, tapped.copy(record = otherRecord), exact, active))
+        assertFalse(shouldDispatchCanonicalShare(tapped, tapped.copy(creator = null), exact, active))
+        assertFalse(shouldDispatchCanonicalShare(tapped, tapped, exact, null))
+        assertFalse(shouldDispatchCanonicalShare(tapped, tapped, exact.copy(creatorItemId = "1".repeat(32)), active))
     }
 
     @Test

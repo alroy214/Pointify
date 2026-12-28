@@ -218,7 +218,16 @@ class ReportCoordinator:
                 <= _canonical_instant(row.version)):
             raise ReportRejected()
         self.public_verifier(self.db, tx, marker, row)
-        return row
+        return ["report-authority-v1", actor_birth, owner_birth, *_canonical_instant(created.value),
+                *_canonical_instant(published.value), *_canonical_instant(row.version)]
+
+    @staticmethod
+    def _matches(fields, authority, marker, reason=None):
+        saved = fields.get("authority")
+        return (type(saved) is list and len(saved) == len(authority)
+                and all(type(a) is type(b) and a == b for a, b in zip(saved, authority))
+                and fields.get("markerId") == marker
+                and (reason is None or fields.get("reason") == reason))
 
     def prepare(self, actor, auth_time, marker, reason):
         if (type(reason) is not str or reason not in REASONS or type(actor) is not str
@@ -236,19 +245,23 @@ class ReportCoordinator:
             count = limit.fields.get("count", 0) if limit is not None and limit.fields.get("day") == day else 0
             if delivery is None and (type(count) is not int or not 0 <= count < MAX_DAY):
                 raise ReportRejected()
-            self._authority(tx, actor, auth_time, marker)
+            authority = self._authority(tx, actor, auth_time, marker)
             # Check existing canonical record and reject changing its accepted reason.
             if existing is not None:
                 if existing.fields.get("actorUid") != actor or existing.fields.get("reason") != reason or existing.fields.get("details") != "":
                     raise ReportRejected()
             if delivery is not None:
                 fields = delivery.fields
-                if existing is None or fields.get("reason") != reason or fields.get("markerId") != marker or not REFERENCE.fullmatch(fields.get("ref", "")) or fields.get("state") not in ("ready", "sending", "delivered"):
+                if existing is None or not self._matches(fields, authority, marker, reason) or not REFERENCE.fullmatch(fields.get("ref", "")) or fields.get("state") not in ("ready", "sending", "delivered"):
                     raise ReportRejected()
                 return fields, []
+            # Existing legacy reports cannot prove which incarnation they covered.
+            # Preserve the original record; never create a replacement or second issue.
+            if existing is not None:
+                raise ReportRejected()
             # One notification per canonical marker/reporter pair. Rate admission
             # is in the same Firestore transaction; no issue before commit.
-            delivery_fields = {"ref": ref, "reason": reason, "markerId": marker, "state": "ready", "nextCheckAt": 0}
+            delivery_fields = {"ref": ref, "reason": reason, "markerId": marker, "state": "ready", "nextCheckAt": 0, "authority": authority}
             writes = []
             if existing is None:
                 write = self.db.write(report, {"actorUid": actor, "reason": reason, "details": ""}, exists=False)
@@ -265,12 +278,16 @@ class ReportCoordinator:
         path = self._outbox(marker, actor)
 
         def txn(tx):
-            (row,) = self.db.read(tx, path, require_complete=True)
-            if row is None or row.fields.get("ref") != ref or row.fields.get("state") != previous:
+            row, report = self.db.read(tx, path, ("designs", marker, "reports", actor), require_complete=True)
+            if row is None or report is None or row.fields.get("ref") != ref or row.fields.get("state") != previous:
                 return False, []
+            authority = self._authority(tx, actor, auth_time, marker)
+            if (not self._matches(row.fields, authority, marker, report.fields.get("reason"))
+                    or report.fields.get("actorUid") != actor or report.fields.get("reason") not in REASONS
+                    or report.fields.get("details") != ""):
+                raise ReportRejected()
             fields = dict(row.fields, state=new)
             if claim:
-                self._authority(tx, actor, auth_time, marker)
                 now = int(self.clock().timestamp())
                 when = row.fields.get("nextCheckAt", 0)
                 if type(when) is not int or when > now:
@@ -280,6 +297,19 @@ class ReportCoordinator:
                 fields["issueNumber"] = number
             return True, [self.db.write(path, fields, version=row.version)]
 
+        return self.db.transact(txn)
+
+    def assert_current(self, actor, auth_time, marker, ref, reason):
+        def txn(tx):
+            row, report = self.db.read(tx, self._outbox(marker, actor),
+                    ("designs", marker, "reports", actor), require_complete=True)
+            authority = self._authority(tx, actor, auth_time, marker)
+            if (row is None or report is None or row.fields.get("ref") != ref
+                    or row.fields.get("state") != "sending" or not self._matches(row.fields, authority, marker, reason)
+                    or report.fields.get("actorUid") != actor or report.fields.get("reason") != reason
+                    or report.fields.get("details") != ""):
+                raise ReportRejected()
+            return True, []
         return self.db.transact(txn)
 
     def submit(self, actor, auth_time, marker, reason):
@@ -294,8 +324,9 @@ class ReportCoordinator:
             # explicit report confirmation may reconcile an already-created issue.
             try:
                 token = self.github.token()
+                self.assert_current(actor, auth_time, marker, ref, reason)
                 number = self.github.reconcile(token, ref)
-                if number and self.transition(actor, marker, ref, "sending", "delivered", number):
+                if number and self.transition(actor, marker, ref, "sending", "delivered", number, auth_time=auth_time):
                     return "delivered"
             except Exception:
                 pass
@@ -306,7 +337,7 @@ class ReportCoordinator:
             token = self.github.token()
         except Exception:
             # No issue request was sent, so a later explicit retry is safe.
-            self.transition(actor, marker, ref, "sending", "ready")
+            self.transition(actor, marker, ref, "sending", "ready", auth_time=auth_time)
             return "pending"
         try:
             permalink = self.resolve_permalink(marker)
@@ -314,8 +345,10 @@ class ReportCoordinator:
                 issue_body(ref, reason, permalink)
             except ReportRejected:
                 permalink = None
+            # This final Firestore check cannot be atomic with the external GitHub POST.
+            self.assert_current(actor, auth_time, marker, ref, reason)
             number = self.github.create(token, ref, reason, permalink)
-            if number and self.transition(actor, marker, ref, "sending", "delivered", number):
+            if number and self.transition(actor, marker, ref, "sending", "delivered", number, auth_time=auth_time):
                 return "delivered"
         except Exception:
             pass

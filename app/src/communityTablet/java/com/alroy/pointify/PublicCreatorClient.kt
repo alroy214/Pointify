@@ -1,12 +1,15 @@
 package com.alroy.pointify
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Instant
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
@@ -93,6 +96,7 @@ private const val MAX_PNG_BYTES = 262_144
 private const val MAX_LABEL_LENGTH = 80
 private const val UNSIGNED_BYTE_MASK = 0xff
 private const val TIMEOUT_MS = 24_000
+private const val CREATOR_RETRY_DELAY_MS = 12_000L
 private val opaque = Regex("[0-9a-f]{32}")
 private val digestFormat = Regex("[0-9a-f]{64}")
 private val pngHeader = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
@@ -113,7 +117,7 @@ internal class PublicCreatorClient {
     fun expertSourceCreator(publicationId: String, digest: String): ExpertSourceCreator {
         require(digestFormat.matches(publicationId) && digestFormat.matches(digest))
         val path = "$ENDPOINT/source/expert/$publicationId/$digest"
-        val raw = fetch(path, "application/json", MAX_SOURCE_CREATOR_BYTES)
+        val raw = fetch(path, "application/json", MAX_SOURCE_CREATOR_BYTES, sourceCreator = true)
         val wire = JSONObject(raw.decodeToString(throwOnInvalidSequence = true))
         return decodeExpertSourceCreator(wire, publicationId, digest)
     }
@@ -128,7 +132,12 @@ internal class PublicCreatorClient {
     private fun path(alias: String, kind: PublicCreatorKind, leaf: String): String =
         "$ENDPOINT/$alias/${kind.wire}/$leaf"
 
-    private fun fetch(path: String, mime: String, cap: Int): ByteArray {
+    private fun fetch(
+        path: String,
+        mime: String,
+        cap: Int,
+        sourceCreator: Boolean = false
+    ): ByteArray {
         val connection = URI.create(ORIGIN + path).toURL().openConnection() as HttpURLConnection
         val started = android.os.SystemClock.elapsedRealtime()
         try {
@@ -138,8 +147,13 @@ internal class PublicCreatorClient {
             connection.readTimeout = TIMEOUT_MS
             connection.setRequestProperty("Accept", mime)
             connection.setRequestProperty("Accept-Encoding", "identity")
-            require(connection.responseCode == HttpURLConnection.HTTP_OK)
-            require(connection.contentType?.substringBefore(';')?.trim() == mime)
+            val status = connection.responseCode
+            val contentType = connection.contentType?.substringBefore(';')?.trim()
+            if (sourceCreator && transientCreatorResponse(status, contentType)) {
+                throw ExpertCreatorTemporarilyUnavailable()
+            }
+            require(status == HttpURLConnection.HTTP_OK)
+            require(contentType == mime)
             require(connection.contentEncoding == null)
             val expected = creatorContentLength(connection.headerFields, cap)
             return connection.inputStream.use { input ->
@@ -152,6 +166,14 @@ internal class PublicCreatorClient {
         }
     }
 }
+
+internal class ExpertCreatorTemporarilyUnavailable : IOException("Creator service is waking")
+
+internal fun transientCreatorResponse(status: Int, contentType: String?): Boolean =
+    status == HttpURLConnection.HTTP_BAD_GATEWAY ||
+        status == HttpURLConnection.HTTP_UNAVAILABLE ||
+        status == HttpURLConnection.HTTP_GATEWAY_TIMEOUT ||
+        (status == HttpURLConnection.HTTP_OK && contentType in setOf("text/html", "text/plain"))
 
 internal data class ExpertSourceCreator(
     val publicationId: String,
@@ -191,14 +213,45 @@ internal suspend fun exactActiveExpertCreator(
     digest: String,
     activeProjection: () -> String?,
     lookup: suspend (String, String) -> ExpertSourceCreator
+): ExpertSourceCreator? = exactActiveExpertCreatorWithRetry(
+    mime,
+    publicationId,
+    digest,
+    activeProjection,
+    { delay(CREATOR_RETRY_DELAY_MS) },
+    lookup
+)
+
+internal suspend fun exactActiveExpertCreatorWithRetry(
+    mime: String,
+    publicationId: String,
+    digest: String,
+    activeProjection: () -> String?,
+    waitBeforeRetry: suspend () -> Unit,
+    lookup: suspend (String, String) -> ExpertSourceCreator
 ): ExpertSourceCreator? {
     val validSelector = mime == "image/png" &&
         digestFormat.matches(publicationId) && digestFormat.matches(digest)
     val source = if (validSelector) activeProjection()?.takeIf(digestFormat::matches) else null
     if (source == null) return null
-    val creator = lookup(publicationId, digest)
     currentCoroutineContext().ensureActive()
-    return creator.takeIf { activeProjection() == source && it.matches(publicationId, digest) }
+    val creator = try {
+        lookup(publicationId, digest)
+    } catch (error: IOException) {
+        if (error !is ExpertCreatorTemporarilyUnavailable && error !is SocketTimeoutException) {
+            throw error
+        }
+        currentCoroutineContext().ensureActive()
+        if (activeProjection() == source) {
+            waitBeforeRetry()
+            currentCoroutineContext().ensureActive()
+            if (activeProjection() == source) lookup(publicationId, digest) else null
+        } else {
+            null
+        }
+    }
+    currentCoroutineContext().ensureActive()
+    return creator?.takeIf { activeProjection() == source && it.matches(publicationId, digest) }
 }
 
 internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int): Int? {

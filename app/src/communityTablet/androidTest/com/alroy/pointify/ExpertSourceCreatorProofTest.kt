@@ -3,7 +3,14 @@ package com.alroy.pointify
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +85,113 @@ class ExpertSourceCreatorProofTest {
             verified.copy(digest = "e".repeat(64))
         }
         assertNull(mixed)
+    }
+
+    @Test
+    fun wakingServiceCanRetryOnceWithoutChangingExactIdentity() = runBlocking {
+        val verified = decodeExpertSourceCreator(wire(), source, digest)
+        var calls = 0
+        var waits = 0
+        val actual = exactActiveExpertCreatorWithRetry(
+            "image/png",
+            source,
+            digest,
+            { projection },
+            { waits++ }
+        ) { id, sha ->
+            assertEquals(source, id)
+            assertEquals(digest, sha)
+            if (++calls == 1) throw ExpertCreatorTemporarilyUnavailable()
+            verified
+        }
+        assertEquals(verified, actual)
+        assertEquals(2, calls)
+        assertEquals(1, waits)
+    }
+
+    @Test
+    fun changedProjectionCancelsRetryAndNonTransientFailureIsNotRetried() = runBlocking {
+        var active: String? = projection
+        var calls = 0
+        val stale = exactActiveExpertCreatorWithRetry(
+            "image/png",
+            source,
+            digest,
+            { active },
+            { active = "e".repeat(64) }
+        ) { _, _ ->
+            calls++
+            throw SocketTimeoutException()
+        }
+        assertNull(stale)
+        assertEquals(1, calls)
+        var waits = 0
+        active = projection
+        val failure = runCatching {
+            exactActiveExpertCreatorWithRetry(
+                "image/png",
+                source,
+                digest,
+                { active },
+                { waits++ }
+            ) { _, _ ->
+                calls++
+                throw IllegalArgumentException("Untrusted response")
+            }
+        }
+        assertTrue(failure.isFailure)
+        assertEquals(2, calls)
+        assertEquals(0, waits)
+    }
+
+    @Test
+    fun repeatedWakeStopsAfterSecondRequestAndOnlyTransientResponsesQualify() = runBlocking {
+        var calls = 0
+        val failure = runCatching {
+            exactActiveExpertCreatorWithRetry(
+                "image/png",
+                source,
+                digest,
+                { projection },
+                {}
+            ) { _, _ ->
+                calls++
+                throw ExpertCreatorTemporarilyUnavailable()
+            }
+        }
+        assertTrue(failure.exceptionOrNull() is ExpertCreatorTemporarilyUnavailable)
+        assertEquals(2, calls)
+        assertTrue(transientCreatorResponse(HttpURLConnection.HTTP_OK, "text/html"))
+        assertTrue(transientCreatorResponse(HttpURLConnection.HTTP_UNAVAILABLE, "text/plain"))
+        assertTrue(transientCreatorResponse(HttpURLConnection.HTTP_GATEWAY_TIMEOUT, null))
+        assertFalse(transientCreatorResponse(HttpURLConnection.HTTP_OK, "application/json"))
+        assertFalse(transientCreatorResponse(HttpURLConnection.HTTP_FORBIDDEN, "text/html"))
+        assertFalse(transientCreatorResponse(HttpURLConnection.HTTP_NOT_FOUND, "text/html"))
+    }
+
+    @Test
+    fun cancellationDuringBackoffCannotIssueAnotherRequest() = runBlocking {
+        var calls = 0
+        val waiting = CompletableDeferred<Unit>()
+        val task = launch {
+            exactActiveExpertCreatorWithRetry(
+                "image/png",
+                source,
+                digest,
+                { projection },
+                {
+                    waiting.complete(Unit)
+                    awaitCancellation()
+                }
+            ) { _, _ ->
+                calls++
+                throw ExpertCreatorTemporarilyUnavailable()
+            }
+        }
+        withTimeout(5_000) { waiting.await() }
+        task.cancelAndJoin()
+        assertTrue(task.isCancelled)
+        assertEquals(1, calls)
     }
 
     @Test

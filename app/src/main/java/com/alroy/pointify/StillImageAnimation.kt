@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -193,9 +194,6 @@ internal fun StudioCursorMotionPreviews(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_action_motion), contentDescription = null)
-                }
                 val labelAction = if (cycleLabel) {
                     Modifier.clickable(role = Role.Button) {
                         val modes = CursorMotionMode.entries
@@ -204,12 +202,23 @@ internal fun StudioCursorMotionPreviews(
                 } else {
                     Modifier
                 }
-                CursorMotionLabels(
-                    mode,
-                    compactCard,
-                    Modifier.weight(1f),
-                    labelAction
-                )
+                Row(
+                    Modifier.weight(1f).heightIn(min = 48.dp)
+                        .testTag("studio-cursor-motion-label").then(labelAction),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(32.dp).testTag("studio-cursor-motion-icon"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_action_motion),
+                            contentDescription = null
+                        )
+                    }
+                    CursorMotionLabels(mode, compactCard, Modifier.weight(1f))
+                }
                 CursorMotionModeSlider(mode, change, compactCard)
             }
         }
@@ -217,16 +226,11 @@ internal fun StudioCursorMotionPreviews(
 }
 
 @Composable
-private fun CursorMotionLabels(
-    mode: CursorMotionMode,
-    compactCard: Boolean,
-    modifier: Modifier,
-    labelAction: Modifier
-) {
+private fun CursorMotionLabels(mode: CursorMotionMode, compactCard: Boolean, modifier: Modifier) {
     Column(modifier) {
         Text(
             stringResource(cursorMotionTitle(compactCard)),
-            modifier = Modifier.testTag("studio-cursor-motion-label").then(labelAction),
+            modifier = Modifier.testTag("studio-cursor-motion-title"),
             style = MaterialTheme.typography.labelLarge
         )
         if (compactCard) {

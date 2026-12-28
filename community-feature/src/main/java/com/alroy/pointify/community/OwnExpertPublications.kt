@@ -72,9 +72,7 @@ class OwnExpertCatalogController(
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             if (!closed && visible() && expected == generation) {
-                mutable.value = OwnExpertCatalogState(failure = communityFailure(e))
-                cursor = null
-                loadedPages = 0
+                recordFailure(before, e)
             }
         }
     }
@@ -113,7 +111,7 @@ class OwnExpertCatalogController(
         val old = mutable.value
         generation++
         val next = if (reset) null else cursor ?: return
-        mutable.value = old.copy(busy = true, failure = null)
+        mutable.value = old.copy(busy = true)
         pending = viewModelScope.launch {
             try {
                 val count = if (reset) loadedPages.coerceAtLeast(1) else 1
@@ -130,15 +128,7 @@ class OwnExpertCatalogController(
                 throw e
             } catch (e: Exception) {
                 if (!closed) {
-                    if (reset) {
-                        cursor = null
-                        loadedPages = 0
-                    }
-                    mutable.value = if (reset) {
-                        OwnExpertCatalogState(failure = communityFailure(e))
-                    } else {
-                        old.copy(busy = false, failure = communityFailure(e))
-                    }
+                    recordFailure(old, e)
                 }
             } finally {
                 if (!closed && refreshPending) {
@@ -146,6 +136,18 @@ class OwnExpertCatalogController(
                     refresh()
                 }
             }
+        }
+    }
+
+    private fun recordFailure(previous: OwnExpertCatalogState, error: Exception) {
+        val failure = communityFailure(error)
+        val keepVerified = previous.loaded && previous.items.isNotEmpty() && failure == CommunityFailure.CONNECTION
+        cursor = null
+        if (!keepVerified) loadedPages = 0
+        mutable.value = if (keepVerified) {
+            previous.copy(busy = false, canLoadMore = false, failure = failure)
+        } else {
+            OwnExpertCatalogState(failure = failure)
         }
     }
 
@@ -168,23 +170,33 @@ internal fun OwnExpertPublicationsSection(
 ) {
     if (!expected) return
     if (controller == null) {
-        Text(stringResource(R.string.community_own_expert_unavailable))
+        Text(
+            stringResource(R.string.community_own_expert_unavailable),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         return
     }
     val state by controller.state.collectAsStateWithLifecycle()
     var selected by remember(controller) { mutableStateOf<String?>(null) }
     if (state.failure != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.community_own_expert_unavailable), Modifier.weight(1f))
-            TextButton(onClick = controller::refresh) {
+            Text(stringResource(R.string.community_own_expert_load_failed), Modifier.weight(1f))
+            TextButton(onClick = controller::refresh, enabled = !state.busy) {
                 Text(stringResource(R.string.community_retry))
             }
+        }
+        if (state.items.isNotEmpty()) {
+            Text(stringResource(R.string.community_own_expert_stale), style = MaterialTheme.typography.bodySmall)
+            OwnExpertGrid(state.items, preview, false, stale = true) {}
         }
         return
     }
     if (!state.loaded) {
         CircularProgressIndicator()
         return
+    }
+    if (state.items.isEmpty() && !state.canLoadMore && !state.busy) {
+        Text(stringResource(R.string.community_own_expert_empty))
     }
     if (state.items.isNotEmpty()) {
         Text(
@@ -222,6 +234,7 @@ private fun OwnExpertGrid(
     items: List<GalleryDesign>,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
     enabled: Boolean,
+    stale: Boolean = false,
     open: (String) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -240,7 +253,7 @@ private fun OwnExpertGrid(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                 ),
                             ) {
-                                OwnExpertTile(item, preview)
+                                OwnExpertTile(item, preview, stale)
                             }
                         }
                     }
@@ -255,6 +268,7 @@ private fun OwnExpertGrid(
 private fun OwnExpertTile(
     item: GalleryDesign,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
+    stale: Boolean,
 ) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(
@@ -268,7 +282,7 @@ private fun OwnExpertTile(
         ) {
             Text(communityDesignTitle(item), style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
+            if (!stale) Text(
                 stringResource(R.string.community_status_published),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,

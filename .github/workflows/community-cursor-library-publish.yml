@@ -64,6 +64,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           POINTIFY_LIBRARY_OPERATION: ${{ inputs.operation }}
           POINTIFY_LIBRARY_WAKE: ${{ inputs.wake }}
+          # Protected configuration pins exactly one reviewed refresh run; not a dispatch input.
+          POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2: ${{ vars.POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2 }}
+          POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_RUN: ${{ vars.POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_RUN }}
           POINTIFY_LIBRARY_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           POINTIFY_LIBRARY_REVIEWED_SELECTION: ${{ inputs.reviewed_selection }}
           POINTIFY_LIBRARY_REVIEWED_CREATOR: ${{ inputs.reviewed_creator }}

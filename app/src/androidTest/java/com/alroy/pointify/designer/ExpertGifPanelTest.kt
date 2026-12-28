@@ -2,19 +2,32 @@ package com.alroy.pointify.designer
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -33,7 +46,7 @@ class ExpertGifPanelTest {
         val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
         var still: PointerDesign? = null
         val attempts = mutableListOf<ExpertGifPreview>()
-        mount(
+        val fixture = mount(
             images,
             18,
             { still = it },
@@ -42,7 +55,7 @@ class ExpertGifPanelTest {
                 false
             }
         )
-        makeStillAndAnimate()
+        makeStillAndAnimate(fixture)
         waitForTag("designer-gif-preview")
         compose.runOnIdle {
             assertTrue(attempts.isEmpty())
@@ -78,7 +91,7 @@ class ExpertGifPanelTest {
         val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
         var calls = 0
         var still: PointerDesign? = null
-        mount(
+        val fixture = mount(
             images,
             3,
             { still = it },
@@ -87,7 +100,7 @@ class ExpertGifPanelTest {
                 true
             }
         )
-        makeStillAndAnimate()
+        makeStillAndAnimate(fixture)
         waitForTag("designer-gif-preview-failed")
         compose.onNodeWithTag("designer-gif-try").assertDoesNotExist()
         compose.runOnIdle {
@@ -100,7 +113,7 @@ class ExpertGifPanelTest {
     fun supportedPreviewOnlyCallsInjectedTrialOnExplicitTry() {
         val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
         var calls = 0
-        mount(
+        val fixture = mount(
             images,
             18,
             {
@@ -109,9 +122,10 @@ class ExpertGifPanelTest {
             ExpertGifActions {
                 calls++
                 true
-            }
+            },
+            controlled = false // Keep the normal IO implementation independently covered.
         )
-        makeStillAndAnimate()
+        makeStillAndAnimate(fixture)
         waitForTag("designer-gif-preview")
         compose.runOnIdle { assertEquals(0, calls) }
         compose.onNodeWithTag("designer-gif-try").performScrollTo().performClick()
@@ -122,12 +136,25 @@ class ExpertGifPanelTest {
         images: LocalImages,
         blockSide: Int,
         edit: (PointerDesign) -> Unit,
-        actions: ExpertGifActions
-    ) {
-        // The fake supplies an immutable raster; do not compress a new Android bitmap
-        // on the asynchronously scheduled provider path while the UI is waiting.
+        actions: ExpertGifActions,
+        controlled: Boolean = true
+    ): StillFixture {
+        // Precompute bytes. The actual session, mutex, timeout, decoder and
+        // transparency validation still run on every test. Only two synthetic
+        // fixtures have their single tiny raster dispatch controlled by the harness.
         val preparedPng = png(blockSide)
-        val provider = ExpertRasterSession { preparedPng.copyOf() }
+        val dispatcher = if (controlled) FixtureDispatcher() else null
+        val fixture = StillFixture(dispatcher)
+        val backend = ExpertRasterBackend { prompt ->
+            fixture.calls.incrementAndGet()
+            fixture.prompt.set(prompt)
+            preparedPng.copyOf().also { fixture.completed.set(true) }
+        }
+        val provider = if (dispatcher == null) {
+            ExpertRasterSession(backend)
+        } else {
+            ExpertRasterSession(backend, dispatcher)
+        }
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalExpertGifActions provides actions) {
@@ -135,13 +162,64 @@ class ExpertGifPanelTest {
                 }
             }
         }
+        return fixture
     }
 
-    private fun makeStillAndAnimate() {
-        compose.onNodeWithTag("designer-expert-prompt").performTextInput("One sprite")
-        compose.onNodeWithTag("designer-generate").performClick()
-        waitForTag("designer-gif-generate")
-        compose.onNodeWithTag("designer-gif-generate").performScrollTo().performClick()
+    private class StillFixture(val dispatcher: FixtureDispatcher?) {
+        val calls = AtomicInteger(0)
+        val prompt = AtomicReference<String?>(null)
+        val completed = AtomicBoolean(false)
+
+        fun witness(): String = "calls=${calls.get()}, prompt=${prompt.get()}, completed=${completed.get()}"
+    }
+
+    private class FixtureDispatcher : CoroutineDispatcher() {
+        private val queue = LinkedBlockingQueue<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            queue.add(block)
+        }
+
+        fun runNext(deadline: Long, witness: () -> String) {
+            // Execute only the fixture's existing queued coroutine, outside
+            // runOnIdle and never on Android's main/UI thread.
+            check(Looper.myLooper() != Looper.getMainLooper())
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) throw AssertionError("still dispatch deadline: ${witness()}")
+            val work = queue.poll(remaining, TimeUnit.NANOSECONDS)
+                ?: throw AssertionError("still generation was not dispatched: ${witness()}")
+            work.run()
+        }
+    }
+
+    private fun makeStillAndAnimate(fixture: StillFixture) {
+        val prompt = "One sprite"
+        compose.onNodeWithTag("designer-expert-prompt").performTextInput(prompt)
+        compose.onNodeWithTag("designer-expert-prompt").assertTextContains(prompt, substring = true)
+        val generate = compose.onNodeWithTag("designer-generate").assertIsEnabled()
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(10_000)
+        generate.performClick()
+        val failedText = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.designer_failed)
+        fun ready(): Int = compose.onAllNodesWithTag("designer-gif-generate").fetchSemanticsNodes().size
+        fun unsupported(): Int = compose.onAllNodesWithTag("designer-expert-unsupported").fetchSemanticsNodes().size
+        fun failed(): Int = compose.onAllNodesWithText(failedText).fetchSemanticsNodes().size
+        fixture.dispatcher?.runNext(deadline, fixture::witness)
+        val remaining = deadline - System.nanoTime()
+        if (remaining <= 0) throw AssertionError("still draft deadline: ${fixture.witness()}")
+        try {
+            compose.waitUntil(TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)) {
+                ready() == 1 || unsupported() > 0 || failed() > 0
+            }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("still draft never reached terminal UI: ${fixture.witness()}", e)
+        }
+        assertEquals("one provider invocation: ${fixture.witness()}", 1, fixture.calls.get())
+        assertEquals(prompt, fixture.prompt.get())
+        assertTrue("provider completion: ${fixture.witness()}", fixture.completed.get())
+        assertEquals("still draft failure text visible: ${fixture.witness()}", 0, failed())
+        assertEquals("still draft unsupported: ${fixture.witness()}", 0, unsupported())
+        assertEquals("still draft did not mount GIF control: ${fixture.witness()}", 1, ready())
+        compose.onNodeWithTag("designer-gif-generate").performScrollTo().assertIsEnabled().performClick()
     }
 
     private fun waitForTag(tag: String) {

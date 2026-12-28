@@ -19,6 +19,7 @@ from firebase_library_legacy_witness import read_public_legacy_vector, verify_le
 from firebase_library_visibility_review import _catalog_regular_links, _review_visible_sources
 from firestore_server import FirestoreError, gallery_deadline_scope, gallery_read_deadline
 from regular_firestore_contract import read_current_regular_catalog_assets
+from regular_native_read_batch import read_native_proofs
 
 TOP = 3
 # Whole-library guest proofs may need five more seconds after the fixed
@@ -246,6 +247,30 @@ def _expert_rows(db, tx, ids, check, *, timing=None):
             raise Unavailable()
         check()
         yield from zip((path[1] for path in paths), rows)
+
+
+def _native_regular_rows(db, tx, rows, check):
+    """Keep each bounded scheduling window inside the same catalog snapshot."""
+    if len({ident for ident, _ in rows}) != len(rows):
+        raise Unavailable()
+
+    def prove(database, transaction, entry):
+        ident, source = entry
+        return read_current_regular_catalog_assets(
+            database, transaction, ident, source_version=source.version,
+            published_at=source.published_at, catalog_fields=source.fields,
+        )
+
+    for offset in range(0, len(rows), 4):
+        check()
+        window = rows[offset:offset + 4]
+        expected = dict(enumerate(window))
+        proved = read_native_proofs(db, tx, expected, check, prove)
+        if proved.keys() != expected.keys():
+            raise Unavailable()
+        for index, (ident, _) in expected.items():
+            check()
+            yield ident, proved[index]
 
 
 def _exact_expert(db, tx, source, ident, opaque, published, *, found=None):
@@ -478,6 +503,10 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             check()
         expert_ids = tuple(ident for _, kind, _, ident, _ in eligible if kind == "expert") if whole else ()
         expert_rows = _expert_rows(db, tx, expert_ids, check, timing=timing) if whole else None
+        native_rows = (_native_regular_rows(db, tx, tuple(
+            (ident, source) for _, kind, _, ident, source in eligible
+            if kind == "vector" and ident not in legacy
+        ), check) if whole and bracketed else None)
         result, revisions = [], []
         total_bytes = 0
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
@@ -501,10 +530,15 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
                                      else read_legacy_assets(db, tx, witness))
                             if saved["profile"] != witness.profile or saved["profileSha256"] != witness.profile_sha256:
                                 raise Unavailable()
+                        elif native_rows is not None:
+                            matched = next(native_rows, None)
+                            if matched is None or matched[0] != ident:
+                                raise Unavailable()
+                            saved = matched[1]
                         else:
                             saved = read_current_regular_catalog_assets(
                                 db, tx, ident, source_version=source.version, published_at=source.published_at,
-                                catalog_fields=source.fields if whole and bracketed else None,
+                                catalog_fields=None,
                             )
                     except InvalidAsset:
                         if whole:

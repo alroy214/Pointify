@@ -19,7 +19,7 @@ from firebase_library_legacy_witness import read_public_legacy_vector, verify_le
 from firebase_library_visibility_review import _catalog_regular_links, _review_visible_sources
 from firestore_server import FirestoreError, gallery_deadline_scope, gallery_read_deadline
 from regular_firestore_contract import read_current_regular_catalog_assets
-from regular_native_read_batch import read_native_proofs
+from regular_native_read_batch import _CatalogLinkSeed, read_native_proofs
 
 TOP = 3
 # Whole-library guest proofs may need five more seconds after the fixed
@@ -249,7 +249,7 @@ def _expert_rows(db, tx, ids, check, *, timing=None):
         yield from zip((path[1] for path in paths), rows)
 
 
-def _native_regular_rows(db, tx, rows, check):
+def _native_regular_rows(db, tx, rows, check, *, catalog_seed=None):
     """Keep each bounded scheduling window inside the same catalog snapshot."""
     if len({ident for ident, _ in rows}) != len(rows):
         raise Unavailable()
@@ -265,7 +265,10 @@ def _native_regular_rows(db, tx, rows, check):
         check()
         window = rows[offset:offset + 4]
         expected = dict(enumerate(window))
-        proved = read_native_proofs(db, tx, expected, check, prove)
+        proved = read_native_proofs(
+            db, tx, expected, check, prove, catalog_seed=catalog_seed,
+            catalog_ids=tuple(ident for ident, _ in window) if catalog_seed is not None else (),
+        )
         if proved.keys() != expected.keys():
             raise Unavailable()
         for index, (ident, _) in expected.items():
@@ -451,10 +454,12 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
 
     def read(tx):
         legacy = None if read_legacy_assets is None and read_legacy_asset_batch is None else {}
+        catalog_seed = _CatalogLinkSeed(db, tx) if whole and bracketed and legacy is not None else None
         with _measure(timing, "source-review"):
             sources = _review_visible_sources(
                 db, tx, check, note=note, legacy_witnesses=legacy, guest_read=pre_regular.get if bracketed else guest_read,
                 legacy_expert_full=whole, bracketed=bracketed, defer_regular_exact=whole and bracketed,
+                native_catalog_seed=catalog_seed,
             )
         legacy = legacy or {}
         note("publication-date")
@@ -506,7 +511,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         native_rows = (_native_regular_rows(db, tx, tuple(
             (ident, source) for _, kind, _, ident, source in eligible
             if kind == "vector" and ident not in legacy
-        ), check) if whole and bracketed else None)
+        ), check, catalog_seed=catalog_seed) if whole and bracketed else None)
         result, revisions = [], []
         total_bytes = 0
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):

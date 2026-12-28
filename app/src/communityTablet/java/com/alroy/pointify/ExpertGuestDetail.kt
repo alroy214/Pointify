@@ -113,7 +113,12 @@ private fun ExpertGuestDetail(
         metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
         actions = {
             if (mediaVerified) {
-                ExpertDetailActionRow(record, label, capabilities.copy(share = canonicalShare), thumbnails.starSnapshots)
+                ExpertDetailActionRow(
+                    record,
+                    label,
+                    capabilities.copy(share = canonicalShare),
+                    thumbnails.starSnapshots
+                )
             }
         }
     )

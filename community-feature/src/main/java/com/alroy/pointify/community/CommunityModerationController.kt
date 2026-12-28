@@ -20,6 +20,7 @@ data class CommunityModerationUi(
     val report: ReportTarget? = null,
     val failure: CommunityFailure? = null,
     val reportSent: Boolean = false,
+    val reportDeliveryStatus: ReportDeliveryStatus? = null,
     val creations: List<GalleryDesign> = emptyList(),
     val canLoadCreations: Boolean = false,
     val loadingCreations: Boolean = false,
@@ -266,17 +267,23 @@ class CommunityModerationController(
         action {
             // Clear the draft before submission. Unknown results are never automatically retried.
             mutable.value = mutable.value.copy(report = null)
-            if (target.authorId == null) reports.reportDesign(target.designId, reason, details)
-            else reports.reportComment(target.designId, target.authorId, reason, details)
-            if (!closed) mutable.value = mutable.value.copy(reportSent = true)
+            try {
+                if (target.authorId == null) reports.reportDesign(target.designId, reason, details)
+                else reports.reportComment(target.designId, target.authorId, reason, details)
+                if (!closed) mutable.value = mutable.value.copy(reportSent = true)
+            } catch (delivery: CommunityReportDeliveryException) {
+                if (!closed) mutable.value = mutable.value.copy(
+                    reportSent = false, reportDeliveryStatus = delivery.deliveryStatus
+                )
+            }
         }
     }
 
     fun dismiss() {
         if (!closed && !mutable.value.busy) {
             val current = mutable.value
-            if (current.creator != null && (current.report != null || current.reportSent || current.failure != null)) {
-                mutable.value = current.copy(report = null, reportSent = false, failure = null)
+            if (current.creator != null && (current.report != null || current.reportSent || current.reportDeliveryStatus != null || current.failure != null)) {
+                mutable.value = current.copy(report = null, reportSent = false, reportDeliveryStatus = null, failure = null)
                 return
             }
             clearCreations()

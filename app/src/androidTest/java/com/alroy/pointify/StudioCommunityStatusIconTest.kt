@@ -93,7 +93,8 @@ class StudioCommunityStatusIconTest {
         assertEquals(ltrButton.height, rtlButton.height, .5f)
         assertTrue(badge.fetchSemanticsNode().boundsInRoot.center.x < rtlGlyph.center.x)
         openHint()
-        compose.onNodeWithText(text(R.string.editor_community_hint_not_published)).assertIsDisplayed()
+        val hint = text(R.string.editor_community_hint_not_published)
+        compose.onNodeWithText(hint).assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, actions) }
     }
 

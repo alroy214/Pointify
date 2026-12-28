@@ -62,7 +62,10 @@
     <string name="community_account_request_sent">Si la solicitud procede, recibirás un mensaje en tu correo.</string>
     <string name="community_my_designs">Mis diseños de la comunidad</string>
     <string name="community_own_expert_published">Diseños Expert publicados</string>
-    <string name="community_own_expert_unavailable">Diseños Expert no disponibles</string>
+    <string name="community_own_expert_unavailable">Los diseños Expert no están disponibles en esta versión</string>
+    <string name="community_own_expert_load_failed">No se pudieron cargar los diseños Expert</string>
+    <string name="community_own_expert_stale">Últimos diseños verificados (pueden estar desactualizados)</string>
+    <string name="community_own_expert_empty">No hay diseños Expert publicados</string>
     <string name="community_own_regular_empty">No hay diseños de formas</string>
     <string name="community_no_publications">Aún no hay diseños en la comunidad.</string>
     <string name="community_status_draft">Borrador</string>

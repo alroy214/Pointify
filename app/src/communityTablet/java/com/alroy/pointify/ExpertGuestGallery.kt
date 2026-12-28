@@ -73,6 +73,7 @@ internal interface ExpertGuestSource {
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? = null
+    suspend fun canonicalShare(record: ExpertGuestRecipe): CanonicalExpertShareProof? = null
     fun publicMediaLink(record: ExpertGuestRecipe): String
 }
 
@@ -155,6 +156,11 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             { active[record] }
         ) { id, digest ->
             withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
+        }
+
+    override suspend fun canonicalShare(record: ExpertGuestRecipe): CanonicalExpertShareProof? =
+        exactActiveCanonicalExpertShare(record, { active[record] }) {
+            withContext(Dispatchers.IO) { readCanonicalExpertShareProof(record.id, record.digest) }
         }
 
     override fun publicMediaLink(record: ExpertGuestRecipe): String =
@@ -509,7 +515,9 @@ private fun GuestPngCard(
         creator = creatorName ?: credit?.creator,
         thumbnail = thumbnail,
         open = open,
-        share = share,
+        share = share ?: rememberCanonicalExpertShare(
+            thumbnails, item, creatorProof, visible && thumbnail?.isSuccess == true
+        ),
         favorite = favorites.action(item, thumbnails),
         // The successful Images catalog already has its own trusted AI header.
         showAiBadge = false,

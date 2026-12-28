@@ -234,6 +234,7 @@ internal suspend fun exactActiveExpertCreatorWithRetry(
         digestFormat.matches(publicationId) && digestFormat.matches(digest)
     val source = if (validSelector) activeProjection()?.takeIf(digestFormat::matches) else null
     if (source == null) return null
+    currentCoroutineContext().ensureActive()
     val creator = try {
         lookup(publicationId, digest)
     } catch (error: IOException) {

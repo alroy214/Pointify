@@ -223,3 +223,40 @@ class CompletePrivateBatchTest(unittest.TestCase):
             with self.assertRaises(Unavailable):
                 draft.confirm_private_draft_assets(release, lambda: snapshot)
             self.assertFalse(any(event == "upload" for event, _ in release.events))
+
+
+class OwnerAttributionOptInTest(unittest.TestCase):
+    def setUp(self):
+        self.env = writer.WRITER_ID | {
+            "GH_TOKEN": "fixture_token", "GITHUB_SHA": COMMIT,
+            "GITHUB_WORKFLOW_SHA": COMMIT, "GITHUB_ACTOR": "alroy214",
+            "GITHUB_RUN_ID": "123456789", "GITHUB_RUN_ATTEMPT": "1",
+            "POINTIFY_LIBRARY_OPERATION": "refresh-public", "POINTIFY_LIBRARY_WAKE": "",
+            "POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2": COMMIT,
+            "POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_RUN": "123456789",
+        }
+
+    def test_only_current_exact_run_selects_v2(self):
+        select=lambda env: writer._expert_attribution_for_run(env,COMMIT,env["POINTIFY_LIBRARY_OPERATION"],env["POINTIFY_LIBRARY_WAKE"])
+        self.assertIs(True,select(self.env))
+        self.assertIs(False,select(self.env|{"POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2":"","POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_RUN":""}))
+        self.assertIs(False,select(self.env|{"GITHUB_RUN_ID":"123456780"}))
+        for change in ({"POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2":""},{"POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_RUN":""},
+                       {"POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_RUN":"0"},{"POINTIFY_LIBRARY_EXPERT_ATTRIBUTION_V2":"b"*40},
+                       {"GITHUB_WORKFLOW_SHA":"b"*40},{"GITHUB_ACTOR":"wrong"},{"GITHUB_RUN_ATTEMPT":"2"},
+                       {"POINTIFY_LIBRARY_OPERATION":"stage"},{"POINTIFY_LIBRARY_OPERATION":"recover-selected"},
+                       {"POINTIFY_LIBRARY_OPERATION":"recover-legacy-reviewed-two"},{"POINTIFY_LIBRARY_WAKE":"a"*64}):
+            with self.subTest(change=change),patch.object(writer,"_open_verified_session") as proof:
+                with self.assertRaises(writer.WriterUnavailable):
+                    writer.stage_from_workflow(self.env|change)
+                proof.assert_not_called()
+
+    def test_admitted_run_requests_v2_without_fallback_and_other_run_v1(self):
+        for env,expected in ((self.env,True),(self.env|{"GITHUB_RUN_ID":"123456780"},False)):
+            with self.subTest(expected=expected),patch.object(writer,"_open_verified_session",side_effect=Unavailable()) as proof,                    patch.object(writer,"ManagedPublicCandidate") as candidate,patch.object(writer,"ManagedPublicRelease") as release:
+                with self.assertRaises(writer.WriterUnavailable):
+                    writer.stage_from_workflow(env)
+                proof.assert_called_once()
+                self.assertEqual(expected,proof.call_args.kwargs.get("expert_attribution",False))
+                candidate.assert_not_called()
+                release.assert_not_called()

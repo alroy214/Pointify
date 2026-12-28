@@ -104,14 +104,20 @@ class StudioEditorStateTest {
                 addAll(current.subList(offset, offset + designFields).filterNotNull())
             }
             addAll(current.subList(100, 104).filterNotNull())
-            if (current.size == 137) addAll(current.subList(104, 104 + designFields).filterNotNull())
+            if (current.size == 137) {
+                addAll(current.subList(104, 104 + designFields).filterNotNull())
+            }
         }
     }
 
     private fun expertDesign(imageId: String, seed: Long): PointerDesign = PointerDesign(
         imageId = imageId,
         expertRecipe = RetainedExpertRecipe(
-            imageId, "a".repeat(64), seed, listOf(3L, 5L) + List(10) { 0L }, "b".repeat(64)
+            imageId,
+            "a".repeat(64),
+            seed,
+            listOf(3L, 5L) + List(10) { 0L },
+            "b".repeat(64)
         )
     )
 
@@ -147,7 +153,10 @@ class StudioEditorStateTest {
         val editor = StudioEditorState(persisted)
         editor.select(design, profile.id)
         val saver = StudioEditorState.saver(persisted) { true }
-        fun snapshot(): List<*> = requireNotNull(with(saver) { SaverScope { true }.save(editor) }) as List<*>
+        fun snapshot(): List<*> {
+            val value = with(saver) { SaverScope { true }.save(editor) }
+            return requireNotNull(value) as List<*>
+        }
         val clean = requireNotNull(saver.restore(legacySnapshot(snapshot(), 5, 17)))
         assertEquals(design, clean.draft.value)
         assertEquals(design, clean.savedDraft.value)
@@ -158,8 +167,12 @@ class StudioEditorStateTest {
         assertEquals(editor.draft.value.copy(expertRecipe = null), changed.draft.value)
         assertNull(changed.draft.value.expertRecipe)
         assertTrue(changed.isDirty)
-        val updated = persisted.copy(saved = listOf(profile.copy(design = design.copy(sizeDp = 32f))))
-        assertNull(StudioEditorState.saver(updated) { true }.restore(legacySnapshot(snapshot(), 5, 17)))
+        val updated = persisted.copy(
+            saved = listOf(profile.copy(design = design.copy(sizeDp = 32f)))
+        )
+        assertNull(
+            StudioEditorState.saver(updated) { true }.restore(legacySnapshot(snapshot(), 5, 17))
+        )
     }
 
     @Test fun malformedOrMismatchedRecipeRejectsSnapshot() {

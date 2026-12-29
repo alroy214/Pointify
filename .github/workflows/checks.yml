@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       full_preview:
-        description: Leave false; this QA branch runs one synthetic JVM test class only
+        description: Leave false; this QA branch compares one synthetic JVM test class on app and standalone
         type: boolean
         required: false
         default: false
@@ -18,6 +18,7 @@ concurrency:
 env:
   BASE_HEAD: 08ebbc47b6254bc463378878641e4b764d94d994
   FIXTURE_HEAD: f12d92cb92e37223d804de00ee259936d8dbb208
+  PRIOR_HEAD: e259a7b1f18d64eaa62c5b5451ee1e04e3613f00
   FULL_PREVIEW: ${{ inputs.full_preview }}
 jobs:
   synthetic:
@@ -28,12 +29,12 @@ jobs:
       github.ref == 'refs/heads/review/private-backup-codec-2372-test' &&
       github.run_attempt == '1' && !inputs.full_preview
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Exact signed-source base and synthetic-only branch diff
         shell: bash
@@ -44,11 +45,13 @@ jobs:
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/review/private-backup-codec-2372-test ]]
           [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/checks.yml@refs/heads/review/private-backup-codec-2372-test && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
           [[ "$FULL_PREVIEW" == false && "$BASE_HEAD" =~ ^[a-f0-9]{40}$ && "$FIXTURE_HEAD" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$FIXTURE_HEAD" && "$(git rev-parse HEAD~2)" == "$BASE_HEAD" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$PRIOR_HEAD" && "$(git rev-parse HEAD~2)" == "$FIXTURE_HEAD" && "$(git rev-parse HEAD~3)" == "$BASE_HEAD" ]]
           [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 ]]
           fixture=app/src/test/java/com/alroy/pointify/PrivateBackupRecoveryCodecTest.kt
           [[ "$(git diff --name-only "$BASE_HEAD" "$FIXTURE_HEAD")" == "$fixture" && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$FIXTURE_HEAD")" == "$fixture" ]]
-          [[ "$(git diff --name-only "$FIXTURE_HEAD" HEAD)" == .github/workflows/checks.yml ]]
+          [[ "$(git diff --name-only "$FIXTURE_HEAD" "$PRIOR_HEAD")" == .github/workflows/checks.yml ]]
+          [[ "$(git diff --name-only "$PRIOR_HEAD" HEAD)" == .github/workflows/checks.yml ]]
+          [[ "$(git rev-list --parents -n 1 "$FIXTURE_HEAD" | wc -w)" == 2 ]]
           printf '%s  %s\n' c06c2c57ba72833b8dda7461920f796b95a89fb4ff7c86d11905e0fd3ad51150 "$fixture" | sha256sum -c
           test -z "${POINTIFY_KEYSTORE_PATH:-}"
           test -z "${POINTIFY_PIXEL_OTTER_EMAIL:-}"
@@ -68,38 +71,111 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - name: Run only exact synthetic archive-codec test class
-        shell: bash
-        run: |
-          set -euo pipefail
-          gradle --no-daemon --console=plain :app:testDebugUnitTest --tests com.alroy.pointify.PrivateBackupRecoveryCodecTest
-      - name: Require exactly eight passing synthetic test cases
+      - name: Assemble exact pure signed codec sources and matching synthetic fixtures
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          from xml.etree import ElementTree as ET
-          name = 'com.alroy.pointify.PrivateBackupRecoveryCodecTest'
-          folder = Path('app/build/test-results/testDebugUnitTest')
-          paths = list(folder.glob('TEST-*.xml'))
-          target = folder / ('TEST-' + name + '.xml')
-          assert paths == [target], 'unexpected test result set'
-          root = ET.parse(target).getroot()
-          assert root.tag == 'testsuite'
-          expect = {'exactCandidateAcrossAllSignedVersions',
-                    'searchesAllEightProfiles',
-                    'checksLegacyCurrentAndDuplicates',
-                    'remoteAbsenceIsOnlyCompleteProof',
-                    'conflictsAreNeverAbsence',
-                    'corruptedOrTruncatedArchiveNeverYieldsPositiveOrAbsence',
-                    'archiveRoundtripDoesNotGrantStudioPublicationProvenance',
-                    'generationAndSnapshotAmbiguityAlwaysStops'}
-          cases = root.findall('testcase')
-          assert len(cases) == 8
-          assert {case.get('name') for case in cases} == expect
-          assert all(case.get('classname') == name for case in cases)
-          assert all(not any(case.find(tag) is not None for tag in ('failure','error','skipped')) for case in cases)
-          assert all(root.get(key) == value for key,value in (('tests','8'),('failures','0'),('errors','0'),('skipped','0')))
-          print('signed2372-private-backup-codec-synthetic=8/8; no accounts or live records')
+          from hashlib import sha256
+          import os
+          root=Path('app/src/main/java/com/alroy/pointify')
+          project=Path(os.environ['RUNNER_TEMP'])/'standalone-codec'
+          project.mkdir()
+          src=project/'src/main/kotlin'
+          manifest={
+              'NamedCursorBank.kt':'6250e2884d590475e2f24ae2a09fae16fa5a80e417aec918c9f98f3c97f12872',
+              'core/StudioBackupFiles.kt':'dbb451f25405e982a1260631d6da65d001cf0954991cb7fef758c6871e823f11',
+              'core/StudioBackup.kt':'b12b99ecb3fd46a6a00825d8d10918cd06266d17da0051820adda2ef830e331e',
+              'core/StudioBackupRecipeCodec.kt':'3a31fe3f195152ca97d24bf1efee2aafa2a47d89bfdb936b23d3c70e94592269',
+              'core/PointerDesign.kt':'dc00b3cf49cd94c78b66bd959a3402fc2760c068376ee51be9b8dba6dcc9e473',
+              'core/PointerLimits.kt':'57ba0940f252d4aca4bbc15188d7e3440b90b59f8f1cb00e6e50f3a108a3c2d9',
+              'core/StudioStore.kt':'af9430b3b38f9a821930e9ecbb62f8d13db2d6d88d813de5012478511123c47d',
+              'core/MicroPointer.kt':'5338ad70eb00e02a0ad2dbcb0e29eda2070149eaf29f30f327704a4d9021e976',
+              'core/LocalImages.kt':'748c0830aab02178bf6fc2907e469cfa1238e0f0d57b198ca4d910994b16dff7',
+              'PrivateCursorInstallationProfiles.kt':'41acb768da5684d23e148ccf244817b47bb2a9d87c658a0ee8817c2585e27ec0',
+              'CloudBackupGateway.kt':'b4255ea64f2166f401da1972521856d98bdc18fae32f0e93bc20776e4929c2f9'}
+          slices={
+              'core/StudioStore.kt':[(1,1),(12,12),(55,87),(120,169),(435,547)],
+              'core/MicroPointer.kt':[(1,1),(12,13),(19,20)],
+              'core/LocalImages.kt':[(1,1),(15,15)],
+              'PrivateCursorInstallationProfiles.kt':[(1,1),(9,13)],
+              'CloudBackupGateway.kt':[(1,1),(54,56)]}
+          for name, expected in manifest.items():
+              data=(root/name).read_bytes()
+              assert sha256(data).hexdigest()==expected, name
+              if name in slices:
+                  lines=data.splitlines(keepends=True)
+                  data=b''.join(b''.join(lines[a-1:b]) for a,b in slices[name])
+                  if name=='core/MicroPointer.kt': data+=b'}\n'
+              destination=src/name
+              destination.parent.mkdir(parents=True,exist_ok=True)
+              destination.write_bytes(data)
+              print(name,sha256(data).hexdigest())
+          (project/'settings.gradle.kts').write_text('pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }\nrootProject.name = "pointify-standalone-codec"\n')
+          (project/'build.gradle.kts').write_text('plugins { kotlin("jvm") version "2.4.21" }\nrepositories { mavenCentral() }\ndependencies { implementation("org.json:json:20240303"); testImplementation("junit:junit:4.13.2") }\nkotlin { jvmToolchain(17) }\ntasks.register("writeRuntimeClasspath") { doLast { file("runtime-classpath.txt").writeText(configurations.runtimeClasspath.get().asPath) } }\n')
+          fixture=Path('app/src/test/java/com/alroy/pointify/PrivateBackupRecoveryCodecTest.kt')
+          original=fixture.read_bytes()
+          assert sha256(original).hexdigest()=='c06c2c57ba72833b8dda7461920f796b95a89fb4ff7c86d11905e0fd3ad51150'
+          i=original.rfind(b'}'); assert original[i:]==b'}\n'
+          extra=r'''
+              @Test fun unknownVersionWithValidChecksumAndMalformedBankAreAmbiguous() {
+                  val original = archive(record())
+                  val body = original.copyOfRange(0, original.size - 32)
+                  val versionOffset = 2 + "PointifyBackup".length
+                  java.nio.ByteBuffer.wrap(body).putInt(versionOffset, 4)
+                  val modified = body + MessageDigest.getInstance("SHA-256").digest(body)
+                  assertEquals(Result.AMBIGUOUS, classify(Leaf.Missing, present(modified)))
+                  val malformed = bank(archive(record())).also { it[0] = 0 }
+                  assertEquals(Result.AMBIGUOUS, classify(present(malformed), Leaf.Missing))
+              }
+              @Test fun maximalCloudArchiveAndOversizeAreSeparated() {
+                  val imageId = UUID(0L, 999L).toString()
+                  val other = record(name="Synthetic raster", design=cross().copy(imageId=imageId))
+                  val metadata = StudioBackups.capture(StudioState(saved=listOf(other)))
+                  fun imageArchive(size:Int) = ByteArrayOutputStream().also { out ->
+                      StudioBackupFiles.write(out, metadata) { ByteArray(size) }
+                  }.toByteArray()
+                  val atLimit = imageArchive(limit - imageArchive(1).size + 1)
+                  assertEquals(limit, atLimit.size)
+                  assertEquals(Result.ABSENT_REMOTE, classify(Leaf.Missing, present(atLimit)))
+                  assertEquals(Result.AMBIGUOUS, classify(Leaf.Missing, present(atLimit + byteArrayOf(0))))
+              }
+          '''.encode()
+          expanded=original[:i]+extra+original[i:]
+          fixture.write_bytes(expanded)
+          target=project/'src/test/kotlin/PrivateBackupRecoveryCodecTest.kt'
+          target.parent.mkdir(parents=True)
+          target.write_bytes(expanded)
+          print('same ten synthetic methods in both classpaths',sha256(expanded).hexdigest())
           PY
+      - name: Compare the same ten exact synthetic assertions on signed app and pure JVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/standalone-codec"
+          gradle --no-daemon --console=plain :app:testDebugUnitTest --tests com.alroy.pointify.PrivateBackupRecoveryCodecTest
+          gradle --no-daemon --console=plain -p "$project" clean test jar writeRuntimeClasspath
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          import os
+          name='com.alroy.pointify.PrivateBackupRecoveryCodecTest'
+          expected={'exactCandidateAcrossAllSignedVersions','searchesAllEightProfiles','checksLegacyCurrentAndDuplicates','remoteAbsenceIsOnlyCompleteProof','conflictsAreNeverAbsence','corruptedOrTruncatedArchiveNeverYieldsPositiveOrAbsence','archiveRoundtripDoesNotGrantStudioPublicationProvenance','generationAndSnapshotAmbiguityAlwaysStops','unknownVersionWithValidChecksumAndMalformedBankAreAmbiguous','maximalCloudArchiveAndOversizeAreSeparated'}
+          for folder in (Path('app/build/test-results/testDebugUnitTest'),Path(os.environ['RUNNER_TEMP'])/'standalone-codec/build/test-results/test'):
+              files=list(folder.glob('TEST-*.xml')); assert len(files)==1 and files[0].name=='TEST-'+name+'.xml'
+              root=ET.parse(files[0]).getroot(); tests=root.findall('testcase')
+              assert len(tests)==10 and {x.get('name') for x in tests}==expected
+              assert all(x.get('classname')==name and not any(x.find(kind) is not None for kind in ('failure','error','skipped')) for x in tests)
+              assert all(root.get(k)==v for k,v in (('tests','10'),('failures','0'),('errors','0'),('skipped','0')))
+          print('signed-app-vs-standalone synthetic acceptance 10/10 each; no live data')
+          PY
+          jar="$project/build/libs/pointify-standalone-codec.jar"
+          test -f "$jar"
+          jar tf "$jar" | tee "$project/jar-entries.txt"
+          if grep -Ei '(^|/)(android|androidx|firebase|test|PrivateBackupRecoveryCodecTest)(/|\.|$)' "$project/jar-entries.txt"; then exit 1; fi
+          test -s "$project/runtime-classpath.txt"
+          jdeps -verbose:class --class-path "$(cat "$project/runtime-classpath.txt")" "$jar" | tee "$project/jdeps.txt"
+          if grep -Ei '(android\.|androidx\.|com\.google\.firebase|not found)' "$project/jdeps.txt"; then exit 1; fi
+          sha256sum "$jar"
+          printf '%s\n' 'Pure JVM closure evidence only; not a deployable bridge, activation or permission grant.'

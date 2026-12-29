@@ -378,11 +378,49 @@ def direct_button(root, key, value):
     return node if node.get("clickable") == "true" and node.get("enabled") == "true" else None
 
 
+def nearest_nav_action(node, parents):
+    # StudioNavigation uses a combined-clickable tab with a text child. Do not
+    # treat an ordinary clickable content/header as a navigation tab.
+    for _ in range(4):
+        if node is None or node.get("package") != PACKAGE:
+            break
+        if (node.get("clickable") == "true" and node.get("enabled") == "true"
+                and node.get("long-clickable") == "true" and box(node)):
+            return node
+        # Do not cross an intervening actionable content control.
+        if node.get("clickable") == "true" or node.get("long-clickable") == "true":
+            break
+        node = parents.get(node)
+    return None
+
+
+def nav_action(root, caption):
+    parents = proof.parent_map(root)
+    candidates = {target for node in find(root, caption)
+                  if (target := nearest_nav_action(node, parents)) is not None}
+    need(len(candidates) <= 1, "ambiguous-verified-studio-nav")
+    return next(iter(candidates), None)
+
+
+def library_nav(root):
+    nodes = [nav_action(root, caption) for caption in ("Home", "Pointers", "Customize", "Settings")]
+    if any(node is None for node in nodes) or len(set(nodes)) != 4:
+        return None
+    boxes = [box(node) for node in nodes]
+    row = (max(b[1] for b in boxes) < min(b[3] for b in boxes)
+           and all(a[2] <= b[0] or b[2] <= a[0] for i, a in enumerate(boxes) for b in boxes[i+1:]))
+    rail = (max(b[0] for b in boxes) < min(b[2] for b in boxes)
+            and all(a[3] <= b[1] or b[3] <= a[1] for i, a in enumerate(boxes) for b in boxes[i+1:]))
+    return nodes[1] if row or rail else None
+
+
 def library_context(root):
     # StudioLibraryScreen has a Pointers heading, Edit new cursor control and
-    # selected MyDesigns tab. All/Favorites/Home/editor are not this context.
+    # selected MyDesigns tab. Exclude the non-clickable child label inside a
+    # navigation tab: it is not a second content heading.
+    parents = proof.parent_map(root)
     headers = [n for n in exact(root, "text", "Pointers")
-               if n.get("clickable") != "true"]
+               if n.get("clickable") != "true" and nearest_nav_action(n, parents) is None]
     tab = action(root, "My designs")
     return (len(headers) == 1 and tab is not None and tab.get("selected") == "true"
             and action(root, "Edit new cursor") is not None
@@ -431,18 +469,6 @@ def editor_context(root):
     return (len(exact(root, "text", "Make it yours")) == 1
             and action(root, "Save") is not None and not library_context(root)
             and not find(root, "Save your design"))
-
-
-def open_library():
-    root = body()
-    options = [n for n in find(root, "Pointers") if n.get("clickable") == "true"]
-    require(options, "pointers-navigation-unavailable")
-    bottom = max(options, key=lambda n: box(n)[1])
-    touch(bottom, long=True)
-    observe(lambda tree: True if action(tree, "Edit new cursor") is not None else None,
-            "library-unconfirmed")
-    tap_caption("My designs")
-    observe(lambda tree: True if library_context(tree) else None, "my-designs-context-unconfirmed")
 
 
 def launch():
@@ -542,9 +568,18 @@ def prove_current_profile_without_login():
 
 
 def leave_profile_and_open_library():
-    device.foreground(); device.adb('shell','input','keyevent','KEYCODE_BACK')
-    observe(lambda t: True if any(n.get('clickable')=='true' for n in find(t,'Pointers')) else None,'verified-library-route-unavailable')
-    open_library()
+    # Account is an overlay on the signed Studio Scaffold. Its non-account
+    # long-press navigation explicitly closes that overlay and expands Library.
+    # Keep the independently verified owner in the very same fresh UI tree as
+    # the unique, geometric studio tab cluster. Never blindly press Back.
+    node = observe(lambda tree: library_nav(tree) if owner_profile(tree) is not None else None,
+                   "verified-owner-studio-nav-unavailable")
+    touch(node, long=True)
+    tab = observe(lambda tree: action(tree, "My designs")
+                  if owner_profile(tree) is None and action(tree, "Edit new cursor") is not None else None,
+                  "library-unconfirmed")
+    touch(tab)
+    observe(lambda tree: True if library_context(tree) else None, "my-designs-context-unconfirmed")
 
 
 def create_save_reopen():

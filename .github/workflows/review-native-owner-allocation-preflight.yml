@@ -1,18 +1,17 @@
-name: Pointify signed2372 one actual native Cross publication
-# Run7 stopped before login on a public HTTP read; exact public-only witness passed. One exact protected one-Share run, same-run baseline still required.
+name: Pointify signed2372 prior Cross positive-only recovery witness
+# Run8 saved locally then stopped before Share; one prior-title witness only. Existing same-run masked named-bank/owner gate; no new design, Save, Share or rerun.
 on:
   push:
     branches: [review/native-owner-allocation-preflight]
-    paths: [scripts/qa-native-cross-public-baseline-reviewed-once.trigger]
+    paths: [scripts/qa-native-cross-prior-recovery-once.trigger]
 permissions:
   contents: read
 concurrency:
   group: pointify-signed2372-native-cross-one-share
   cancel-in-progress: false
 env:
-  SOURCE_HEAD: 4517e585c6fad0f0ba1ff485d76a040ed89a7b67
-  PUBLIC_WORKFLOW_HEAD: 78830632dea7d4467a8d7c562652f8693b5669bb
-  PUBLIC_TRIGGER_HEAD: 0445f42888d7e9761192725f2df4dfc1d5173571
+  BASE_HEAD: 7a100b8f55859476d25a8d3a20668cc17d90d663
+  SOURCE_HEAD: b8929c9fd552e513f1ec26ffbd8bf21109e6798b
   BEFORE_SHA: ${{ github.event.before }}
 jobs:
   native:
@@ -31,8 +30,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 5
-      - name: Exact reviewed one-run trigger before OIDC
+          fetch-depth: 4
+      - name: Exact reviewed prior-witness trigger before OIDC
         shell: bash
         env:
           REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
@@ -43,18 +42,17 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/review/native-owner-allocation-preflight && "$GITHUB_EVENT_NAME" == push ]]
           [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@refs/heads/review/native-owner-allocation-preflight ]]
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$PUBLIC_TRIGGER_HEAD" ]]
-          [[ "$(git rev-parse HEAD~3)" == "$PUBLIC_WORKFLOW_HEAD" && "$(git rev-parse HEAD~4)" == "$SOURCE_HEAD" ]]
-          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 ]]
-          [[ "$(git diff --name-only "$SOURCE_HEAD" "$PUBLIC_WORKFLOW_HEAD")" == .github/workflows/review-public-baseline-witness.yml && "$(git diff --diff-filter=A --name-only "$SOURCE_HEAD" "$PUBLIC_WORKFLOW_HEAD")" == .github/workflows/review-public-baseline-witness.yml ]]
-          [[ "$(git diff --name-only "$PUBLIC_WORKFLOW_HEAD" "$PUBLIC_TRIGGER_HEAD")" == scripts/qa-public-baseline-stage-witness-once.trigger && "$(git diff --diff-filter=A --name-only "$PUBLIC_WORKFLOW_HEAD" "$PUBLIC_TRIGGER_HEAD")" == scripts/qa-public-baseline-stage-witness-once.trigger ]]
-          [[ "$(git diff --name-only "$PUBLIC_TRIGGER_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
-          printf '%s  %s\n' 7157b8f397f66b6915df177a70b9a80279e3521b39b639d9ee5ffe96fa317cf3 .github/workflows/review-public-baseline-witness.yml | sha256sum -c
-          printf '%s  %s\n' 93626a6d06494f0afe5ffaafd995f3a6fd818baaf489871dd422daf4bda190a5 scripts/qa-public-baseline-stage-witness-once.trigger | sha256sum -c
-          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-public-baseline-reviewed-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-public-baseline-reviewed-once.trigger ]]
-          printf '%s\n' signed2372-native-cross-public-baseline-reviewed-one-share | cmp -s - scripts/qa-native-cross-public-baseline-reviewed-once.trigger
-          git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
-          printf '%s  %s\n' 7ce526a550596f0a5cf55250f8d83865b4ca558c0ad39e02ead7f19fb159f0c9 scripts/rehearse_signed2372_native_cross.py | sha256sum -c
+          [[ "$BASE_HEAD" =~ ^7a100b8[a-f0-9]{33}$ && "$SOURCE_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,18}$ && "$GITHUB_RUN_ID" != 52478375734 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" && "$(git rev-parse HEAD~3)" == "$BASE_HEAD" ]]
+          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD~2 | wc -w)" == 2 ]]
+          [[ "$(git diff --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == scripts/rehearse_signed2372_positive_recovery.py && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == scripts/rehearse_signed2372_positive_recovery.py ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-prior-recovery-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-prior-recovery-once.trigger ]]
+          printf '%s\n' signed2372-native-cross-prior-recovery-no-save-no-share-52478375734 | cmp -s - scripts/qa-native-cross-prior-recovery-once.trigger
+          git diff --exit-code "$BASE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
+          printf '%s  %s\n' 9a12b3a10634955caa53ba4144451fc378a1b99034ffdb4832291be90336371b scripts/review_native_owner_allocation_preflight.py | sha256sum -c
+          printf '%s  %s\n' b5b107f82a8d471b953cbaafee764c0d98579d04118c4a9238c3bc20a52c392b scripts/rehearse_signed2372_positive_recovery.py | sha256sum -c
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62
@@ -69,13 +67,15 @@ jobs:
           import runpy
           from pathlib import Path
           owner = runpy.run_path('scripts/review_native_owner_allocation_preflight.py', run_name='dependency_check')
-          native = runpy.run_path('scripts/rehearse_signed2372_native_cross.py', run_name='dependency_check')
+          native = runpy.run_path('scripts/rehearse_signed2372_positive_recovery.py', run_name='dependency_check')
           assert owner['CANDIDATE'] == native['CANDIDATE']
+          assert native['PRIOR_RUN'] == '52478375734' and native['TITLE'] == 'QA Cross 52478375734'
+          assert 'create_save_reopen' not in native and 'publish_once' not in native
           assert owner['WORKFLOW'] == native['WORKFLOW'] and owner['BRANCH'] == native['BRANCH']
           assert Path(native['proof'].__file__).resolve() == Path('reviewed-qa/scripts/rehearse_signed2372_local_only.py').resolve()
           print('native workflow dependencies resolve')
           PYIMPORT
-      - name: One exact masked owner bank and allocation read; no account credentials
+      - name: Existing exact masked owner bank and allocation read; bank existence, schema and incarnation before login
         id: owner
         env:
           QA_OWNER_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
@@ -119,7 +119,7 @@ jobs:
           test -r /dev/kvm || stop_kvm kvm-device-not-readable
           test -w /dev/kvm || stop_kvm kvm-device-not-writable
           printf '%s\n' 'native-cross-kvm=read-write-character-device-confirmed'
-      - name: Fresh official signed2372 owner login, native Cross save reopen, ONE Publish action
+      - name: One fresh signed2372 owner login; positive-only prior Cross witness, no Save or Share
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
           QA_NATIVE_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
@@ -141,5 +141,5 @@ jobs:
           disable-animations: true
           script: >-
             bash -euo pipefail -c 'test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner";
-            python3 scripts/rehearse_signed2372_native_cross.py --run-protected
+            python3 scripts/rehearse_signed2372_positive_recovery.py --recover-prior-only
             "$RUNNER_TEMP/pointify-2372.apk" "$ANDROID_HOME/build-tools/37.0.0/apksigner"'

@@ -8,6 +8,7 @@ from preview_mount import client_env, client_path, enabled, request_shape
 
 DISPATCH = "/v2/community/expert/worker"
 REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
+REPORT_SUBMISSION = "/api/expert/v2/reports/submit"
 REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
 SELECTED_LIBRARY = "/api/expert/v2/gallery/library-selected-regular"
@@ -144,8 +145,9 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
                        regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
                        creator_guest=None, legacy_owner_repair=None, selected_library=None, creator_regular_inventory=None,
                        current_regular_event=None, current_regular_review=None,
-                       creator_regular_recovery_asset=None, native_owner_allocation=None):
+                       creator_regular_recovery_asset=None, native_owner_allocation=None, report_submission=None):
     active = BoundedSemaphore(value=1)
+    report_active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
     library_active = BoundedSemaphore(value=1)
@@ -163,6 +165,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if path == REPORT_SUBMISSION:
+            if report_submission is None:
+                return reply(start_response, "404 Not Found", b'{"status":"missing"}')
+            return bounded(report_submission, environ, start_response, limit=report_active)
         if type(path) is str and path.startswith("/api/expert/v2/creator/"):
             if creator_guest is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -697,6 +703,12 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             enable_source_alias=(creator_guest_runtime and os.getenv(_EXPERT_CREATOR_SOURCE_ALIAS) == "1"),
         )
 
+    report_submission = None
+    if preview_enabled and os.getenv("POINTIFY_RENDER_REPORT_SUBMISSION_V1") == "1":
+        from report_submission_runtime import configured_report_route
+        report_submission = configured_report_route(
+            os.environ, lambda: preview_token_supplier()(), preview_enabled=preview_enabled)
+
     app = create_render_wsgi(worker, client if preview_enabled else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
             gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
@@ -711,7 +723,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             current_regular_review=current_regular_review if current_review_enabled else None,
             creator_regular_recovery_asset=creator_recovery_asset if creator_recovery_enabled else None,
             legacy_migration=legacy_migration if migrate_enabled else None,
-            legacy_owner_repair=owner_repair if owner_repair_enabled else None)
+            legacy_owner_repair=owner_repair if owner_repair_enabled else None,
+            report_submission=report_submission)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

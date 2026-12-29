@@ -65,20 +65,24 @@ internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
         active.withPermit { client.creatorProof(record) }
 
+    val canonicalShareEnabled: Boolean get() = client.canonicalShareEnabled
+
     fun canonicalShareProjection(record: ExpertGuestRecipe): String? =
-        client.canonicalShareProjection(record)
+        if (canonicalShareEnabled) client.canonicalShareProjection(record) else null
 
     fun cachedCanonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator
-    ): CanonicalExpertShareProof? = client.cachedCanonicalShare(record, creator)
+    ): CanonicalExpertShareProof? =
+        if (canonicalShareEnabled) client.cachedCanonicalShare(record, creator) else null
 
     suspend fun canonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator,
         refresh: Boolean = false
-    ): CanonicalExpertShareProof? = shareChecks.withPermit {
-        client.canonicalShare(record, creator, refresh)
+    ): CanonicalExpertShareProof? {
+        if (!canonicalShareEnabled) return null
+        return shareChecks.withPermit { client.canonicalShare(record, creator, refresh) }
     }
 
     suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {

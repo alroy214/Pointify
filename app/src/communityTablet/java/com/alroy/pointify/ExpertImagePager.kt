@@ -31,8 +31,11 @@ internal data class ExpertImageWindow(
     val usedCursors: Set<String>
 )
 
-internal class ExpertImagePager(private val scope: CoroutineScope) {
-    val source = FirestoreExpertGuestSource()
+internal class ExpertImagePager(
+    private val scope: CoroutineScope,
+    canonicalShareEnabled: Boolean = false
+) {
+    val source = FirestoreExpertGuestSource(canonicalShareEnabled)
     val thumbnails = ExpertGuestThumbnails(source)
     var refreshing by mutableStateOf(false)
         private set

@@ -63,6 +63,8 @@ internal fun rememberCanonicalExpertShare(
     creator: ExpertSourceCreator?,
     visible: Boolean
 ): (() -> Unit)? {
+    // Do not even inspect cache/projection or enter produceState without the opt-in.
+    if (!thumbnails.canonicalShareEnabled) return null
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val projection = thumbnails.canonicalShareProjection(record)

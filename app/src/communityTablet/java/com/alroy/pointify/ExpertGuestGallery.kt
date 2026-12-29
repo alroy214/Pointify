@@ -69,6 +69,7 @@ internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (th
 
 internal interface ExpertGuestSource {
     val canShare: Boolean
+    val canonicalShareEnabled: Boolean get() = false
     suspend fun recent(): List<ExpertGuestRecipe>
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
@@ -94,10 +95,12 @@ private class HostedExpertGuestSource(private val client: ExpertRecipePublicatio
     override fun publicMediaLink(record: ExpertGuestRecipe) = client.publicMediaLink(record)
 }
 
-internal class FirestoreExpertGuestSource : ExpertGuestSource {
+internal class FirestoreExpertGuestSource(
+    override val canonicalShareEnabled: Boolean = false
+) : ExpertGuestSource {
     override val canShare = false
     private var active: Map<ExpertGuestRecipe, String> = emptyMap()
-    private val shareReader = CanonicalExpertShareReader()
+    private val shareReader by lazy { CanonicalExpertShareReader() }
 
     override suspend fun recent(): List<ExpertGuestRecipe> = recentIf { true }
 
@@ -168,12 +171,13 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
             withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
         }
 
-    override fun canonicalShareProjection(record: ExpertGuestRecipe): String? = active[record]
+    override fun canonicalShareProjection(record: ExpertGuestRecipe): String? =
+        if (canonicalShareEnabled) active[record] else null
 
     override fun cachedCanonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator
-    ): CanonicalExpertShareProof? = active[record]?.takeIf {
+    ): CanonicalExpertShareProof? = canonicalShareProjection(record)?.takeIf {
         creator.matches(record.id, record.digest)
     }?.let { shareReader.cached(it, creator) }
 
@@ -183,8 +187,8 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         refresh: Boolean
     ): CanonicalExpertShareProof? {
         val projection =
-            active[record]?.takeIf { creator.matches(record.id, record.digest) } ?: return null
-        return exactActiveCanonicalExpertShare(record, { active[record] }) {
+            canonicalShareProjection(record)?.takeIf { creator.matches(record.id, record.digest) } ?: return null
+        return exactActiveCanonicalExpertShare(record, { canonicalShareProjection(record) }) {
             withContext(Dispatchers.IO) { shareReader.read(projection, creator, refresh) }
         }
     }
@@ -278,9 +282,13 @@ internal fun rememberExpertGuestFeed(
     imagePagingEnabled: Boolean = false
 ): ExpertGuestFeed {
     val scope = rememberCoroutineScope()
-    return remember(origin, firestoreEnabled, imagePagingEnabled, scope) {
+    val context = LocalContext.current
+    val canonicalShareEnabled = remember(context, firestoreEnabled) {
+        firestoreEnabled && loadPreviewCommunityConfig(context)?.expertCanonicalQuickShareEnabled == true
+    }
+    return remember(origin, firestoreEnabled, imagePagingEnabled, canonicalShareEnabled, scope) {
         val source = if (firestoreEnabled) {
-            FirestoreExpertGuestSource()
+            FirestoreExpertGuestSource(canonicalShareEnabled)
         } else {
             origin?.let { candidate ->
                 runCatching {
@@ -291,7 +299,11 @@ internal fun rememberExpertGuestFeed(
                 }.getOrNull()
             }
         }
-        val images = if (firestoreEnabled && imagePagingEnabled) ExpertImagePager(scope) else null
+        val images = if (firestoreEnabled && imagePagingEnabled) {
+            ExpertImagePager(scope, canonicalShareEnabled)
+        } else {
+            null
+        }
         ExpertGuestFeed(source, scope, images)
     }
 }

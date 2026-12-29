@@ -24,7 +24,8 @@ internal class PreviewCommunityConfig(
     val ownerExpertCatalogEnabled: Boolean = false,
     val ownerExpertReadOrigin: String? = null,
     val publicExpertAvatarEnabled: Boolean = false,
-    val expertCreatorSourceAliasEnabled: Boolean = false
+    val expertCreatorSourceAliasEnabled: Boolean = false,
+    val expertCanonicalQuickShareEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -79,7 +80,8 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         publicExpertAvatarEnabled =
         ownerCatalogReady &&
             json.opt("enablePublicExpertAvatar") == true,
-        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin)
+        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin),
+        expertCanonicalQuickShareEnabled = expertCanonicalQuickShareRequested(json, publicationOrigin)
     )
 }.getOrNull()
 
@@ -88,6 +90,13 @@ internal fun expertCreatorSourceAliasRequested(json: JSONObject, origin: String)
     json.opt("enableExpertMedia") == true &&
         origin == "https://pointify-expert-preview-backup.onrender.com" &&
         json.opt("enableExpertCreatorSourceAlias") == true
+
+// Not emitted by current staging. An owner-reviewed Preview activation requires an exact
+// deployed share-v1 proof and the published canonical asset pair/page. This opt-in
+// only admits lookups; the per-marker reader still proves current identity and all assets.
+internal fun expertCanonicalQuickShareRequested(json: JSONObject, origin: String): Boolean =
+    expertCreatorSourceAliasRequested(json, origin) &&
+        json.opt("enableExpertCanonicalQuickShare") == true
 
 // Intentionally not emitted by current Preview staging; activate only with proven guest rules.
 internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =

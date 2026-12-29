@@ -85,13 +85,131 @@ def no_active_default(connectivity):
     return len(values) == 1 and values[0].lower() in {"none", "null"}
 
 
+def mobile_rows(listing):
+    """Read only the relevant GlobalSettingsHelper keys; never print the raw dump."""
+    require(0 < len(listing) <= 512000, "mobile-settings-list-unconfirmed")
+    rows = {}
+    for line in listing.splitlines():
+        key, sep, value = line.partition("=")
+        if re.fullmatch(r"mobile_data(?:[0-9]{1,10})?", key):
+            require(sep and key not in rows and value in {"0", "1", "null"},
+                    "mobile-settings-format-unconfirmed")
+            rows[key] = value
+    require(len(rows) <= 16, "mobile-settings-count")
+    return rows
+
+
+def mobile_settings():
+    rows = mobile_rows(adb("shell", "settings", "list", "global"))
+    keys = sorted(set(rows) | {"mobile_data"})
+    values = {k: adb("shell", "settings", "get", "global", k).strip() for k in keys}
+    require(all(v in {"0", "1", "null"} for v in values.values()),
+            "mobile-settings-value-unconfirmed")
+    require(all(values[k] == rows.get(k, "null") for k in keys),
+            "mobile-settings-changed-during-read")
+    provisioned = adb("shell", "settings", "get", "global", "device_provisioned").strip()
+    provisioning = adb("shell", "settings", "get", "global", "device_provisioning_mobile_data_enabled").strip()
+    require(provisioned in {"0", "1", "null"} and provisioning in {"0", "1", "null"},
+            "mobile-provisioning-settings-unconfirmed")
+    return values, provisioned, provisioning
+
+
+def mobile_settings_off(snapshot):
+    rows, provisioned, provisioning = snapshot
+    return (rows.get("mobile_data") == "0" and all(v == "0" for v in rows.values())
+            and provisioning == "0")
+
+
+def mobile_observation(snapshot):
+    # Only validated values and counts; never subscription identifiers or a raw dump.
+    rows, provisioned, provisioning = snapshot
+    return ("global=" + rows.get("mobile_data", "null")
+            + ";per-sub-values=" + (",".join(v for k, v in sorted(rows.items()) if k != "mobile_data") or "none")
+            + ";device-provisioned=" + provisioned + ";provisioning-data=" + provisioning)
+
+
+def radio_observation(registry):
+    # API35 TelephonyRegistry exposes current per-phone state before its history logs.
+    # Require a real radio-off/disconnected notification, not a missing/unavailable one.
+    require(0 < len(registry) <= 4000000, "telephony-registry-size")
+    sections = registry.split("last known state:")
+    require(len(sections) == 2 and "local logs:" in sections[1], "telephony-registry-layout")
+    current = sections[1].split("local logs:", 1)[0]
+    phones = re.findall(r"(?m)^[ \t]*Phone Id=[ \t]*([0-9]{1,2})[ \t]*$", current)
+    radio = re.findall(r"(?m)^[ \t]*mRadioPowerState=[ \t]*([012])[ \t]*$", current)
+    user = re.findall(r"(?m)^[ \t]*mUserMobileDataState=[ \t]*(true|false)[ \t]*$", current)
+    data = re.findall(r"(?m)^[ \t]*mDataConnectionState=[ \t]*(-1|[0-5])[ \t]*$", current)
+    require(0 < len(phones) <= 4 and len(set(phones)) == len(phones) and len(radio) == 1
+            and len(user) == len(data) == len(phones), "telephony-registry-fields-unconfirmed")
+    return radio[0], user, data, phones
+
+
+def radio_off(observation):
+    radio, user, data, _ = observation
+    return radio == "0" and all(v == "false" for v in user) and all(v == "0" for v in data)
+
+
+def service_data_off(phone_dump, phone_ids):
+    # API35 DataSettingsManager.dump() supplies the service's actual user and internet
+    # data states. Require one exact record per phone, not merely a zero settings flag.
+    require(0 < len(phone_dump) <= 4000000, "telephony-service-size")
+    matches = re.findall(r"(?m)^[ \t]*DataSettingsManager-([0-9]{1,2}):[ \t]*\n"
+                         r"[ \t]+mIsDataEnabled=(true|false)[ \t]*\n"
+                         r"[ \t]+isDataEnabled\(internet\)=(true|false)[ \t]*\n"
+                         r"[ \t]+isDataEnabled\(mms\)=(true|false)[ \t]*\n"
+                         r"[ \t]+isUserDataEnabled=(true|false)[ \t]*$", phone_dump)
+    require(len(matches) == len(phone_ids) and {m[0] for m in matches} == set(phone_ids),
+            "telephony-service-fields-unconfirmed")
+    return all(m[1:] == ("false",) * 4 for m in matches)
+
+
+def prepare_offline():
+    # Called only after hosted-runner, single disposable emulator, user 0 and absent
+    # app have been verified. Never run these settings edits on a physical device.
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "svc", "wifi", "disable")
+    before = mobile_settings()
+    print("stage1-mobile-before=" + mobile_observation(before), flush=True)
+    adb("shell", "svc", "data", "disable")
+    # API35 GlobalSettingsHelper uses suffixed keys on multiple SIMs; the async
+    # service command alone can leave the base key absent/stale. Explicitly disable
+    # the real emulator settings, including existing per-subscription keys and the
+    # provisioning data setting (do not alter provisioning state itself). This is
+    # only a prerequisite; radio, service, connection and route witnesses follow.
+    keys = set(before[0]) | set(mobile_rows(adb("shell", "settings", "list", "global")))
+    for key in sorted(keys):
+        adb("shell", "settings", "put", "global", key, "0")
+    adb("shell", "settings", "put", "global", "device_provisioning_mobile_data_enabled", "0")
+    adb("shell", "svc", "data", "disable")
+    end = time.monotonic() + 25
+    while True:
+        try:
+            offline()
+            print("stage1-mobile-after=" + mobile_observation(mobile_settings()), flush=True)
+            print("stage1-telephony=service-data-false-radio-off-all-phones-disconnected", flush=True)
+            return
+        except Stop as exc:
+            if time.monotonic() >= end:
+                raise Stop(str(exc)) from None
+            time.sleep(.5)
+
+
 def offline():
     require(adb("shell", "settings", "get", "global", "airplane_mode_on").strip() == "1",
             "airplane-mode-not-on")
     require(adb("shell", "settings", "get", "global", "wifi_on").strip() == "0",
             "wifi-not-off")
-    require(adb("shell", "settings", "get", "global", "mobile_data").strip() == "0",
-            "data-not-off")
+    mobile = mobile_settings()
+    if not mobile_settings_off(mobile):
+        print("stage1-mobile-unconfirmed=" + mobile_observation(mobile), flush=True)
+        raise Stop("data-not-off")
+    radio = radio_observation(adb("shell", "dumpsys", "telephony.registry"))
+    if not radio_off(radio):
+        print("stage1-radio-unconfirmed=power:" + radio[0] + ";user-data:" + ",".join(radio[1])
+              + ";connection:" + ",".join(radio[2]), flush=True)
+        raise Stop("telephony-radio-or-data-not-off")
+    require(service_data_off(adb("shell", "dumpsys", "phone"), radio[3]),
+            "telephony-service-data-not-off")
     for family in ("-4", "-6"):
         routes = adb("shell", "ip", family, "route", "show", "table", "all")
         require(not forwarding_default(routes), "default-network-route-present-" + family)
@@ -479,9 +597,7 @@ def exercise(apk, apksigner):
     adb("shell", "wm", "size", "1080x1920")
     adb("shell", "wm", "density", "320")
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
-    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
-    adb("shell", "svc", "wifi", "disable")
-    adb("shell", "svc", "data", "disable")
+    prepare_offline()
     offline()
     command(("adb", "-s", SERIAL, "install", str(apk)), timeout=90)
     state = adb("shell", "dumpsys", "package", PACKAGE)
@@ -585,6 +701,39 @@ def self_test():
     require(not only_loopback_up(""), "fixture-link-unconfirmed")
     require(no_active_default("Active default network: none\n"), "fixture-no-active-network")
     require(not no_active_default("Active default network: 100\n"), "fixture-active-network")
+    require(mobile_rows("mobile_data=0\nmobile_data1=1\nmobile_data_always_on=1\n") ==
+            {"mobile_data": "0", "mobile_data1": "1"}, "fixture-mobile-keys")
+    require(not mobile_settings_off(({"mobile_data": "null", "mobile_data1": "0"}, "1", "null")),
+            "fixture-global-absence-not-off")
+    require(not mobile_settings_off(({"mobile_data": "0", "mobile_data1": "1"}, "1", "0")),
+            "fixture-active-sub-not-off")
+    require(not mobile_settings_off(({"mobile_data": "0"}, "0", "1")), "fixture-provision-data-on")
+    require(mobile_settings_off(({"mobile_data": "0", "mobile_data1": "0"}, "0", "0")),
+            "fixture-mobile-all-off")
+    registry = ("last known state:\n Phone Id=0\n mUserMobileDataState= false\n"
+                " mDataConnectionState=0\n mRadioPowerState=0\nlocal logs:\n")
+    require(radio_off(radio_observation(registry)), "fixture-radio-off")
+    for old, new in (("mRadioPowerState=0", "mRadioPowerState=1"),
+                     ("mRadioPowerState=0", "mRadioPowerState=2"),
+                     ("mDataConnectionState=0", "mDataConnectionState=-1"),
+                     ("mDataConnectionState=0", "mDataConnectionState=2"),
+                     ("mUserMobileDataState= false", "mUserMobileDataState= true")):
+        require(not radio_off(radio_observation(registry.replace(old, new))), "fixture-radio-not-off")
+    service = ("DataSettingsManager-0:\n  mIsDataEnabled=false\n  isDataEnabled(internet)=false\n"
+               "  isDataEnabled(mms)=false\n  isUserDataEnabled=false\n")
+    require(service_data_off(service, ["0"]), "fixture-service-off")
+    require(not service_data_off(service.replace("isDataEnabled(internet)=false", "isDataEnabled(internet)=true"), ["0"]),
+            "fixture-service-data-on")
+    for malformed, fn in (("mobile_data=0\nmobile_data=1\n", mobile_rows),
+                          ("mobile_data=unknown\n", mobile_rows),
+                          (registry.replace("mRadioPowerState=0", ""), radio_observation),
+                          (registry + "last known state:", radio_observation),
+                          (service.replace("isUserDataEnabled=false", ""), lambda raw: service_data_off(raw, ["0"]))):
+        try:
+            fn(malformed)
+            raise AssertionError("unconfirmed mobile/telephony fixture accepted")
+        except Stop:
+            pass
     require(package_absent("package:android\npackage:com.alroy.pointify.preview.other\n"), "fixture-fresh")
     require(not package_absent("package:android\npackage:" + PACKAGE + "\n"), "fixture-installed")
     require(not package_absent(""), "fixture-package-list-unconfirmed")

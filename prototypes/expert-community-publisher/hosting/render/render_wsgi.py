@@ -142,6 +142,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
                        current_regular_event=None, current_regular_review=None,
                        creator_regular_recovery_asset=None, report_submission=None):
     active = BoundedSemaphore(value=1)
+    report_active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
     library_active = BoundedSemaphore(value=1)
@@ -162,7 +163,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
         if path == REPORT_SUBMISSION:
             if report_submission is None:
                 return reply(start_response, "404 Not Found", b'{"status":"missing"}')
-            return report_submission(environ, start_response)
+            return bounded(report_submission, environ, start_response, limit=report_active)
         if type(path) is str and path.startswith("/api/expert/v2/creator/"):
             if creator_guest is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')

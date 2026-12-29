@@ -6,9 +6,9 @@ import unittest
 
 from firestore_server import Document, Timestamp, native_erasure_operation_path
 from report_notification_contract import PrivateModerationScope
-from report_notification_delivery import PREFIX, PROJECT, NOTICE_COLLECTION, RATE_COLLECTION
+from report_notification_delivery import PREFIX, PROJECT, NOTICE_COLLECTION, RATE_COLLECTION, _opaque
 from report_submission import (
-    LIMIT_ACTOR, LIMIT_GLOBAL, PREPARED, SENDING, DELIVERED, UNKNOWN,
+    LIMIT_ACTOR, LIMIT_GLOBAL, LIMIT_TARGET, OnePrivateTest, PREPARED, SENDING, DELIVERED, UNKNOWN,
     _paths, submit_report,
 )
 
@@ -56,7 +56,7 @@ class MemoryFirestore:
                 assert w["updateTransforms"] == [{"fieldPath": "createdAt", "setToServerValue": "REQUEST_TIME"}]
                 assert "createdAt" not in values
                 values["createdAt"] = SERVER_TIME
-            if path[0] == NOTICE_COLLECTION:
+            if path[0] == NOTICE_COLLECTION and "state" in values:
                 updated_state = values["state"]
             next_rows[path] = Document(f"tx-{len(self.commits)}", values)
         if self.fail_transition is not None and updated_state == self.fail_transition:
@@ -154,8 +154,8 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(self.db.rows[report].fields, {"actorUid": UID, "reason": "abuse", "details": "",
             "createdAt": SERVER_TIME})
         self.assertEqual(self.db.rows[ledger].fields["state"], DELIVERED)
-        self.assertEqual(len(self.db.commits[1]), 2)
-        self.assertTrue(all("updateTransforms" in w for w in self.db.commits[1]))
+        self.assertEqual(len(self.db.commits[1]), 3)
+        self.assertEqual(sum("updateTransforms" in w for w in self.db.commits[1]), 2)
         for value in (UID, OWNER, DESIGN, "abuse"):
             self.assertNotIn(value, str(self.db.rows[ledger].fields))
 
@@ -297,6 +297,57 @@ class SubmissionTests(unittest.TestCase):
                              "createdAt": Timestamp("2026-12-28T12:00:01Z")})
         self.assertEqual(self.submit("recover"), "waiting")
         self.assertFalse(self.posts)
+
+    def plan(self, uid=UID, design=DESIGN, reason="abuse", expired=False):
+        nonce="1"*32
+        return OnePrivateTest(nonce, _opaque(KEY, "one-private-test-binding", nonce, uid, design, reason),
+            NOW-timedelta(minutes=10) if expired else NOW,
+            NOW if expired else NOW+timedelta(minutes=10))
+
+    def test_one_private_test_durable_exact_nonce_once(self):
+        plan=self.plan()
+        self.assertEqual(self.submit(test_plan=plan), "completed")
+        self.assertEqual(self.db.rows[plan.path(KEY)].fields, plan.row())
+        self.assertEqual(self.submit(test_plan=plan), "waiting")
+        self.assertEqual(self.submit("recover", test_plan=plan), "rejected")
+        self.assertEqual(len(self.posts), 1)
+        self.assertEqual(len(self.tokens), 1)
+        self.assertNotIn(UID, str(plan.row()))
+        self.assertNotIn(DESIGN, str(plan.row()))
+
+    def test_one_private_test_wrong_scope_expiry_and_ambiguous_never_repeat(self):
+        for plan in (self.plan(uid="wrong"),self.plan(design="wrong"),
+                     self.plan(reason="spam"),self.plan(expired=True)):
+            self.assertEqual(self.submit(test_plan=plan),"rejected")
+        self.assertFalse(self.db.commits or self.tokens)
+        plan=self.plan()
+        self.db.lose_ack_state=PREPARED
+        self.assertEqual(self.submit(test_plan=plan),"waiting")
+        self.assertEqual(self.submit(test_plan=plan),"waiting")
+        self.assertFalse(self.tokens or self.posts)
+        self.assertIsNotNone(self.db.rows.get(plan.path(KEY)))
+
+    def test_target_owner_rate_is_pseudonymous_and_atomic(self):
+        self.private = False
+        for n in range(LIMIT_TARGET):
+            self.claims["sub"] = f"fixture_target_reporter_{n}"
+            self.assertEqual(self.submit(), "saved_pending")
+        self.claims["sub"] = "fixture_target_reporter_extra"
+        self.assertEqual(self.submit(), "rate_limited")
+        self.assertIsNone(self.db.rows.get(_paths(KEY, self.claims["sub"], DESIGN)[0]))
+        self.assertEqual(len(self.tokens), LIMIT_TARGET)
+        for path, row in self.db.rows.items():
+            if path[0] == RATE_COLLECTION:
+                self.assertNotIn(OWNER, str(path)+str(row.fields))
+                self.assertNotIn("fixture_target_reporter", str(path)+str(row.fields))
+
+    def test_erased_report_retained_tombstone_never_sends_again(self):
+        self.assertEqual(self.submit(), "completed")
+        report, _, _ = _paths(KEY, UID, DESIGN)
+        del self.db.rows[report]
+        self.assertEqual(self.submit(), "waiting")
+        self.assertEqual(self.submit("recover"), "waiting")
+        self.assertEqual(len(self.posts), 1)
 
     def test_old_prepared_receipt_expires_without_retro_delivery(self):
         self.private = False

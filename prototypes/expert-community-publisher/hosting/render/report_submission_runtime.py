@@ -10,6 +10,7 @@ from preview_mount import PROJECT, preview_claims
 from report_notification_contract import PrivateModerationScope
 from report_private_transport import PrivateReportTransport
 from report_submission_mount import FLAG, make_report_adapter
+from report_submission import OnePrivateTest
 
 RUNTIME = {
     "RENDER": "true",
@@ -63,7 +64,8 @@ def _number(value):
 
 def configured_report_route(env, oauth_token, *, preview_enabled=False,
                             db_factory=Firestore, claims=preview_claims, read_secret=_read_bounded,
-                            make_transport=PrivateReportTransport, local_admission_factory=LocalAdmission):
+                            make_transport=PrivateReportTransport, local_admission_factory=LocalAdmission,
+                            runtime_attestation=None, bounded_body_reader=None, test_plan=None):
     """Only activate after an independently authorized runtime/proxy gate.
 
     All source defaults are off. No credentials or database construction while
@@ -76,7 +78,20 @@ def configured_report_route(env, oauth_token, *, preview_enabled=False,
             or env.get("GOOGLE_CLOUD_PROJECT") != PROJECT
             or any(env.get(k) != v for k,v in RUNTIME.items())
             or any(env.get(k) for k in ("FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST"))
-            or env.get(ATTESTED) != "1" or env.get(NATIVE_ONLY) != "1"):
+            or env.get(ATTESTED) != "1" or env.get(NATIVE_ONLY) != "1"
+            or not callable(runtime_attestation) or not callable(bounded_body_reader)
+            or type(test_plan) is not OnePrivateTest):
+        return None
+
+    # Environment switches are necessary but not evidence. The host has not
+    # wired a trusted runtime attestation or deadline-enforcing reader, so the
+    # deployed router remains dormant even if all switches are set. The future
+    # attestation must cover actual proxy framing (including duplicates lost
+    # by WSGI), worker overlap, client-only path, rules and retention/erasure.
+    try:
+        if runtime_attestation() is not True:
+            return None
+    except Exception:
         return None
 
     def dependencies():
@@ -97,7 +112,8 @@ def configured_report_route(env, oauth_token, *, preview_enabled=False,
 
     try:
         return make_report_adapter(env, activation_attested=True, legacy_ingest_active=False,
-                    dependency_factory=dependencies, admission=local_admission_factory())
+                    dependency_factory=dependencies, admission=local_admission_factory(),
+                    bounded_body_reader=bounded_body_reader, test_plan=test_plan)
     except Exception:
         # A misconfigured deployment stays unavailable; never fall back to
         # direct delivery or log configuration, credentials, or report data.

@@ -4,7 +4,7 @@ import os
 import re
 import sys
 from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener
-from prepare_regular_gallery_workflow import _mint_job_token
+from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
 BRANCH='refs/heads/review/native-owner-allocation-preflight'
 WORKFLOW='alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@'+BRANCH
@@ -17,6 +17,64 @@ HEX=re.compile('[a-f0-9]{64}')
 class Stop(Exception): pass
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
+
+# Standalone copy of the narrowly scoped token mint from frozen main
+# 88999728a8735992caa3015ee1d1711ec394d8ba. No gallery helper imports,
+# no extra credentials, no network until the existing exact workflow gate passes.
+_ACTIONS_HOST = re.compile(r"(?:[a-z0-9-]+\.)+actions\.githubusercontent\.com")
+_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{1,8192}={0,2}")
+def _mint_job_token(env, audience):
+    # Callers must perform their own exact workflow and audience checks before minting.
+    endpoint = env.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+    if not endpoint:
+        raise Stop("oidc-endpoint-missing")
+    phase = "oidc-endpoint-rejected"
+    try:
+        # Reject raw characters urlsplit might otherwise silently strip.
+        if any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in endpoint):
+            raise Stop()
+        base = urlsplit(endpoint)
+        if (len(endpoint) > 4096 or base.scheme != "https" or not _ACTIONS_HOST.fullmatch(base.hostname or "")
+                or base.username is not None or base.password is not None or base.port is not None
+                or "#" in endpoint):
+            raise Stop()
+        phase = "oidc-path-rejected"
+        # GitHub supplies an opaque route. Reject a network-path reference at the start
+        # but do not normalize or interpret any segment of an origin-form path.
+        path = base.path or "/"
+        if not path.startswith("/") or path.startswith("//"):
+            raise Stop()
+        phase = "oidc-query-rejected"
+        if any(key == "audience" for key, _ in parse_qsl(base.query, max_num_fields=16)):
+            raise Stop()
+        credential = env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        if not credential:
+            raise Stop("oidc-credential-missing")
+        phase = "oidc-credential-rejected"
+        if not _TOKEN.fullmatch(credential):
+            raise Stop()
+        query = (base.query + "&" if base.query else "") + "audience=" + quote(audience, safe="")
+        url = urlunsplit((base.scheme, base.netloc, path, query, ""))
+        req = Request(url, method="GET", headers={"Authorization": "Bearer " + credential,
+                                                  "Accept": "application/json", "Cache-Control": "no-store"})
+        if req.type != "https" or req.host != base.netloc or req.selector != f"{path}?{query}":
+            raise Stop("oidc-path-rejected")
+        phase = "oidc-transport"
+        with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=4) as reply:
+            phase = "oidc-response"
+            if reply.status != 200 or reply.geturl() != url or reply.headers.get_content_type() != "application/json":
+                raise Stop()
+            raw = reply.read(16_385)
+        if not 1 <= len(raw) <= 16_384:
+            raise Stop()
+        token = json.loads(raw)["value"]
+        if type(token) is not str or not 1 <= len(token) <= 8192:
+            raise Stop()
+        return token
+    except Stop:
+        raise
+    except Exception:
+        raise Stop(phase) from None
 
 def need(ok):
     if not ok: raise Stop()

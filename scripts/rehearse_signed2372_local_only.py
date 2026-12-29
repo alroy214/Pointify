@@ -48,7 +48,41 @@ def command(args, *, check=True, timeout=30):
 
 def adb(*args):
     require(SERIAL is not None, "single-emulator-unconfirmed")
+    # Guard every input, including keyboard and slider commands, not just tap helpers.
+    if args[:2] == ("shell", "input"):
+        offline()
+        foreground()
     return command(("adb", "-s", SERIAL, *args))[0]
+
+
+def forwarding_default(routes):
+    nonforwarding = {"unreachable", "prohibit", "blackhole", "throw"}
+    defaults = {"default", "0.0.0.0/0", "::/0"}
+    for line in routes.splitlines():
+        words = line.split()
+        if not words or words[0] in nonforwarding:
+            continue
+        # A route may be prefixed by its explicit type, e.g. unicast default.
+        if words[0] in defaults or (len(words) > 1 and words[1] in defaults):
+            return True
+    return False
+
+
+def only_loopback_up(links):
+    names = []
+    for line in links.splitlines():
+        if not line.strip():
+            continue
+        match = re.match(r"^\s*\d+:\s+([^:\s]+):\s+<[^>]+>", line)
+        if match is None:
+            return False
+        names.append(match.group(1))
+    return names == ["lo"]
+
+
+def no_active_default(connectivity):
+    values = re.findall(r"(?mi)^\s*Active default network:\s*(\S+)\s*$", connectivity)
+    return len(values) == 1 and values[0].lower() in {"none", "null"}
 
 
 def offline():
@@ -58,8 +92,43 @@ def offline():
             "wifi-not-off")
     require(adb("shell", "settings", "get", "global", "mobile_data").strip() == "0",
             "data-not-off")
-    require(not adb("shell", "ip", "route", "show", "default").strip(),
-            "default-network-route-present")
+    for family in ("-4", "-6"):
+        routes = adb("shell", "ip", family, "route", "show", "table", "all")
+        require(not forwarding_default(routes), "default-network-route-present-" + family)
+    # No live non-loopback interface, including Ethernet, VPN/TUN, or a host bridge.
+    # Even a route to a non-default destination must not escape the emulator.
+    require(only_loopback_up(adb("shell", "ip", "-o", "link", "show", "up")),
+            "nonloopback-interface-up-or-unconfirmed")
+    require(no_active_default(adb("shell", "dumpsys", "connectivity")),
+            "active-default-network-or-unconfirmed")
+    require(adb("shell", "settings", "get", "secure", "always_on_vpn_app").strip() == "null",
+            "always-on-vpn-present-or-unconfirmed")
+
+
+def package_absent(listing):
+    names = listing.splitlines()
+    return bool(names) and "package:android" in names and all(
+        re.fullmatch(r"package:[A-Za-z0-9_.]+", line) for line in names
+    ) and "package:" + PACKAGE not in names
+
+
+def resumed_pointify(activities):
+    records = re.findall(
+        r"(?m)^\s*(?:topResumedActivity|mResumedActivity)\s*[:=]\s*(.*?)\s*$", activities
+    )
+    live = [record for record in records if record != "null"]
+    target = re.escape(PACKAGE + "/com.alroy.pointify.MainActivity")
+    # Agree across all reported resumed records; a native node behind another
+    # activity or another resumed task must never qualify as foreground.
+    return bool(live) and all(
+        re.match(r"^ActivityRecord\{[^\s{}]+\s+u0\s+" + target + r"(?:\s|\})", record)
+        for record in live
+    )
+
+
+def foreground():
+    require(resumed_pointify(adb("shell", "dumpsys", "activity", "activities")),
+            "pointify-foreground-resumed-unconfirmed")
 
 
 def verify_apk(apk, apksigner):
@@ -117,8 +186,10 @@ def action(root, caption):
 
 def body():
     offline()
+    foreground()
     adb("shell", "uiautomator", "dump", "--compressed", "/sdcard/stage1-local.xml")
     raw = adb("shell", "cat", "/sdcard/stage1-local.xml")
+    foreground()
     require(len(raw) <= 512000, "ui-tree-size")
     root = ET.fromstring(raw)
     require(native(root), "pointify-ui-unconfirmed")
@@ -141,7 +212,6 @@ def observe(predicate, reason, seconds=25):
 def touch(node, *, long=False):
     l, t, r, b = box(node)
     x, y = str((l + r) // 2), str((t + b) // 2)
-    offline()
     if long:
         adb("shell", "input", "swipe", x, y, x, y, "760")
     else:
@@ -152,7 +222,6 @@ def touch(node, *, long=False):
 def scroll(direction):
     # The exact editor detail Column starts after the 16dp horizontal padding.
     start, end = (1420, 910) if direction == "down" else (910, 1420)
-    offline()
     adb("shell", "input", "swipe", "20", str(start), "20", str(end), "420")
     time.sleep(.4)
 
@@ -276,6 +345,76 @@ def verify_recipe():
     print("native-local-vector-readback=exact-shape-colors-five-slider-values", flush=True)
 
 
+def exact(root, key, value):
+    return [n for n in native(root) if n.get(key) == value]
+
+
+def direct_button(root, key, value):
+    nodes = exact(root, key, value)
+    require(len(nodes) <= 1, "duplicate-card-witness")
+    if len(nodes) != 1:
+        return None
+    node = nodes[0]
+    return node if node.get("clickable") == "true" and node.get("enabled") == "true" else None
+
+
+def library_context(root):
+    # StudioLibraryScreen has a Pointers heading, Edit new cursor control and
+    # selected MyDesigns tab. All/Favorites/Home/editor are not this context.
+    headers = [n for n in exact(root, "text", "Pointers")
+               if n.get("clickable") != "true"]
+    tab = action(root, "My designs")
+    return (len(headers) == 1 and tab is not None and tab.get("selected") == "true"
+            and action(root, "Edit new cursor") is not None
+            and action(root, "Save") is None and not find(root, "Save your design")
+            and not exact(root, "text", "Make it yours"))
+
+
+def empty_library(root):
+    return (library_context(root) and len(exact(root, "text", "Nothing here yet")) == 1
+            and len(exact(root, "text", "Save a pointer from Customize or import a design.")) == 1
+            and not any(n.get("content-desc", "").startswith("Choose ") for n in native(root)))
+
+
+def named_card(root):
+    if not library_context(root) or exact(root, "text", "Nothing here yet"):
+        return None
+    # PointerTile source: image button Choose <name>, separately clickable
+    # title, overflow Actions for <name>, and named favorite in the tile footer.
+    # Demand one persisted card (the library was previously empty), not a title
+    # in an editor draft/dialog or a label elsewhere on screen.
+    choices = [n for n in native(root) if n.get("content-desc", "").startswith("Choose ")]
+    require(len(choices) <= 1, "unexpected-library-card-count")
+    choose = direct_button(root, "content-desc", "Choose " + TITLE)
+    name = direct_button(root, "text", TITLE)
+    menu = direct_button(root, "content-desc", "Actions for " + TITLE)
+    favorites = [direct_button(root, "content-desc", caption) for caption in
+                 ("Favorite " + TITLE, "Remove " + TITLE + " from favorites")]
+    favorites = [node for node in favorites if node is not None]
+    require(len(favorites) <= 1, "ambiguous-favorite-witness")
+    if choose is None or name is None or menu is None or len(favorites) != 1:
+        return None
+    favorite = favorites[0]
+    require(len({choose, name, menu, favorite}) == 4 and choices == [choose],
+            "distinct-card-context-unconfirmed")
+    cl, ct, cr, cb = box(choose)
+    ml, mt, mr, mb = box(menu)
+    nl, nt, nr, nb = box(name)
+    fl, ft, fr, fb = box(favorite)
+    require(cl <= ml < mr <= cr and ct <= mt < mb <= cb
+            and cl - 16 <= nl < nr <= cr + 16 and cl - 16 <= fl < fr <= cr + 16
+            and nt >= cb - 8 and ft >= cb - 8 and nr <= fl + 8
+            and max(nt, ft) < min(nb, fb) and max(nt, ft) - cb <= 80,
+            "named-card-geometric-context-unconfirmed")
+    return choose
+
+
+def editor_context(root):
+    return (len(exact(root, "text", "Make it yours")) == 1
+            and action(root, "Save") is not None and not library_context(root)
+            and not find(root, "Save your design"))
+
+
 def open_library():
     root = body()
     options = [n for n in find(root, "Pointers") if n.get("clickable") == "true"]
@@ -285,10 +424,13 @@ def open_library():
     observe(lambda tree: True if action(tree, "Edit new cursor") is not None else None,
             "library-unconfirmed")
     tap_caption("My designs")
+    observe(lambda tree: True if library_context(tree) else None, "my-designs-context-unconfirmed")
 
 
 def launch():
+    offline()
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.alroy.pointify.MainActivity")
+    foreground()
     observe(lambda root: True if native(root) else None, "launcher-unconfirmed")
 
 
@@ -304,8 +446,9 @@ def exercise(apk, apksigner):
             and re.fullmatch(r"emulator-[0-9]+", devices[0][0]), "single-emulator-unconfirmed")
     SERIAL = devices[0][0]
     require(adb("shell", "getprop", "ro.kernel.qemu").strip() == "1", "not-an-emulator")
-    pm, rc = command(("adb", "-s", SERIAL, "shell", "pm", "path", PACKAGE), check=False)
-    require(rc == 1 and not pm.strip(), "existing-installation-refused")
+    require(adb("shell", "am", "get-current-user").strip() == "0", "current-user-not-zero")
+    require(package_absent(adb("shell", "pm", "list", "packages", "--user", "0")),
+            "fresh-package-absence-unconfirmed")
     adb("shell", "wm", "size", "1080x1920")
     adb("shell", "wm", "density", "320")
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
@@ -324,8 +467,9 @@ def exercise(apk, apksigner):
     print("stage1: signed2372 exact installed; offline; fresh emulator", flush=True)
     launch()
     open_library()
-    require(not find(body(), TITLE), "fixture-already-present")
+    require(empty_library(body()), "fresh-my-designs-not-proven-empty")
     tap_caption("Edit new cursor")
+    observe(lambda tree: True if editor_context(tree) else None, "new-editor-context-unconfirmed")
     tap_caption(SHAPE)
     set_color("Fill", FILL)
     set_color("Outline", OUTLINE)
@@ -343,9 +487,10 @@ def exercise(apk, apksigner):
     adb("shell", "am", "force-stop", PACKAGE)
     launch()
     open_library()
-    row = locate(lambda tree: action(tree, TITLE), "named-saved-card-absent")
+    row = observe(named_card, "unique-named-saved-card-absent")
+    print("stage1: exact named tile in selected My designs; editor Save absent before choose", flush=True)
     touch(row)
-    observe(lambda tree: True if action(tree, "Save") is not None else None, "saved-editor-not-open")
+    observe(lambda tree: True if editor_context(tree) else None, "saved-editor-not-open")
     verify_recipe()
     offline()
     adb("shell", "am", "force-stop", PACKAGE)
@@ -375,7 +520,55 @@ def self_test():
     bar.set("enabled", "true")
     value.set("text", "2.0")
     require(geometry(root, "Outline width", GEOMETRY[0][2])[1] != 3.0, "fixture-mismatch")
-    print("stage1 synthetic locator contract passed; no emulator or remote access", flush=True)
+    require(not forwarding_default("local 127.0.0.1 dev lo table local\nunreachable default table 97"),
+            "fixture-no-forwarding-default")
+    require(forwarding_default("default via 10.0.2.2 dev eth0 table 100"), "fixture-ipv4-default")
+    require(forwarding_default("unicast ::/0 dev tun0 table 101"), "fixture-ipv6-default")
+    require(only_loopback_up("1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536"), "fixture-loopback")
+    require(not only_loopback_up("1: lo: <UP> mtu 65536\n2: eth0: <UP> mtu 1500"), "fixture-ethernet")
+    require(not only_loopback_up("1: lo: <UP> mtu 65536\n3: tun0: <UP> mtu 1500"), "fixture-vpn")
+    require(not only_loopback_up(""), "fixture-link-unconfirmed")
+    require(no_active_default("Active default network: none\n"), "fixture-no-active-network")
+    require(not no_active_default("Active default network: 100\n"), "fixture-active-network")
+    require(package_absent("package:android\npackage:com.alroy.pointify.preview.other\n"), "fixture-fresh")
+    require(not package_absent("package:android\npackage:" + PACKAGE + "\n"), "fixture-installed")
+    require(not package_absent(""), "fixture-package-list-unconfirmed")
+    resumed = "topResumedActivity=ActivityRecord{ab123 u0 " + PACKAGE + "/com.alroy.pointify.MainActivity t42}"
+    require(resumed_pointify(resumed), "fixture-resumed")
+    require(not resumed_pointify(resumed.replace("u0", "u10")), "fixture-wrong-user")
+    require(not resumed_pointify(resumed + "\nmResumedActivity: ActivityRecord{ac456 u0 com.android.settings/.Settings t43}"),
+            "fixture-other-resumed-activity")
+    require(not resumed_pointify(""), "fixture-resumed-unconfirmed")
+    root = ET.Element("hierarchy")
+    node("Pointers", "android.widget.TextView", "[20,100][500,150]")
+    node("My designs", "android.widget.Button", "[20,160][350,230]", clickable="true", selected="true")
+    node("Edit new cursor", "android.widget.Button", "[350,160][800,230]", clickable="true")
+    empty = node("Nothing here yet", "android.widget.TextView", "[20,250][500,300]")
+    hint = node("Save a pointer from Customize or import a design.", "android.widget.TextView", "[20,305][900,360]")
+    require(empty_library(root), "fixture-empty-my-designs")
+    root.remove(empty)
+    root.remove(hint)
+    choose = node("", "android.widget.Button", "[20,400][500,650]", clickable="true",
+                  **{"content-desc": "Choose " + TITLE})
+    node(TITLE, "android.widget.Button", "[20,660][400,720]", clickable="true")
+    node("", "android.widget.Button", "[420,410][490,490]", clickable="true",
+         **{"content-desc": "Actions for " + TITLE})
+    node("", "android.widget.Button", "[420,660][490,720]", clickable="true",
+         **{"content-desc": "Favorite " + TITLE})
+    require(named_card(root) is choose, "fixture-unique-card")
+    require(not empty_library(root), "fixture-no-longer-empty")
+    draft = node("Save", "android.widget.Button", "[20,750][500,810]", clickable="true")
+    require(named_card(root) is None, "fixture-editor-draft-rejected")
+    root.remove(draft)
+    extra = node("", "android.widget.Button", "[520,400][1000,650]", clickable="true",
+                 **{"content-desc": "Choose Other"})
+    try:
+        named_card(root)
+        raise AssertionError("multiple cards accepted")
+    except Stop:
+        pass
+    root.remove(extra)
+    print("stage1 synthetic locator and safety contract passed; no emulator or remote access", flush=True)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ GEOMETRY = (("Outline width", 3.0, r"[0-4]\.[0-9](?:\s*dp)?"),
             ("Vertical", 50.0, r"[0-9]{1,3}%"))
 BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 SERIAL = None
+INITIAL_UNKNOWN_PHONES = frozenset()
 
 
 class Stop(RuntimeError):
@@ -130,7 +131,7 @@ def mobile_observation(snapshot):
 
 def radio_observation(registry, report=False):
     # API35 TelephonyRegistry exposes current per-phone state before its history logs.
-    # Require a real radio-off/disconnected notification, not a missing/unavailable one.
+    # Observe per-phone cache separately from the actual global radio power.
     require(0 < len(registry) <= 4000000, "telephony-registry-size")
     sections = registry.split("last known state:")
     require(len(sections) == 2 and "local logs:" in sections[1], "telephony-registry-layout")
@@ -147,12 +148,43 @@ def radio_observation(registry, report=False):
             print("stage1-registry-pattern-unconfirmed=phone/radio/user/connection-counts:"
                   + ",".join(map(str, counts)), flush=True)
         raise Stop("telephony-registry-fields-unconfirmed")
-    return radio[0], user, data, phones
+    # AOSP API35 TelephonyRegistry starts the state at DATA_UNKNOWN and the
+    # precise-data map empty (L748/771, L866/889). It changes the aggregate on
+    # a precise-data notification (L2202-2307), not merely on airplane mode.
+    # Parse the cache in each phone's own section; no values or IDs leave logs.
+    starts = list(re.finditer(r"(?m)^[ \t]*Phone Id=[ \t]*([0-9]{1,2})[ \t]*$", current))
+    caches = []
+    for i, start in enumerate(starts):
+        section = current[start.end():starts[i+1].start() if i+1 < len(starts) else len(current)]
+        fields = re.findall(r"(?m)^[ \t]*mPreciseDataConnectionStates=(.*)$", section)
+        require(len(fields) == 1 and bool(fields[0].strip()), "telephony-precise-cache-unconfirmed")
+        # Bind the connection and user field to the same phone section.
+        require(len(re.findall(r"(?m)^[ \t]*mDataConnectionState=", section)) == 1
+                and len(re.findall(r"(?m)^[ \t]*mUserMobileDataState=", section)) == 1,
+                "telephony-phone-field-binding-unconfirmed")
+        caches.append(fields[0].strip() == "{}")
+    return radio[0], user, data, phones, caches
 
 
-def radio_off(observation):
-    radio, user, data, _ = observation
-    return radio == "0" and all(v == "false" for v in user) and all(v == "0" for v in data)
+def initial_unknown_phones(observation, provisioned):
+    _, _, data, phones, caches = observation
+    if provisioned != "0" or not all(caches):
+        return frozenset()
+    # Freeze the entire exact initial phone set, not a subset/moving target.
+    return frozenset(phones) if all(v == "-1" for v in data) else frozenset()
+
+
+def radio_off(observation, initial=frozenset(), provisioned=None):
+    radio, user, data, phones, caches = observation
+    if radio != "0" or not all(v == "false" for v in user) or not all(caches):
+        return False
+    if all(v == "0" for v in data):
+        return True
+    # UNKNOWN remains UNKNOWN. It may be an initial cache sentinel only on
+    # the same explicitly unprovisioned fresh emulator; independent service
+    # and kernel/ConnectivityService witnesses MUST also pass before action.
+    return (bool(initial) and provisioned == "0" and frozenset(phones) == initial
+            and all(v in {"0", "-1"} for v in data))
 
 
 def service_data_off(phone_dump, phone_ids, report=False):
@@ -165,9 +197,11 @@ def service_data_off(phone_dump, phone_ids, report=False):
                          r"[ \t]+isDataEnabled\(mms\)=(true|false)[ \t]*\n"
                          r"[ \t]+isUserDataEnabled=(true|false)[ \t]*$", phone_dump)
     headers = re.findall(r"(?m)^[ \t]*DataSettingsManager-[^\r\n]*:", phone_dump)
-    if not (len(headers) == len(matches) == len(phone_ids) and {m[0] for m in matches} == set(phone_ids)):
+    expected = len(phone_ids) if phone_ids is not None else 0
+    if not (phone_ids is not None and len(headers) == len(matches) == expected
+            and {m[0] for m in matches} == set(phone_ids)):
         if report:
-            print("stage1-service-pattern-unconfirmed=phones:" + str(len(phone_ids))
+            print("stage1-service-pattern-unconfirmed=phones:" + str(expected)
                   + ";headers:" + str(len(headers)) + ";records:" + str(len(matches)), flush=True)
         raise Stop("telephony-service-fields-unconfirmed")
     off = all(m[1:] == ("false",) * 4 for m in matches)
@@ -179,18 +213,29 @@ def service_data_off(phone_dump, phone_ids, report=False):
 
 
 def prepare_offline():
+    global INITIAL_UNKNOWN_PHONES
     # Called only after hosted-runner, single disposable emulator, user 0 and absent
     # app have been verified. Never run these settings edits on a physical device.
+    try:
+        before = mobile_settings()
+    except (Stop, subprocess.TimeoutExpired):
+        # Unknown keys cannot safely be written; still gather every other
+        # read-only witness for the same diagnostic, then stop before changes.
+        report_offline(*offline_observations())
+        raise Stop("mobile-before-unconfirmed") from None
+    print("stage1-mobile-before=" + mobile_observation(before), flush=True)
+    try:
+        initial_radio = radio_observation(adb("shell", "dumpsys", "telephony.registry"), report=True)
+        INITIAL_UNKNOWN_PHONES = initial_unknown_phones(initial_radio, before[1])
+        print("stage1-initial-unknown-phones=" + str(len(INITIAL_UNKNOWN_PHONES)), flush=True)
+    except (Stop, subprocess.TimeoutExpired):
+        INITIAL_UNKNOWN_PHONES = frozenset()
+        print("stage1-initial-unknown-phones=unconfirmed", flush=True)
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
     adb("shell", "svc", "wifi", "disable")
-    before = mobile_settings()
-    print("stage1-mobile-before=" + mobile_observation(before), flush=True)
     adb("shell", "svc", "data", "disable")
-    # API35 GlobalSettingsHelper uses suffixed keys on multiple SIMs; the async
-    # service command alone can leave the base key absent/stale. Explicitly disable
-    # the real emulator settings, including existing per-subscription keys and the
-    # provisioning data setting (do not alter provisioning state itself). This is
-    # only a prerequisite; radio, service, connection and route witnesses follow.
+    # Explicit actual setting writes in the disposable emulator only. The
+    # service, radio, cache and all transport witnesses still must agree.
     keys = set(before[0]) | set(mobile_rows(adb("shell", "settings", "list", "global")))
     for key in sorted(keys):
         adb("shell", "settings", "put", "global", key, "0")
@@ -198,44 +243,80 @@ def prepare_offline():
     adb("shell", "svc", "data", "disable")
     end = time.monotonic() + 25
     while True:
-        try:
-            offline()
-            print("stage1-mobile-after=" + mobile_observation(mobile_settings()), flush=True)
-            print("stage1-telephony=service-data-false-radio-off-all-phones-disconnected", flush=True)
+        status, details = offline_observations()
+        if all(v == "pass" for v in status.values()):
+            report_offline(status, details)
             return
+        if time.monotonic() >= end:
+            report_offline(status, details)
+            raise Stop("offline-witnesses-unconfirmed")
+        time.sleep(.5)
+
+
+def no_current_networks(connectivity):
+    # AOSP ConnectivityService dumps all current network agents under this
+    # heading before its status/request sections. No agent, including a
+    # non-default VPN, may be reported; unknown layout is not proof of absence.
+    sections = re.findall(r"(?ms)^([ \t]*)Current Networks:[ \t]*\n"
+                          r"(.*?)^\1(?:Status for known UIDs|Network Requests):[ \t]*$",
+                          connectivity)
+    return len(sections) == 1 and not sections[0][1].strip()
+
+
+def offline_observations():
+    # Complete one bounded, read-only observation pass even if an early gate
+    # fails. An error is not a pass; never do app input/install from this helper.
+    status, details = {}, {}
+    def check(name, read, predicate=bool):
+        try:
+            value = read()
+            status[name] = "pass" if predicate(value) else "fail"
+            return value
         except Stop as exc:
-            if time.monotonic() >= end:
-                raise Stop(str(exc)) from None
-            time.sleep(.5)
+            # Reasons emitted by these read-only helpers are fixed literals.
+            status[name] = "unconfirmed:" + str(exc)
+        except subprocess.TimeoutExpired:
+            status[name] = "unconfirmed:timeout"
+        return None
+
+    check("airplane", lambda: adb("shell", "settings", "get", "global", "airplane_mode_on").strip(),
+          lambda v: v == "1")
+    check("wifi", lambda: adb("shell", "settings", "get", "global", "wifi_on").strip(),
+          lambda v: v == "0")
+    mobile = check("mobile", mobile_settings, mobile_settings_off)
+    if mobile is not None:
+        details["mobile"] = mobile_observation(mobile)
+    radio = check("radio-cache", lambda: radio_observation(adb("shell", "dumpsys", "telephony.registry")),
+                  lambda v: radio_off(v, INITIAL_UNKNOWN_PHONES, mobile[1] if mobile else None))
+    if radio is not None:
+        details["radio"] = ("power:" + radio[0] + ";user-data:" + ",".join(radio[1])
+                            + ";connection:" + ",".join(radio[2])
+                            + ";cache-empty:" + ",".join(str(v).lower() for v in radio[4]))
+    check("phone-service", lambda: service_data_off(adb("shell", "dumpsys", "phone"),
+          radio[3] if radio else None, report=True))
+    for family in ("-4", "-6"):
+        check("route" + family, lambda family=family: adb("shell", "ip", family, "route", "show", "table", "all"),
+              lambda v: not forwarding_default(v))
+    check("links", lambda: adb("shell", "ip", "-o", "link", "show", "up"), only_loopback_up)
+    connectivity = check("default-network", lambda: adb("shell", "dumpsys", "connectivity"), no_active_default)
+    check("current-networks", lambda: connectivity,
+          lambda v: v is not None and no_current_networks(v))
+    check("vpn", lambda: adb("shell", "settings", "get", "secure", "always_on_vpn_app").strip(),
+          lambda v: v == "null")
+    return status, details
+
+
+def report_offline(status, details):
+    print("stage1-offline=" + ";".join(k + "=" + v for k, v in status.items()), flush=True)
+    for key, value in details.items():
+        print("stage1-offline-" + key + "=" + value, flush=True)
 
 
 def offline():
-    require(adb("shell", "settings", "get", "global", "airplane_mode_on").strip() == "1",
-            "airplane-mode-not-on")
-    require(adb("shell", "settings", "get", "global", "wifi_on").strip() == "0",
-            "wifi-not-off")
-    mobile = mobile_settings()
-    if not mobile_settings_off(mobile):
-        print("stage1-mobile-unconfirmed=" + mobile_observation(mobile), flush=True)
-        raise Stop("data-not-off")
-    radio = radio_observation(adb("shell", "dumpsys", "telephony.registry"), report=True)
-    if not radio_off(radio):
-        print("stage1-radio-unconfirmed=power:" + radio[0] + ";user-data:" + ",".join(radio[1])
-              + ";connection:" + ",".join(radio[2]), flush=True)
-        raise Stop("telephony-radio-or-data-not-off")
-    require(service_data_off(adb("shell", "dumpsys", "phone"), radio[3], report=True),
-            "telephony-service-data-not-off")
-    for family in ("-4", "-6"):
-        routes = adb("shell", "ip", family, "route", "show", "table", "all")
-        require(not forwarding_default(routes), "default-network-route-present-" + family)
-    # No live non-loopback interface, including Ethernet, VPN/TUN, or a host bridge.
-    # Even a route to a non-default destination must not escape the emulator.
-    require(only_loopback_up(adb("shell", "ip", "-o", "link", "show", "up")),
-            "nonloopback-interface-up-or-unconfirmed")
-    require(no_active_default(adb("shell", "dumpsys", "connectivity")),
-            "active-default-network-or-unconfirmed")
-    require(adb("shell", "settings", "get", "secure", "always_on_vpn_app").strip() == "null",
-            "always-on-vpn-present-or-unconfirmed")
+    status, details = offline_observations()
+    if not all(v == "pass" for v in status.values()):
+        report_offline(status, details)
+        raise Stop("offline-witnesses-unconfirmed")
 
 
 def package_absent(listing):
@@ -726,7 +807,7 @@ def self_test():
     require(mobile_settings_off(({"mobile_data": "0", "mobile_data1": "0"}, "0", "0")),
             "fixture-mobile-all-off")
     registry = ("last known state:\n Phone Id=0\n mUserMobileDataState= false\n"
-                " mDataConnectionState=0\n mRadioPowerState=0\nlocal logs:\n")
+                " mDataConnectionState=0\n mPreciseDataConnectionStates={}\n mRadioPowerState=0\nlocal logs:\n")
     require(radio_off(radio_observation(registry)), "fixture-radio-off")
     for old, new in (("mRadioPowerState=0", "mRadioPowerState=1"),
                      ("mRadioPowerState=0", "mRadioPowerState=2"),
@@ -734,6 +815,25 @@ def self_test():
                      ("mDataConnectionState=0", "mDataConnectionState=2"),
                      ("mUserMobileDataState= false", "mUserMobileDataState= true")):
         require(not radio_off(radio_observation(registry.replace(old, new))), "fixture-radio-not-off")
+    initial_registry = registry.replace("mDataConnectionState=0", "mDataConnectionState=-1")
+    initial_observation = radio_observation(initial_registry)
+    initial = initial_unknown_phones(initial_observation, "0")
+    require(initial == {"0"}, "fixture-initial-unknown")
+    require(not initial_unknown_phones(initial_observation, "1"), "fixture-provisioned-no-initial")
+    require(not radio_off(initial_observation, initial, "1"), "fixture-provisioned-unknown")
+    require(not radio_off(initial_observation, initial, "null"), "fixture-provisioning-unconfirmed")
+    require(not radio_off(initial_observation, {"1"}, "0"), "fixture-phone-set-changed")
+    require(radio_off(initial_observation, initial, "0"), "fixture-initial-radio-cache-only")
+    require(not radio_off(radio_observation(initial_registry.replace("{}", "{active}")), initial, "0"),
+            "fixture-active-precise-cache")
+    require(not radio_off(radio_observation(initial_registry.replace("mRadioPowerState=0", "mRadioPowerState=1")),
+                          initial, "0"), "fixture-initial-radio-on")
+    require(not radio_off(radio_observation(initial_registry.replace("mDataConnectionState=-1", "mDataConnectionState=2")),
+                          initial, "0"), "fixture-active-data")
+    require(no_current_networks("Current Networks:\n\nStatus for known UIDs:\n"), "fixture-no-network-agents")
+    require(not no_current_networks("Current Networks:\n NetworkAgentInfo [VPN]\nStatus for known UIDs:\n"),
+            "fixture-active-nondefault-network")
+    require(not no_current_networks("Current Networks:\n"), "fixture-network-layout-unconfirmed")
     service = ("DataSettingsManager-0:\n  mIsDataEnabled=false\n  isDataEnabled(internet)=false\n"
                "  isDataEnabled(mms)=false\n  isUserDataEnabled=false\n")
     require(service_data_off(service, ["0"]), "fixture-service-off")
@@ -742,6 +842,7 @@ def self_test():
     for malformed, fn in (("mobile_data=0\nmobile_data=1\n", mobile_rows),
                           ("mobile_data=unknown\n", mobile_rows),
                           (registry.replace("mRadioPowerState=0", ""), radio_observation),
+                          (registry.replace("mPreciseDataConnectionStates={}", ""), radio_observation),
                           (registry + "last known state:", radio_observation),
                           (registry.replace("mDataConnectionState=0", "mDataConnectionState=0\nmDataConnectionState=bad"), radio_observation),
                           (service + "DataSettingsManager-0:\n", lambda raw: service_data_off(raw, ["0"])),
@@ -751,6 +852,51 @@ def self_test():
             raise AssertionError("unconfirmed mobile/telephony fixture accepted")
         except Stop:
             pass
+    # Exercise the full gate together, rather than only individual predicates.
+    # Stub all ADB reads locally; no actual commands, account or network.
+    saved_adb, saved_initial = globals()["adb"], globals()["INITIAL_UNKNOWN_PHONES"]
+    response = {
+        ("shell", "settings", "get", "global", "airplane_mode_on"): "1",
+        ("shell", "settings", "get", "global", "wifi_on"): "0",
+        ("shell", "settings", "list", "global"): "mobile_data=0\n",
+        ("shell", "settings", "get", "global", "mobile_data"): "0",
+        ("shell", "settings", "get", "global", "device_provisioned"): "0",
+        ("shell", "settings", "get", "global", "device_provisioning_mobile_data_enabled"): "0",
+        ("shell", "dumpsys", "telephony.registry"): initial_registry,
+        ("shell", "dumpsys", "phone"): service,
+        ("shell", "ip", "-4", "route", "show", "table", "all"): "local 127.0.0.1 dev lo",
+        ("shell", "ip", "-6", "route", "show", "table", "all"): "",
+        ("shell", "ip", "-o", "link", "show", "up"): "1: lo: <LOOPBACK,UP,LOWER_UP>",
+        ("shell", "dumpsys", "connectivity"): "Active default network: none\nCurrent Networks:\n\nNetwork Requests:\n",
+        ("shell", "settings", "get", "secure", "always_on_vpn_app"): "null",
+    }
+    read_calls = []
+    def fake_adb(*args):
+        read_calls.append(args)
+        return response[args]
+    try:
+        globals()["adb"] = fake_adb
+        globals()["INITIAL_UNKNOWN_PHONES"] = initial
+        outcomes, _ = offline_observations()
+        require(len(outcomes) == 11 and all(v == "pass" for v in outcomes.values()),
+                "fixture-aggregate-initial-unknown-all-other-witnesses")
+        response[("shell", "settings", "get", "global", "airplane_mode_on")] = "0"
+        response[("shell", "dumpsys", "phone")] = service.replace("isDataEnabled(mms)=false", "isDataEnabled(mms)=true")
+        response[("shell", "ip", "-6", "route", "show", "table", "all")] = "default dev tun0"
+        response[("shell", "settings", "get", "secure", "always_on_vpn_app")] = "unexpected"
+        read_calls.clear()
+        outcomes, _ = offline_observations()
+        require(all(outcomes[k] == "fail" for k in ("airplane", "phone-service", "route-6", "vpn"))
+                and len(read_calls) == len(response), "fixture-aggregate-all-unsafe-gates")
+        try:
+            offline()
+            raise AssertionError("aggregate unsafe transport accepted")
+        except Stop as exc:
+            require(str(exc) == "offline-witnesses-unconfirmed", "fixture-aggregate-stop")
+    finally:
+        globals()["adb"] = saved_adb
+        globals()["INITIAL_UNKNOWN_PHONES"] = saved_initial
+
     require(package_absent("package:android\npackage:com.alroy.pointify.preview.other\n"), "fixture-fresh")
     require(not package_absent("package:android\npackage:" + PACKAGE + "\n"), "fixture-installed")
     require(not package_absent(""), "fixture-package-list-unconfirmed")

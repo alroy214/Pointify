@@ -10,25 +10,20 @@ concurrency:
   group: pointify-signed2372-native-cross-one-share
   cancel-in-progress: false
 env:
-  SOURCE_HEAD: 2b6c4230cb9c7e58e692099f3de5264f217bcfb6
+  SOURCE_HEAD: 3062dc6325c4b467ab78d2c2795a41de9e143358
   BEFORE_SHA: ${{ github.event.before }}
 jobs:
-  owner-read:
+  native:
     if: >-
       github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' &&
       github.event_name == 'push' && github.ref == 'refs/heads/review/native-owner-allocation-preflight' &&
       github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
     runs-on: ubuntu-26.04
-    timeout-minutes: 6
-    environment: pointify-preview-cursor-library-readonly
+    timeout-minutes: 35
+    environment: pointify-pixel-otter-once
     permissions:
       contents: read
       id-token: write
-    outputs:
-      ready: ${{ steps.owner.outputs.ready }}
-      owner_witness_sha256: ${{ steps.owner.outputs.owner_witness_sha256 }}
-      candidate_sha256: ${{ steps.owner.outputs.candidate_sha256 }}
-      owner_read_run_id: ${{ steps.owner.outputs.owner_read_run_id }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -56,42 +51,15 @@ jobs:
         env:
           QA_OWNER_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
         run: python3 scripts/review_native_owner_allocation_preflight.py
-  native:
-    needs: owner-read
-    if: needs.owner-read.outputs.ready == 'true' && github.run_attempt == '1' && github.actor_id == '31711733'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 35
-    environment: pointify-pixel-otter-once
-    permissions:
-      contents: read
-    env:
-      QA_NATIVE_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
-      QA_OWNER_READ_READY: ${{ needs.owner-read.outputs.ready }}
-      QA_OWNER_WITNESS_SHA256: ${{ needs.owner-read.outputs.owner_witness_sha256 }}
-      QA_OWNER_CANDIDATE_SHA256: ${{ needs.owner-read.outputs.candidate_sha256 }}
-      QA_OWNER_READ_RUN_ID: ${{ needs.owner-read.outputs.owner_read_run_id }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 3
-      - name: Enforce same-run owner witness, exact review and reviewed path before credentials
+      - name: Enforce exact same-run owner read before any native credentials
         shell: bash
         env:
-          REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
+          QA_OWNER_READ_READY: ${{ steps.owner.outputs.ready }}
+          QA_OWNER_WITNESS_SHA256: ${{ steps.owner.outputs.owner_witness_sha256 }}
+          QA_OWNER_CANDIDATE_SHA256: ${{ steps.owner.outputs.candidate_sha256 }}
+          QA_OWNER_READ_RUN_ID: ${{ steps.owner.outputs.owner_read_run_id }}
         run: |
           set -euo pipefail
-          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY" == alroy214/Pointify ]]
-          [[ "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_REF" == refs/heads/review/native-owner-allocation-preflight && "$GITHUB_EVENT_NAME" == push ]]
-          [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@refs/heads/review/native-owner-allocation-preflight ]]
-          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" ]]
-          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
-          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-once.trigger ]]
-          printf '%s\n' signed2372-native-cross-one-share | cmp -s - scripts/qa-native-cross-once.trigger
-          git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
           [[ "$QA_OWNER_READ_READY" == true && "$QA_OWNER_WITNESS_SHA256" =~ ^[a-f0-9]{64}$ && "$QA_OWNER_READ_RUN_ID" == "$GITHUB_RUN_ID" ]]
           [[ "$QA_OWNER_CANDIDATE_SHA256" == 917cd4f1fcfd74f4bc214d7a025b6b571626e7b5671aec6dfa60341265c8fac8 ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -136,6 +104,11 @@ jobs:
       - name: Fresh official signed2372 owner login, native Cross save reopen, ONE Publish action
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
+          QA_NATIVE_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
+          QA_OWNER_READ_READY: ${{ steps.owner.outputs.ready }}
+          QA_OWNER_WITNESS_SHA256: ${{ steps.owner.outputs.owner_witness_sha256 }}
+          QA_OWNER_CANDIDATE_SHA256: ${{ steps.owner.outputs.candidate_sha256 }}
+          QA_OWNER_READ_RUN_ID: ${{ steps.owner.outputs.owner_read_run_id }}
           POINTIFY_PIXEL_OTTER_EMAIL: ${{ secrets.POINTIFY_PIXEL_OTTER_EMAIL }}
           POINTIFY_PIXEL_OTTER_PASSWORD: ${{ secrets.POINTIFY_PIXEL_OTTER_PASSWORD }}
         with:

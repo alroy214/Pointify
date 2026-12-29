@@ -393,7 +393,7 @@ jobs:
             sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256";
             adb shell wm size 1920x1200;
             adb shell wm density 240;
-            gradle --offline :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertCanonicalQuickShareTest,com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest";
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertCanonicalQuickShareTest,com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest";
             sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256"
             '
       - name: Require exactly fourteen unskipped synthetic quick-share tests

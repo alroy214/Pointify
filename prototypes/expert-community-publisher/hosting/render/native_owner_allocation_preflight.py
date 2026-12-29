@@ -16,6 +16,7 @@ import json
 import math
 import re
 import struct
+import jwt
 from threading import Lock
 from time import monotonic
 
@@ -27,7 +28,7 @@ from firestore_server import Firestore, Timestamp, gallery_deadline_scope, galle
 from regular_firestore_contract import resolve_regular_links
 from regular_final_contract import _version
 from regular_gallery_github_library import CLAIMS, OWNER_ID, ENVIRONMENT
-from regular_gallery_github_read import _FixedGithubKeys, _reply, _verify
+from regular_gallery_github_read import _BEARER, _FixedGithubKeys, _reply, _verify
 
 ROUTE = '/api/expert/v2/gallery/native-owner-allocation-preflight'
 AUDIENCE = 'urn:pointify:render:preview:native-owner-allocation-preflight:v1'
@@ -35,6 +36,7 @@ BRANCH = 'refs/heads/review/native-owner-allocation-preflight'
 WORKFLOW = 'alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@' + BRANCH
 REQUEST = b'{"schema":1,"purpose":"native-owner-allocation-preflight"}'
 OWNER = '@pixel_otter_0260'
+NATIVE_ENV = 'pointify-pixel-otter-once'
 HEX = re.compile(r'[a-f0-9]{64}')
 GIT = re.compile(r'[a-f0-9]{40}')
 RUN = re.compile(r'[1-9][0-9]{0,18}')
@@ -180,20 +182,44 @@ def read_owner_allocation(db, *, reviewed_alias, candidate_sha256):
     return db.transact(snapshot,read_only=True)
 
 
+def _verify_direct_owner(raw,jwks,required):
+    # GitHub documents job_workflow_ref for jobs using reusable workflows. This is a direct
+    # protected job, so the field may be omitted. If present it must exactly match; every
+    # mandatory identity claim and this optional condition are checked by the signature verifier
+    # against the SAME JWT. Unverified decoding is solely to choose an additional condition.
+    if type(raw) is not str or len(raw)>8192:
+        return False
+    match=_BEARER.fullmatch(raw)
+    if match is None:
+        return False
+    try:
+        untrusted=jwt.decode(match[1],algorithms=['RS256'],options={'verify_signature':False})
+        if 'job_workflow_ref' in untrusted:
+            if untrusted['job_workflow_ref']!=WORKFLOW:
+                return False
+            required=required|{'job_workflow_ref':WORKFLOW}
+    except Exception:
+        return False
+    return _verify(raw,jwks,audience=AUDIENCE,required=required,allow_github_x5t=True)
+
+
 def make_preview_native_owner_allocation(preview_token_supplier, *, enabled=False, reviewed_alias=None,
                                          candidate_sha256=None, reviewed_run_sha=None, reviewed_run_id=None):
-    """Factory only; unmounted by default. Existing read-only GitHub environment, exact new branch,
+    """Factory only; default off. Existing protected native GitHub environment, exact new branch,
     purpose-specific audience and exact owner/run SHA/run ID. Requires explicit platform review of
-    this branch in the existing readonly environment, exact current permissions already sufficient,
+    this branch in the existing native environment; OIDC read occurs before native secret injection.
+    Exact current permissions already sufficient,
     current candidate review, and separate runtime deployment authorization. No new IAM or fallback.
     No request is retried by the caller; process-local guard prevents duplicates within a worker,
     NOT a persistent exactly-once record across process restarts (no write permitted).
     """
     active=(enabled is True and matches(reviewed_alias,ALIAS) and matches(candidate_sha256,HEX)
             and matches(reviewed_run_sha,GIT) and matches(reviewed_run_id,RUN) and callable(preview_token_supplier))
-    # Existing repository/owner/environment/sub/host constraints remain; override ONLY exact
-    # one-purpose branch, workflow ref and event, then narrow to one separately reviewed run.
-    required=CLAIMS|{'ref':BRANCH,'workflow_ref':WORKFLOW,'job_workflow_ref':WORKFLOW,'event_name':'push',
+    # Existing repository/owner/host constraints; exact already protected native environment
+    # parks this one run before OIDC. Only this purpose has native environment+sub, branch/workflow
+    # and exact run pins; no inherited public inventory or native publication authority.
+    required=CLAIMS|{'ref':BRANCH,'workflow_ref':WORKFLOW,'event_name':'push',
+                     'environment':NATIVE_ENV,'sub':CLAIMS['sub'].removesuffix(':environment:'+ENVIRONMENT)+':environment:'+NATIVE_ENV,
                      'actor_id':OWNER_ID,'sha':reviewed_run_sha,'run_id':reviewed_run_id,'run_attempt':'1'}
     lock=Lock(); used=False
     jwks=_FixedGithubKeys() if active else None
@@ -201,7 +227,7 @@ def make_preview_native_owner_allocation(preview_token_supplier, *, enabled=Fals
         nonlocal used
         if not active or env.get('PATH_INFO')!=ROUTE:
             return _reply(start,'404 Not Found',{'status':'not_found'})
-        if not _verify(env.get('HTTP_AUTHORIZATION'),jwks,audience=AUDIENCE,required=required,allow_github_x5t=True):
+        if not _verify_direct_owner(env.get('HTTP_AUTHORIZATION'),jwks,required):
             return _reply(start,'403 Forbidden',{'status':'forbidden'})
         try:
             need(env.get('REQUEST_METHOD')=='POST' and not env.get('QUERY_STRING') and env.get('CONTENT_TYPE')=='application/json'

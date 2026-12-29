@@ -327,13 +327,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: 423ae1eb069b251013a351009339a1631971df78
+          ref: 36e9c93a99a7777434fe45c23b767be9e51b71c7
       - name: Require reviewed source and exact fixture bytes
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == '423ae1eb069b251013a351009339a1631971df78' ]]
+          [[ "$(git rev-parse HEAD)" == '36e9c93a99a7777434fe45c23b767be9e51b71c7' ]]
           sha256sum -c <<'SHA'
-          69b70a0da9ec48df25903caa176580e7404ba16610fb661abdfd4c507f994c28  app/src/communityTablet/androidTest/com/alroy/pointify/ExpertCanonicalQuickShareTest.kt
+          50609be3cf9d22708f5e628282c14795cd1a6ccedb3cd41674bfeac50ec6d6d5  app/src/communityTablet/androidTest/com/alroy/pointify/ExpertCanonicalQuickShareTest.kt
           30bb37e8fab7f18ff0b5f21e30a84750fff7e442437bbd4c3492e1eec73fa20d  app/src/communityTablet/java/com/alroy/pointify/ExpertCanonicalShareUi.kt
           3c0adb521164e2edeedf2c063108bc8044514afc58aaedf6a39b727993355f88  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestGallery.kt
           48fe78766cf3daa055e75753cbf0145062e14ac50c12dae7eba495511b99e721  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestImageTile.kt
@@ -388,13 +388,13 @@ jobs:
           api-level: '35'
           arch: x86_64
           target: google_apis
-          script: |
+          script: >-
             bash -euc '
-              sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256"
-              adb shell wm size 1920x1200
-              adb shell wm density 240
-              gradle --offline :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertCanonicalQuickShareTest,com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest"
-              sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256"
+            sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256";
+            adb shell wm size 1920x1200;
+            adb shell wm density 240;
+            gradle --offline :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertCanonicalQuickShareTest,com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest";
+            sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256"
             '
       - name: Require exactly fourteen unskipped synthetic quick-share tests
         run: |

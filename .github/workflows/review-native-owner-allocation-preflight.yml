@@ -1,16 +1,18 @@
 name: Pointify signed2372 one actual native Cross publication
-# Prior protected attempts exhausted before any Publish. Actual guest witness proves checked Cross; one exact protected one-Share run only.
+# Run7 stopped before login on a public HTTP read; exact public-only witness passed. One exact protected one-Share run, same-run baseline still required.
 on:
   push:
     branches: [review/native-owner-allocation-preflight]
-    paths: [scripts/qa-native-cross-observed-checked-once.trigger]
+    paths: [scripts/qa-native-cross-public-baseline-reviewed-once.trigger]
 permissions:
   contents: read
 concurrency:
   group: pointify-signed2372-native-cross-one-share
   cancel-in-progress: false
 env:
-  SOURCE_HEAD: 40116d05c49e1a6ca80a142ea10916df71bd9a2a
+  SOURCE_HEAD: 4517e585c6fad0f0ba1ff485d76a040ed89a7b67
+  PUBLIC_WORKFLOW_HEAD: 78830632dea7d4467a8d7c562652f8693b5669bb
+  PUBLIC_TRIGGER_HEAD: 0445f42888d7e9761192725f2df4dfc1d5173571
   BEFORE_SHA: ${{ github.event.before }}
 jobs:
   native:
@@ -29,7 +31,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 5
       - name: Exact reviewed one-run trigger before OIDC
         shell: bash
         env:
@@ -41,12 +43,18 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/review/native-owner-allocation-preflight && "$GITHUB_EVENT_NAME" == push ]]
           [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@refs/heads/review/native-owner-allocation-preflight ]]
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" ]]
-          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
-          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-observed-checked-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-observed-checked-once.trigger ]]
-          printf '%s\n' signed2372-native-cross-observed-checked-one-share | cmp -s - scripts/qa-native-cross-observed-checked-once.trigger
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$PUBLIC_TRIGGER_HEAD" ]]
+          [[ "$(git rev-parse HEAD~3)" == "$PUBLIC_WORKFLOW_HEAD" && "$(git rev-parse HEAD~4)" == "$SOURCE_HEAD" ]]
+          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" "$PUBLIC_WORKFLOW_HEAD")" == .github/workflows/review-public-baseline-witness.yml && "$(git diff --diff-filter=A --name-only "$SOURCE_HEAD" "$PUBLIC_WORKFLOW_HEAD")" == .github/workflows/review-public-baseline-witness.yml ]]
+          [[ "$(git diff --name-only "$PUBLIC_WORKFLOW_HEAD" "$PUBLIC_TRIGGER_HEAD")" == scripts/qa-public-baseline-stage-witness-once.trigger && "$(git diff --diff-filter=A --name-only "$PUBLIC_WORKFLOW_HEAD" "$PUBLIC_TRIGGER_HEAD")" == scripts/qa-public-baseline-stage-witness-once.trigger ]]
+          [[ "$(git diff --name-only "$PUBLIC_TRIGGER_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
+          printf '%s  %s\n' 7157b8f397f66b6915df177a70b9a80279e3521b39b639d9ee5ffe96fa317cf3 .github/workflows/review-public-baseline-witness.yml | sha256sum -c
+          printf '%s  %s\n' 93626a6d06494f0afe5ffaafd995f3a6fd818baaf489871dd422daf4bda190a5 scripts/qa-public-baseline-stage-witness-once.trigger | sha256sum -c
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-public-baseline-reviewed-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-public-baseline-reviewed-once.trigger ]]
+          printf '%s\n' signed2372-native-cross-public-baseline-reviewed-one-share | cmp -s - scripts/qa-native-cross-public-baseline-reviewed-once.trigger
           git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
-          printf '%s  %s\n' dd4ec9d7b0be716d6a8207ad62ba4d500bf766558f088863f382cb1d35f0c8b5 scripts/rehearse_signed2372_native_cross.py | sha256sum -c
+          printf '%s  %s\n' 7ce526a550596f0a5cf55250f8d83865b4ca558c0ad39e02ead7f19fb159f0c9 scripts/rehearse_signed2372_native_cross.py | sha256sum -c
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62

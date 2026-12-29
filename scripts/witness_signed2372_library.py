@@ -61,7 +61,9 @@ def long_action(root,label):
         for _ in range(4):
             if n is None or n.get('package')!=P:break
             if n.get('clickable')=='true' or n.get('long-clickable')=='true':
-                if n.get('clickable')=='true' and n.get('enabled')=='true' and n.get('long-clickable')=='true' and p.box(n):found.add(n)
+                # Only the currently selected Home tab may serve as a non-clickable structural witness.
+                home_selected=(label=='Home' and n.get('clickable')=='false' and n.get('selected')=='true')
+                if (n.get('clickable')=='true' or home_selected) and n.get('enabled')=='true' and n.get('long-clickable')=='true' and p.box(n):found.add(n)
                 break
             n=parents.get(n)
     return next(iter(found)) if len(found)==1 else None

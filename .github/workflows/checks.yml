@@ -19,6 +19,7 @@ env:
   BASE_HEAD: 08ebbc47b6254bc463378878641e4b764d94d994
   FIXTURE_HEAD: f12d92cb92e37223d804de00ee259936d8dbb208
   PRIOR_HEAD: e259a7b1f18d64eaa62c5b5451ee1e04e3613f00
+  DIFFERENTIAL_HEAD: 34cef1c3ec3929aaf63140e3cf278dddd4d64870
   FULL_PREVIEW: ${{ inputs.full_preview }}
 jobs:
   synthetic:
@@ -34,7 +35,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Exact signed-source base and synthetic-only branch diff
         shell: bash
@@ -45,12 +46,14 @@ jobs:
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/review/private-backup-codec-2372-test ]]
           [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/checks.yml@refs/heads/review/private-backup-codec-2372-test && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
           [[ "$FULL_PREVIEW" == false && "$BASE_HEAD" =~ ^[a-f0-9]{40}$ && "$FIXTURE_HEAD" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$PRIOR_HEAD" && "$(git rev-parse HEAD~2)" == "$FIXTURE_HEAD" && "$(git rev-parse HEAD~3)" == "$BASE_HEAD" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$DIFFERENTIAL_HEAD" && "$(git rev-parse HEAD~2)" == "$PRIOR_HEAD" && "$(git rev-parse HEAD~3)" == "$FIXTURE_HEAD" && "$(git rev-parse HEAD~4)" == "$BASE_HEAD" ]]
           [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 ]]
           fixture=app/src/test/java/com/alroy/pointify/PrivateBackupRecoveryCodecTest.kt
           [[ "$(git diff --name-only "$BASE_HEAD" "$FIXTURE_HEAD")" == "$fixture" && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$FIXTURE_HEAD")" == "$fixture" ]]
           [[ "$(git diff --name-only "$FIXTURE_HEAD" "$PRIOR_HEAD")" == .github/workflows/checks.yml ]]
-          [[ "$(git diff --name-only "$PRIOR_HEAD" HEAD)" == .github/workflows/checks.yml ]]
+          [[ "$(git diff --name-only "$PRIOR_HEAD" "$DIFFERENTIAL_HEAD")" == .github/workflows/checks.yml ]]
+          [[ "$(git diff --name-only "$DIFFERENTIAL_HEAD" HEAD)" == .github/workflows/checks.yml ]]
+          [[ "$(git rev-list --parents -n 1 "$PRIOR_HEAD" | wc -w)" == 2 ]]
           [[ "$(git rev-list --parents -n 1 "$FIXTURE_HEAD" | wc -w)" == 2 ]]
           printf '%s  %s\n' c06c2c57ba72833b8dda7461920f796b95a89fb4ff7c86d11905e0fd3ad51150 "$fixture" | sha256sum -c
           test -z "${POINTIFY_KEYSTORE_PATH:-}"
@@ -175,7 +178,7 @@ jobs:
           jar tf "$jar" | tee "$project/jar-entries.txt"
           if grep -Ei '(^|/)(android|androidx|firebase|test|PrivateBackupRecoveryCodecTest)(/|\.|$)' "$project/jar-entries.txt"; then exit 1; fi
           test -s "$project/runtime-classpath.txt"
-          jdeps -verbose:class --class-path "$(cat "$project/runtime-classpath.txt")" "$jar" | tee "$project/jdeps.txt"
+          jdeps --multi-release 17 -verbose:class --class-path "$(cat "$project/runtime-classpath.txt")" "$jar" | tee "$project/jdeps.txt"
           if grep -Ei '(android\.|androidx\.|com\.google\.firebase|not found)' "$project/jdeps.txt"; then exit 1; fi
           sha256sum "$jar"
           printf '%s\n' 'Pure JVM closure evidence only; not a deployable bridge, activation or permission grant.'

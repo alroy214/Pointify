@@ -40,10 +40,52 @@ def workflow_gate():
     need(re.fullmatch('[a-f0-9]{64}',env.get('QA_OWNER_WITNESS_SHA256','')),'owner-read-witness-required')
 
 
+# Finite, non-sensitive diagnostic labels only. Never log command arguments,
+# device output, UI XML, exception detail or protected input.
+COMMAND_LABELS = {
+    ('devices',): 'device-list', ('shell','getprop'): 'device-prop',
+    ('shell','am','get-current-user'): 'device-user', ('forward','--list'): 'forward-list',
+    ('reverse','--list'): 'reverse-list', ('shell','dumpsys','activity'): 'foreground',
+    ('shell','uiautomator','dump'): 'ui-dump', ('shell','cat'): 'ui-read',
+    ('shell','rm'): 'ui-cleanup', ('shell','input','tap'): 'native-tap',
+    ('shell','-T','sh','-s'): 'protected-input', ('shell','input','keyevent'): 'native-key',
+    ('shell','input','swipe'): 'native-gesture', ('shell','dumpsys','input_method'): 'ime-read',
+    ('shell','am','start'): 'activity-start', ('shell','am','force-stop'): 'activity-stop',
+    ('shell','pm','list'): 'package-list', ('shell','wm','size'): 'screen-size',
+    ('shell','wm','density'): 'screen-density', ('shell','settings','put','secure'): 'ime-config',
+    ('shell','settings','put','system'): 'screen-timeout', ('install',): 'apk-install',
+    ('shell','dumpsys','package'): 'package-info', ('shell','pm','path'): 'apk-path',
+    ('shell','sha256sum'): 'installed-digest',
+}
+
+
+def command_category(args):
+    command = tuple(args[3:] if args[:2] == ['adb','-s'] else args[1:])
+    return next((label for prefix,label in COMMAND_LABELS.items() if command[:len(prefix)] == prefix), 'other-adb')
+
+
 def shell(args, *, data=None, timeout=30):
-    r = subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
-    need(r.returncode == 0, 'bounded-device-command-failed')
-    return r.stdout.decode('utf-8', 'strict')
+    label = command_category(args)
+    try:
+        r = subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise proof.Stop('device-command-'+label+'-timeout') from None
+    except OSError:
+        raise proof.Stop('device-command-'+label+'-launch-error') from None
+    need(r.returncode == 0, 'device-command-'+label+'-nonzero')
+    try:
+        return r.stdout.decode('utf-8', 'strict')
+    except UnicodeDecodeError:
+        raise proof.Stop('device-command-'+label+'-decode-error') from None
+
+
+def cleanup(fn):
+    primary = sys.exc_info()[0] is not None
+    try:
+        fn()
+    except proof.Stop:
+        if not primary: raise
+        print('native-cross-cleanup=failed-after-primary',flush=True)
 
 
 class Device:
@@ -73,7 +115,7 @@ class Device:
             self.foreground()
             return root
         finally:
-            self.adb('shell','rm','-f',DUMP)
+            cleanup(lambda: self.adb('shell','rm','-f',DUMP))
 
     def tap(self, node):
         self.foreground()
@@ -183,6 +225,7 @@ def authenticate(device):
     need(re.fullmatch(r'[A-Za-z0-9_.+@-]{4,128}',email) and email.count('@')==1 and re.fullmatch(r'[!-~]{8,128}',password) and '%' not in password,'protected-account-material-unavailable')
     device.adb('shell','am','start','-W','-n',PACKAGE+'/com.alroy.pointify.MainActivity')
     _,(route,node) = device.observe(login_route,'account-initial-route')
+    print('native-account-initial-route=verified',flush=True)
     if route=='You':
         device.tap(node)
         _,(route,node) = device.observe(lambda t: (r if (r:=login_route(t)) and r[0]!='You' else None),'account-tab-route')
@@ -193,9 +236,11 @@ def authenticate(device):
     for index,value in enumerate((email,password)):
         _,fields = device.observe(login_fields,'exact-login-form-required')
         device.secret_field(fields[index],value)
+        print('native-login-field-'+str(index+1)+'=entered',flush=True)
     del email,password,value,fields
     _,node = device.observe(lambda t: proof.action(t,'Sign in') if login_fields(t) is not None else None,'exact-submit-required')
     device.tap(node) # Exactly one native sign-in submission; never retry.
+    print('native-login-submit=one-attempt',flush=True)
     device.observe(owner_profile,'exact-native-owner-unconfirmed',seconds=90)
     print('native-owner-profile=verified; exact current-account header, handle, edit-control',flush=True)
 
@@ -628,6 +673,7 @@ def run(apk,signer):
     print('creator-public-baseline=planned-cross-absent',flush=True)
     proof.verify_apk(apk,signer)
     device=Device()
+    print('native-device-guards=verified',flush=True)
     need(proof.package_absent(device.adb('shell','pm','list','packages','--user','0')),'fresh-official-install-required')
     device.adb('shell','wm','size','1080x1920'); device.adb('shell','wm','density','320')
     device.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
@@ -638,6 +684,7 @@ def run(apk,signer):
     installed=device.adb('shell','pm','path',PACKAGE).strip()
     need(re.fullmatch(r'package:/data/app/[^\r\n]+/base\.apk',installed),'installed-apk-path')
     need(device.adb('shell','sha256sum',installed.removeprefix('package:')).split()[0]==proof.APK_SHA,'installed-apk-digest')
+    print('native-installed-apk=exact-version-and-digest',flush=True)
     try:
         os.environ.update(access); access.clear()
         authenticate(device) # one current exact owner login; existing bank verified before login by same run
@@ -655,7 +702,7 @@ def run(apk,signer):
         print('authoritative-current-head-operation-verification-required-separately; no duplicate or replay',flush=True)
     finally:
         for k in ('POINTIFY_PIXEL_OTTER_EMAIL','POINTIFY_PIXEL_OTTER_PASSWORD'): os.environ.pop(k,None)
-        if device is not None: device.adb('shell','rm','-f',DUMP)
+        if device is not None: cleanup(lambda: device.adb('shell','rm','-f',DUMP))
         # No force-stop after actual Share; the disposable runner owns eventual session cleanup.
 
 

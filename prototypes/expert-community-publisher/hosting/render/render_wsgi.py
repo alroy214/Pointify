@@ -12,6 +12,7 @@ REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
 SELECTED_LIBRARY = "/api/expert/v2/gallery/library-selected-regular"
 CREATOR_REGULAR_INVENTORY = "/api/expert/v2/gallery/library-creator-regular-inventory"
+NATIVE_OWNER_ALLOCATION_PREFLIGHT = "/api/expert/v2/gallery/native-owner-allocation-preflight"
 CURRENT_REGULAR_EVENT = "/api/expert/v2/gallery/library-current-regular-event"
 CURRENT_REGULAR_REVIEW = "/api/expert/v2/gallery/current-regular-review"
 _CURRENT_REGULAR_REVIEW_RUNTIME = "POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1"
@@ -32,6 +33,10 @@ _OWNER_REPAIR_WORKFLOW_SHA = "POINTIFY_RENDER_LEGACY_OWNER_WORKFLOW_SHA"
 _LIBRARY_WRITER_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_WRITER_OIDC_V1"
 _SELECTED_LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_SELECTED_REGULAR_WRITER_V1"
 _CREATOR_REGULAR_INVENTORY_RUNTIME = "POINTIFY_RENDER_GALLERY_CREATOR_REGULAR_INVENTORY_V1"
+_NATIVE_OWNER_PREFLIGHT_RUNTIME = "POINTIFY_RENDER_NATIVE_OWNER_ALLOCATION_PREFLIGHT_V1"
+_NATIVE_OWNER_CANDIDATE_SHA = "POINTIFY_RENDER_NATIVE_OWNER_CANDIDATE_SHA256"
+_NATIVE_OWNER_REVIEW_SHA = "POINTIFY_RENDER_NATIVE_OWNER_PREFLIGHT_RUN_SHA"
+_NATIVE_OWNER_RUN_ID = "POINTIFY_RENDER_NATIVE_OWNER_PREFLIGHT_RUN_ID"
 _CREATOR_INVENTORY_ALIAS = "POINTIFY_RENDER_GALLERY_CREATOR_INVENTORY_ALIAS"
 _CURRENT_REGULAR_EVENT_RUNTIME = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2"
 _TYPED_REGULAR_EVENT_SENDER_RUNTIME = "POINTIFY_RENDER_GALLERY_REGULAR_EVENT_V2_TYPED_SENDER"
@@ -139,7 +144,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
                        regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
                        creator_guest=None, legacy_owner_repair=None, selected_library=None, creator_regular_inventory=None,
                        current_regular_event=None, current_regular_review=None,
-                       creator_regular_recovery_asset=None):
+                       creator_regular_recovery_asset=None, native_owner_allocation=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
@@ -182,6 +187,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if creator_regular_recovery_asset is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
             return bounded(creator_regular_recovery_asset, environ, start_response, limit=library_active)
+        if path == NATIVE_OWNER_ALLOCATION_PREFLIGHT:
+            if native_owner_allocation is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(native_owner_allocation, environ, start_response, limit=library_active)
         if path == CREATOR_REGULAR_INVENTORY:
             if creator_regular_inventory is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -296,6 +305,15 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                                  and os.getenv(_CREATOR_GUEST_RUNTIME) == "1" and type(creator_inventory_alias) is str
                                  and len(creator_inventory_alias) == 32
                                  and all(c in "0123456789abcdef" for c in creator_inventory_alias))
+    # Separately armed one-run owner read purpose; current Preview/library/creator protections
+    # remain mandatory. Missing candidate or run pins keep route absent, with no credential access.
+    owner_candidate_sha = os.getenv(_NATIVE_OWNER_CANDIDATE_SHA, "")
+    owner_review_sha = os.getenv(_NATIVE_OWNER_REVIEW_SHA, "")
+    owner_run_id = os.getenv(_NATIVE_OWNER_RUN_ID, "")
+    owner_allocation_enabled = (creator_inventory_enabled and os.getenv(_NATIVE_OWNER_PREFLIGHT_RUNTIME) == "1"
+                                and re.fullmatch(r"[a-f0-9]{64}", owner_candidate_sha) is not None
+                                and re.fullmatch(r"[a-f0-9]{40}", owner_review_sha) is not None
+                                and re.fullmatch(r"[1-9][0-9]{0,18}", owner_run_id) is not None)
     creator_recovery_enabled = (creator_inventory_enabled and selected_library_enabled
                                 and creator_inventory_alias == _REVIEWED_RECOVERY_ALIAS
                                 and os.getenv(_CREATOR_REGULAR_RECOVERY_RUNTIME) == "1")
@@ -540,6 +558,19 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             return reply_library_unavailable(start)
 
     @lru_cache(maxsize=1)
+    def native_owner_allocation_gateway():
+        from native_owner_allocation_preflight import make_preview_native_owner_allocation
+        return make_preview_native_owner_allocation(preview_token_supplier, enabled=owner_allocation_enabled,
+                reviewed_alias=creator_inventory_alias, candidate_sha256=owner_candidate_sha,
+                reviewed_run_sha=owner_review_sha, reviewed_run_id=owner_run_id)
+
+    def native_owner_allocation(env, start):
+        try:
+            return native_owner_allocation_gateway()(env, start)
+        except Exception:
+            return reply_library_unavailable(start)
+
+    @lru_cache(maxsize=1)
     def current_regular_event_gateway():
         from firestore_server import Firestore, gallery_read_deadline
         from regular_event_runtime import configured_exact_regular_receiver
@@ -675,6 +706,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             selected_library=selected_library if selected_library_enabled else None,
             creator_guest=creator_guest,
             creator_regular_inventory=creator_inventory if creator_inventory_enabled else None,
+            native_owner_allocation=native_owner_allocation if owner_allocation_enabled else None,
             current_regular_event=current_regular_event if exact_regular_receiver_enabled else None,
             current_regular_review=current_regular_review if current_review_enabled else None,
             creator_regular_recovery_asset=creator_recovery_asset if creator_recovery_enabled else None,

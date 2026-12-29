@@ -17,6 +17,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+// Test-only synthetic recipe identity, following ExpertGuestImageTileTest's fixture convention.
+@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+private fun syntheticQuickShareRecipe(id: String, digest: String): ExpertGuestRecipe =
+    ExpertGuestRecipe(id, "image/png", digest, 0.5, 0.5)
+
 @RunWith(AndroidJUnit4::class)
 class ExpertCanonicalQuickShareTest {
     private val source = "a".repeat(64)
@@ -92,7 +97,7 @@ class ExpertCanonicalQuickShareTest {
     @Test
     fun disabledDirectFirestoreSourceDoesNotResolveCanonicalShare() = runBlocking {
         val disabled = FirestoreExpertGuestSource(canonicalShareEnabled = false)
-        val record = ExpertGuestRecipe(source, "image/png", digest, 0.5, 0.5)
+        val record = syntheticQuickShareRecipe(source, digest)
         val exactCreator = ExpertSourceCreator(source, digest, alias, creator)
         assertFalse(disabled.canonicalShareEnabled)
         assertNull(disabled.canonicalShareProjection(record))
@@ -302,13 +307,13 @@ class ExpertCanonicalQuickShareTest {
     @Test
     fun staleVisibleRecordOrProjectionNeverDispatchesChooser() {
         val exact = proof()
-        val record = ExpertGuestRecipe(source, "image/png", digest, 0.5, 0.5)
+        val record = syntheticQuickShareRecipe(source, digest)
         val tapped = CanonicalShareUiState(record, exact.creator, true, active, exact)
         assertTrue(shouldDispatchCanonicalShare(tapped, tapped, exact, active))
         assertFalse(
             shouldDispatchCanonicalShare(tapped, tapped.copy(visible = false), exact, active)
         )
-        val otherRecord = ExpertGuestRecipe("9".repeat(64), "image/png", digest, 0.5, 0.5)
+        val otherRecord = syntheticQuickShareRecipe("9".repeat(64), digest)
         assertFalse(
             shouldDispatchCanonicalShare(tapped, tapped.copy(record = otherRecord), exact, active)
         )
@@ -328,7 +333,7 @@ class ExpertCanonicalQuickShareTest {
 
     @Test
     fun missingOrChangedActiveRecordNeverProducesShareProof() = runBlocking {
-        val record = ExpertGuestRecipe(source, "image/png", digest, 0.5, 0.5)
+        val record = syntheticQuickShareRecipe(source, digest)
         var projection: String? = null
         var calls = 0
         val lookup: suspend () -> CanonicalExpertShareProof = {
@@ -370,7 +375,7 @@ class ExpertCanonicalQuickShareGateUiTest {
 
     @Test
     fun disabledCapabilityDoesNotConsultProjectionCacheOrReader() {
-        val record = ExpertGuestRecipe("a".repeat(64), "image/png", "b".repeat(64), 0.5, 0.5)
+        val record = syntheticQuickShareRecipe("a".repeat(64), "b".repeat(64))
         val creator = ExpertSourceCreator(record.id, record.digest, "c".repeat(32), "@lunar_otter_1234")
         val source = object : ExpertGuestSource {
             override val canShare = false

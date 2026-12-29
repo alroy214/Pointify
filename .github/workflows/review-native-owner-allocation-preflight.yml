@@ -1,16 +1,16 @@
 name: Pointify signed2372 one actual native Cross publication
-# Prior protected attempts exhausted before any Publish. The distinct observed-library fix may queue one exact native one-Share run.
+# Prior protected attempts exhausted before any Publish. Actual guest witness proves checked Cross; one exact protected one-Share run only.
 on:
   push:
     branches: [review/native-owner-allocation-preflight]
-    paths: [scripts/qa-native-cross-observed-library-once.trigger]
+    paths: [scripts/qa-native-cross-observed-checked-once.trigger]
 permissions:
   contents: read
 concurrency:
   group: pointify-signed2372-native-cross-one-share
   cancel-in-progress: false
 env:
-  SOURCE_HEAD: 55fdc95a310d76c3db2276cc0f226cb65c2bdbe6
+  SOURCE_HEAD: 40116d05c49e1a6ca80a142ea10916df71bd9a2a
   BEFORE_SHA: ${{ github.event.before }}
 jobs:
   native:
@@ -43,10 +43,10 @@ jobs:
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" ]]
           [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
-          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-observed-library-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-observed-library-once.trigger ]]
-          printf '%s\n' signed2372-native-cross-observed-library-one-share | cmp -s - scripts/qa-native-cross-observed-library-once.trigger
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-observed-checked-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-observed-checked-once.trigger ]]
+          printf '%s\n' signed2372-native-cross-observed-checked-one-share | cmp -s - scripts/qa-native-cross-observed-checked-once.trigger
           git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
-          printf '%s  %s\n' adb7bc6aaf6f752b178f6e39b51f7470841e58781d9a933f9a1aed37207710de scripts/rehearse_signed2372_native_cross.py | sha256sum -c
+          printf '%s  %s\n' dd4ec9d7b0be716d6a8207ad62ba4d500bf766558f088863f382cb1d35f0c8b5 scripts/rehearse_signed2372_native_cross.py | sha256sum -c
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62

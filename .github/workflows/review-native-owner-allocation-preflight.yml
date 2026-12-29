@@ -3,14 +3,14 @@ name: Pointify signed2372 one actual native Cross publication
 on:
   push:
     branches: [review/native-owner-allocation-preflight]
-    paths: [scripts/qa-native-cross-verified-nav-once.trigger]
+    paths: [scripts/qa-native-cross-redacted-diagnostic-once.trigger]
 permissions:
   contents: read
 concurrency:
   group: pointify-signed2372-native-cross-one-share
   cancel-in-progress: false
 env:
-  SOURCE_HEAD: 1a6f18482d2a30674b5e037da5890ac5de280134
+  SOURCE_HEAD: 18a699a0562e40490fbf20e901df4b63678c5b34
   BEFORE_SHA: ${{ github.event.before }}
 jobs:
   native:
@@ -43,8 +43,8 @@ jobs:
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" ]]
           [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
-          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-verified-nav-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-verified-nav-once.trigger ]]
-          printf '%s\n' signed2372-native-cross-verified-nav-one-share | cmp -s - scripts/qa-native-cross-verified-nav-once.trigger
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-redacted-diagnostic-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-redacted-diagnostic-once.trigger ]]
+          printf '%s\n' signed2372-native-cross-redacted-diagnostic-one-share | cmp -s - scripts/qa-native-cross-redacted-diagnostic-once.trigger
           git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

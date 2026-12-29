@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import java.io.IOException
@@ -11,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -69,6 +72,33 @@ class ExpertCanonicalQuickShareTest {
             "<a href=\"" + png + "\"><img src=\"" + png +
             "\" alt=\"Test cursor\" width=\"260\"></a>\n\n" +
             "[**Download image**](" + png + ") · [**Download cursor profile**](" + portable + ")\n"
+    }
+
+    @Test
+    fun quickShareRequiresSeparatePreviewMediaAndCreatorOptIn() {
+        val origin = "https://pointify-expert-preview-backup.onrender.com"
+        val config = JSONObject().put("enableExpertMedia", true).put("enableExpertCreatorSourceAlias", true)
+        assertFalse(expertCanonicalQuickShareRequested(config, origin))
+        assertFalse(expertCanonicalQuickShareRequested(config.put("enableExpertCanonicalQuickShare", "true"), origin))
+        config.put("enableExpertCanonicalQuickShare", true)
+        assertTrue(expertCanonicalQuickShareRequested(config, origin))
+        assertFalse(expertCanonicalQuickShareRequested(config, "https://example.invalid"))
+        assertFalse(expertCanonicalQuickShareRequested(config.put("enableExpertCreatorSourceAlias", false), origin))
+        assertFalse(expertCanonicalQuickShareRequested(config.put("enableExpertCreatorSourceAlias", true)
+            .put("enableExpertMedia", false), origin))
+        assertFalse(FirestoreExpertGuestSource().canonicalShareEnabled)
+    }
+
+    @Test
+    fun disabledDirectFirestoreSourceDoesNotResolveCanonicalShare() = runBlocking {
+        val disabled = FirestoreExpertGuestSource(canonicalShareEnabled = false)
+        val record = ExpertGuestRecipe(source, "image/png", digest, 0.5, 0.5)
+        val exactCreator = ExpertSourceCreator(source, digest, alias, creator)
+        assertFalse(disabled.canonicalShareEnabled)
+        assertNull(disabled.canonicalShareProjection(record))
+        assertNull(disabled.cachedCanonicalShare(record, exactCreator))
+        assertNull(disabled.canonicalShare(record, exactCreator, refresh = false))
+        assertNull(disabled.canonicalShare(record, exactCreator, refresh = true))
     }
 
     @Test
@@ -330,5 +360,44 @@ class ExpertCanonicalQuickShareTest {
                 proof().copy(creator = other)
             }
         )
+    }
+}
+
+/** Exercises the actual Compose admission and thumbnail facade without any network or Firebase. */
+@RunWith(AndroidJUnit4::class)
+class ExpertCanonicalQuickShareGateUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun disabledCapabilityDoesNotConsultProjectionCacheOrReader() {
+        val record = ExpertGuestRecipe("a".repeat(64), "image/png", "b".repeat(64), 0.5, 0.5)
+        val creator = ExpertSourceCreator(record.id, record.digest, "c".repeat(32), "@lunar_otter_1234")
+        val source = object : ExpertGuestSource {
+            override val canShare = false
+            override suspend fun recent(): List<ExpertGuestRecipe> = error("unexpected gallery read")
+            override suspend fun guest(record: ExpertGuestRecipe): ByteArray = error("unexpected media read")
+            override fun publicMediaLink(record: ExpertGuestRecipe): String = error("unexpected hosted share")
+            override fun canonicalShareProjection(record: ExpertGuestRecipe): String? = error("disabled projection")
+            override fun cachedCanonicalShare(
+                record: ExpertGuestRecipe,
+                creator: ExpertSourceCreator
+            ): CanonicalExpertShareProof? = error("disabled cache")
+            override suspend fun canonicalShare(
+                record: ExpertGuestRecipe,
+                creator: ExpertSourceCreator,
+                refresh: Boolean
+            ): CanonicalExpertShareProof? = error("disabled reader")
+        }
+        val thumbnails = ExpertGuestThumbnails(source)
+        assertFalse(thumbnails.canonicalShareEnabled)
+        assertNull(thumbnails.canonicalShareProjection(record))
+        assertNull(thumbnails.cachedCanonicalShare(record, creator))
+        runBlocking { assertNull(thumbnails.canonicalShare(record, creator)) }
+        var shown = true
+        compose.setContent {
+            val action = rememberCanonicalExpertShare(thumbnails, record, creator, true)
+            SideEffect { shown = action != null }
+        }
+        compose.runOnIdle { assertFalse(shown) }
     }
 }

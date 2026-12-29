@@ -327,19 +327,35 @@ def color_value(root, caption, hex_value):
     return True if "#" + hex_value in observed else None
 
 
-def set_color(caption, hex_value):
-    tap_caption(caption)
-    # Exact source supplies HEX, RGB fields. Select the native HEX field by
-    # label/root membership rather than an unlabeled edit box.
-    root = body()
+def hide_editor_ime(reason):
+    # Back dismisses the dialog when the IME is already hidden. Only use it
+    # for a verified visible keyboard, and require the intended dialog again.
+    if ime_shown(device):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(.6)
+    need(not ime_shown(device), reason)
+
+
+def hex_field(root):
     edits = [n for n in native(root) if n.get("class") == "android.widget.EditText"]
     matches = [n for n in edits if any(re.fullmatch(r"#?[0-9A-Fa-f]{6}", v) for v in tags(n))]
-    require(len(matches) == 1, "hex-field-unconfirmed")
-    enter_text(matches[0], hex_value)
-    require(any(hex_value in tags(n) or "#" + hex_value in tags(n) for n in native(body())),
-            "hex-input-unconfirmed")
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    touch(observe(lambda tree: action(tree, "Apply color"), "apply-color-unavailable"))
+    return matches[0] if len(matches) == 1 else None
+
+
+def set_color(caption, hex_value):
+    tap_caption(caption)
+    # Exact source supplies HEX, RGB fields. The exact hex field and unique
+    # Apply color control must be present together before any field mutation.
+    root = body()
+    edit = hex_field(root)
+    require(edit is not None and action(root, "Apply color") is not None, "hex-field-unconfirmed")
+    enter_text(edit, hex_value)
+    hide_editor_ime("color-ime-still-visible")
+    def confirm_color(tree):
+        edit = hex_field(tree)
+        return action(tree, "Apply color") if edit is not None and (
+            hex_value in tags(edit) or "#" + hex_value in tags(edit)) else None
+    touch(observe(confirm_color, "apply-exact-color-dialog-unavailable"))
     locate(lambda tree: color_value(tree, caption, hex_value), "color-readback-" + caption)
 
 
@@ -460,17 +476,35 @@ def library_nav(root):
 
 
 def library_context(root):
-    # StudioLibraryScreen has a Pointers heading, Edit new cursor control and
-    # selected MyDesigns tab. Exclude the non-clickable child label inside a
-    # navigation tab: it is not a second content heading.
+    # Signed Studio renders the Pointers title twice (top bar and library
+    # body); the separate navigation label is neither. Identify the top bar
+    # by its Back control, and the active filter by all four real tab controls.
     parents = proof.parent_map(root)
     headers = [n for n in exact(root, "text", "Pointers")
                if n.get("clickable") != "true" and nearest_nav_action(n, parents) is None]
-    tab = action(root, "My designs")
-    return (len(headers) == 1 and tab is not None and tab.get("selected") == "true"
-            and action(root, "Edit new cursor") is not None
+    back = action(root, "Back")
+    edit = action(root, "Edit new cursor")
+    tabs = [action(root, caption) for caption in ("All", "My designs", "Favorites", "Suggested")]
+    if back is None or edit is None or any(n is None for n in tabs):
+        return False
+    if len(set(tabs + [back, edit])) != 6 or not 1 <= len(headers) <= 2:
+        return False
+    if any(box(n) is None for n in headers + tabs + [back, edit]):
+        return False
+    bl,bt,br,bb = box(back)
+    top = [n for n in headers if bt <= (box(n)[1]+box(n)[3])//2 <= bb
+           and (box(n)[2] <= bl or br <= box(n)[0])]
+    if len(top) != 1 or any(box(n)[1] < bb for n in headers if n is not top[0]):
+        return False
+    boxes = [box(n) for n in tabs]
+    if not (max(b[1] for b in boxes) < min(b[3] for b in boxes)
+            and all(a[2] <= b[0] or b[2] <= a[0] for i,a in enumerate(boxes) for b in boxes[i+1:])):
+        return False
+    return (all(n.get("long-clickable") != "true" and n.get("selected") == ("true" if i == 1 else "false")
+                for i,n in enumerate(tabs))
+            and bb <= box(edit)[1] < min(b[1] for b in boxes)
             and action(root, "Save") is None and not find(root, "Save your design")
-            and not exact(root, "text", "Make it yours"))
+            and not exact(root, "text", "Make it yours") and not find(root, "My profile"))
 
 
 def empty_library(root):
@@ -639,10 +673,13 @@ def create_save_reopen():
     verify_recipe()
     tap_caption('Save')
     observe(lambda t: True if find(t,'Save your design') else None,'save-dialog-unconfirmed')
-    enter_text(observe(field,'run-title-field-required'),TITLE)
-    need(find(body(),TITLE),'run-title-not-entered')
-    adb('shell','input','keyevent','KEYCODE_BACK')
-    touch(observe(lambda t: action(t,'Save'),'save-confirm-unavailable'))
+    enter_text(observe(lambda t: field(t) if len(find(t,'Save your design')) == 1 else None,
+                       'run-title-field-required'),TITLE)
+    hide_editor_ime('save-ime-still-visible')
+    def confirm_save(tree):
+        edit = field(tree) if len(find(tree,'Save your design')) == 1 else None
+        return action(tree,'Save') if edit is not None and TITLE in tags(edit) else None
+    touch(observe(confirm_save,'save-exact-title-dialog-unavailable'))
     observe(lambda t: True if not find(t,'Save your design') else None,'save-not-confirmed')
     # Persistence proof in the real authenticated emulator before publication, never offline prerequisite.
     device.adb('shell','am','force-stop',PACKAGE)

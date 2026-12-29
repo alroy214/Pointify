@@ -114,6 +114,50 @@ class GuestCreatorReaderTest(unittest.TestCase):
             regular.assert_called_once()
         self.assertEqual(db.rows, original)
 
+    def test_expert_share_proof_is_versioned_exact_and_read_only(self):
+        from firebase_gallery_artifacts import profile_artifact
+        from firebase_gallery_projection import token
+        db, alias, disabled = self.fixture()
+        owner = sha256(UID.encode("ascii")).hexdigest()
+        (path, row), = [(key, value) for key, value in db.rows.items()
+                        if key[0] == "expertV2PublicMedia" and value.fields.get("ownerKey") == owner]
+        publication, image_digest = path[1], row.fields["sha256"]
+        suffix = "expert/share-v1/" + publication + "/" + image_digest
+        legacy = "expert/" + publication + "/" + image_digest
+        self.assertEqual(self.json(disabled, "source", suffix)[0], "404 Not Found")
+        app = create_render_wsgi(lambda *_: [], creator_guest=make_creator_guest_wsgi(lambda: db, enable_source_alias=True))
+        before, commits = dict(db.rows), list(db.commits)
+        db.reject_writes = True
+        with patch.object(db, "transact", wraps=db.transact) as transactions:
+            status, headers, raw = self.get(app, "source", suffix)
+            self.assertEqual(status, "200 OK")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            transactions.assert_called_once()
+            self.assertIs(transactions.call_args.kwargs["read_only"], True)
+        proof = json.loads(raw)
+        profile_digest = sha256(profile_artifact("expert", row.fields, owner_visible=True)).hexdigest()
+        date = row.fields.get("publishedAt")
+        opaque = (token("expert", publication, date.value) if date is not None else
+                  sha256(("pointify-undated-expert-v1\n" + publication).encode("ascii")).hexdigest())
+        stem = "cursor-" + sha256((opaque + image_digest + profile_digest).encode("ascii")).hexdigest()
+        self.assertEqual(set(proof), {"schema", "publicationId", "sha256", "alias", "name",
+                                      "stem", "profileSha256", "creatorItemId"})
+        self.assertEqual((proof["schema"], proof["stem"], proof["profileSha256"]), (1, stem, profile_digest))
+        self.assertEqual((proof["alias"], proof["name"]), (alias, "@lunar_otter_1234"))
+        self.assertRegex(proof["creatorItemId"], r"^[a-f0-9]{32}$")
+        self.assertNotIn(UID, raw.decode("ascii"))
+        self.assertEqual(self.json(app, "source", legacy)[1],
+                         {"publicationId": publication, "sha256": image_digest,
+                          "alias": alias, "name": "@lunar_otter_1234"})
+        for changes in ({"status": "hidden"}, {"publicationVisibility": "hidden"}, {"sha256": "f" * 64}):
+            db.rows[path] = Document(row.version, row.fields | changes)
+            self.assertEqual(self.json(app, "source", suffix)[0], "404 Not Found")
+        db.rows[path] = row
+        self.assertEqual(self.get(app, "source", suffix, method="POST")[0], "404 Not Found")
+        self.assertEqual(self.get(app, "source", suffix, query="owner=" + UID)[0], "404 Not Found")
+        self.assertEqual(db.rows, before)
+        self.assertEqual(db.commits, commits)
+
     def test_expert_source_alias_exact_batch_and_authority_fail_closed(self):
         from copy import deepcopy
         db, alias, _ = self.fixture()

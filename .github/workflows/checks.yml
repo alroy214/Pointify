@@ -11,11 +11,17 @@ on:
         type: boolean
         required: false
         default: false
+      exact_expert_quick_share:
+        description: Run only the exact synthetic Expert quick-share fixture on its review branch
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
   actions: read
 jobs:
   checks:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.exact_expert_quick_share) }}
     runs-on: ubuntu-latest
     outputs:
       shared_apk_artifact_id: ${{ steps.upload_shared_apks.outputs.artifact-id }}
@@ -171,6 +177,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   emulator:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.exact_expert_quick_share) }}
     needs: checks
     timeout-minutes: 25
     strategy:
@@ -239,7 +246,7 @@ jobs:
 
   preview-gallery:
     # The two gallery tests exist only in the enabled Preview source set.
-    if: github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
+    if: github.event_name == 'workflow_dispatch' && inputs.full_preview && !inputs.exact_expert_quick_share && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -301,3 +308,125 @@ jobs:
           name: Pointify-preview-gallery-results-${{ github.run_attempt }}
           path: app/build/outputs/androidTest-results/connected
           if-no-files-found: ignore
+
+  exact-expert-quick-share:
+    if: github.event_name == 'workflow_dispatch' && inputs.exact_expert_quick_share
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Require the exact one-shot isolated fixture
+        env:
+          FULL_PREVIEW: ${{ inputs.full_preview }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'alroy214/Pointify' ]]
+          [[ "$GITHUB_REF" == 'refs/heads/review/expert-canonical-quick-share-gated-2372' ]]
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$FULL_PREVIEW" == false ]]
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: 423ae1eb069b251013a351009339a1631971df78
+      - name: Require reviewed source and exact fixture bytes
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == '423ae1eb069b251013a351009339a1631971df78' ]]
+          sha256sum -c <<'SHA'
+          69b70a0da9ec48df25903caa176580e7404ba16610fb661abdfd4c507f994c28  app/src/communityTablet/androidTest/com/alroy/pointify/ExpertCanonicalQuickShareTest.kt
+          30bb37e8fab7f18ff0b5f21e30a84750fff7e442437bbd4c3492e1eec73fa20d  app/src/communityTablet/java/com/alroy/pointify/ExpertCanonicalShareUi.kt
+          3c0adb521164e2edeedf2c063108bc8044514afc58aaedf6a39b727993355f88  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestGallery.kt
+          48fe78766cf3daa055e75753cbf0145062e14ac50c12dae7eba495511b99e721  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestImageTile.kt
+          1d1c64faafd9efee05a2997c1923788407d7a697da8f8115593dc38309ccdad6  app/src/communityTablet/java/com/alroy/pointify/ExpertImagePager.kt
+          caa1b43d234d069673940661b2e87d4eaf158288213974c36079505e1ebaa798  app/src/communityTablet/java/com/alroy/pointify/PreviewCommunityConfig.kt
+          SHA
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile the debug Preview and instrumented test without live configuration
+        run: |
+          set -euo pipefail
+          [[ -z "${POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG:-}" && -z "${POINTIFY_PREVIEW_FIREBASE_DIR:-}" ]]
+          [[ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]
+          bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpointifyPreview=true
+      - name: Require unstaged Firebase configuration in the exact debug APK pair
+        run: |
+          set -euo pipefail
+          python3 - <<'PYAPK'
+          from pathlib import Path
+          from zipfile import ZipFile
+          apks = (
+              Path("app/build/outputs/apk/debug/app-debug.apk"),
+              Path("app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"),
+          )
+          forbidden = {"pointify-community-preview.json", "google-services.json", "firebase-config.json"}
+          for apk in apks:
+              with ZipFile(apk) as archive:
+                  assert not any(Path(name).name.lower() in forbidden for name in archive.namelist()), (
+                      "Live Firebase configuration must not be packaged in this fixture"
+                  )
+          print("Exact debug APK pair contains no staged Firebase configuration.")
+          PYAPK
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > "$RUNNER_TEMP/pointify-quick-share-fixture.sha256"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            bash -euc '
+              sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256"
+              adb shell wm size 1920x1200
+              adb shell wm density 240
+              gradle --offline :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertCanonicalQuickShareTest,com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest"
+              sha256sum -c "$RUNNER_TEMP/pointify-quick-share-fixture.sha256"
+            '
+      - name: Require exactly fourteen unskipped synthetic quick-share tests
+        run: |
+          python3 - <<'PYTEST'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          cls = "com.alroy.pointify.ExpertCanonicalQuickShareTest"
+          expected = {(cls, name) for name in (
+              "quickShareRequiresSeparatePreviewMediaAndCreatorOptIn",
+              "disabledDirectFirestoreSourceDoesNotResolveCanonicalShare",
+              "exactVersionedProofDoesNotAcceptMixedOrArbitraryLink",
+              "publicIndexRequiresBothExactAssetsAndNoDuplicateSelectedNames",
+              "generatedMarkerPageMustNameExactCreatorAndExactPair",
+              "absentPublicPairNeverWakesCreatorServiceAndIndexIsReusedAcrossTiles",
+              "unchangedProofUsesSingleFlightCacheAndClickRefreshesEveryWitness",
+              "releaseAssetMetadataMustProveExactUploadedPair",
+              "metadata404OrRedirectRejectsTapWithoutTileMetadataTraffic",
+              "failedIndexIsSharedAcrossTilesAndProofFailureIsCached",
+              "cancellationIsNotCached",
+              "staleVisibleRecordOrProjectionNeverDispatchesChooser",
+              "missingOrChangedActiveRecordNeverProducesShareProof",
+          )}
+          expected.add(("com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest",
+                        "disabledCapabilityDoesNotConsultProjectionCacheOrReader"))
+          results = Counter()
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  key = (case.get("classname"), case.get("name"))
+                  assert key in expected, ("unexpected test", key)
+                  assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), key
+                  results[key] += 1
+          assert len(expected) == 14 and results == Counter({key: 1 for key in expected}), results
+          print("Exact synthetic Expert quick-share fixture: 14/14 passed.")
+          PYTEST

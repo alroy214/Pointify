@@ -724,7 +724,21 @@ def launch():
 
 
 
-def github_bytes(url, maximum, *, asset=False, missing_ok=False):
+PUBLIC_READ_STAGES = frozenset(("main-ref","creator-readme","regular-profile","matching-page","matching-png"))
+
+
+def public_read_diagnostic(stage, outcome, status=None):
+    # Static stage and finite outcome; no URLs, asset IDs, headers, response
+    # bodies, exception text, credential values or private account input.
+    need(stage in PUBLIC_READ_STAGES and outcome in ("http-error","transport-error","timeout","response-framing","response-bound"),"public-read-diagnostic-invalid")
+    if status is not None:
+        need(type(status) is int and 100 <= status <= 599,"public-read-status-invalid")
+    print("public-gallery-read-stage="+stage+" outcome="+outcome+
+          (" http-status="+str(status) if status is not None else ""),flush=True)
+
+
+def github_bytes(url, maximum, *, stage, asset=False, missing_ok=False):
+    need(stage in PUBLIC_READ_STAGES,"public-read-stage-invalid")
     allowed_assets = {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
     class AssetRedirect(urllib.request.HTTPRedirectHandler):
@@ -743,15 +757,23 @@ def github_bytes(url, maximum, *, asset=False, missing_ok=False):
             final = urllib.parse.urlsplit(reply.geturl())
             if (reply.status != 200 or (reply.geturl() != url and (not asset or final.hostname not in allowed_assets))
                     or reply.headers.get("Content-Encoding")):
+                public_read_diagnostic(stage,"response-framing")
                 raise Incomplete("GitHub public gallery returned unexpected response framing.")
             body = reply.read(maximum + 1)
             if not 0 < len(body) <= maximum:
+                public_read_diagnostic(stage,"response-bound")
                 raise Incomplete("GitHub public gallery response exceeded the fixed verification bound.")
             return body
     except urllib.error.HTTPError as error:
         if missing_ok and error.code == 404:
             return None
+        status=error.code if type(error.code) is int and 100 <= error.code <= 599 else None
+        public_read_diagnostic(stage,"http-error",status)
         raise Incomplete("GitHub public gallery read failed; no next publication attempted.") from None
+    except (TimeoutError,urllib.error.URLError,OSError) as error:
+        reason=getattr(error,"reason",None) if isinstance(error,urllib.error.URLError) else None
+        public_read_diagnostic(stage,"timeout" if isinstance(error,TimeoutError) or isinstance(reason,TimeoutError) else "transport-error")
+        raise Incomplete("GitHub public gallery transport failed; no next publication attempted.") from None
 
 
 def inspect_public():
@@ -760,12 +782,12 @@ def inspect_public():
     def f32(value):
         return struct.unpack('!f', struct.pack('!f', value))[0]
     colors = [int('ff' + value, 16) - (1 << 32) for value in (fill, outline)]
-    ref = json.loads(github_bytes('https://api.github.com/repos/alroy214/Pointify/git/ref/heads/main',8192))
+    ref = json.loads(github_bytes('https://api.github.com/repos/alroy214/Pointify/git/ref/heads/main',8192,stage='main-ref'))
     commit = ref['object']['sha']
     if ref.get('ref') != 'refs/heads/main' or not re.fullmatch('[0-9a-f]{40}',commit):
         raise ValueError('public inventory revision invalid')
     docs = 'https://raw.githubusercontent.com/alroy214/Pointify/'+commit+'/docs/community-cursor-library/'
-    creator = github_bytes(docs+'creators/pixel_otter_0260/README.md',65536).decode()
+    creator = github_bytes(docs+'creators/pixel_otter_0260/README.md',65536,stage='creator-readme').decode()
     if not creator.startswith('# pixel_otter_0260\n'):
         raise ValueError('public creator identity invalid')
     regular = re.search(r'(?ms)^## Regular\s*\n(.*?)(?=^## |\Z)',creator)
@@ -775,7 +797,7 @@ def inspect_public():
     releases = 'https://github.com/alroy214/Pointify/releases/download/community-cursor-library/'
     matched=[]
     for stem in sorted(stems):
-        profile=json.loads(github_bytes(releases+stem+'.pointify',200000,asset=True))
+        profile=json.loads(github_bytes(releases+stem+'.pointify',200000,stage='regular-profile',asset=True))
         values=[profile.get(k) for k in ('size','stroke','opacity','x','y')]
         need(type(profile) is dict and profile.get('format')=='pointify-profile' and profile.get('version')==1 and
                 profile.get('image') is None and all(type(profile.get(k)) is int for k in ('fill','outline')) and
@@ -785,12 +807,12 @@ def inspect_public():
                 'image' in profile and profile['image'] is None and
                 all(type(v) in (int,float) and abs(v)<=100 for v in values) and
                 list(map(f32,values))==list(map(f32,(size,stroke,1,x/100,y/100)))): continue
-        page=github_bytes(docs+'cursors/'+stem+'.md',12000).decode()
+        page=github_bytes(docs+'cursors/'+stem+'.md',12000,stage='matching-page').decode()
         if not (page.startswith('# ') and 'Type: Regular\n' in page and
                 '[`pixel_otter_0260`](../creators/pixel_otter_0260/)' in page and
                 releases+stem+'.pointify' in page and releases+stem+'.png' in page):
             raise ValueError('exact public artwork missing creator page or links')
-        image=github_bytes(releases+stem+'.png',512000,asset=True)
+        image=github_bytes(releases+stem+'.png',512000,stage='matching-png',asset=True)
         if not image.startswith(b'\x89PNG\r\n\x1a\n'): raise ValueError('exact public PNG invalid')
         matched.append(stem)
     if len(matched)>1: raise ValueError('duplicate exact public vector')

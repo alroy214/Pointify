@@ -2,7 +2,7 @@ name: Pointify signed2372 native library structure only
 on:
   push:
     branches: [review/native-owner-allocation-preflight]
-    paths: [scripts/qa-native-library-witness-once.trigger]
+    paths: [scripts/qa-native-library-witness-guest-isolation-once.trigger]
 permissions:
   contents: read
 concurrency:
@@ -28,9 +28,9 @@ jobs:
           set -euo pipefail
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-library-witness-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-library-witness-once.trigger ]]
-          printf '%s\n' signed2372-native-library-structure-only | cmp -s - scripts/qa-native-library-witness-once.trigger
-          printf '%s  %s\n' 91f7ab0226e6b7b91303c4b5f1f745f832d999bbbf951fdaefff41a0d1f5865d scripts/witness_signed2372_library.py | sha256sum -c
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-library-witness-guest-isolation-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-library-witness-guest-isolation-once.trigger ]]
+          printf '%s\n' signed2372-native-library-guest-isolation-only | cmp -s - scripts/qa-native-library-witness-guest-isolation-once.trigger
+          printf '%s  %s\n' a068a0ecc00fe11a514699e9460cb49f7651ea6fc017688f5c324b677874a0d9 scripts/witness_signed2372_library.py | sha256sum -c
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62

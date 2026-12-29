@@ -115,7 +115,7 @@ def mobile_settings():
 
 
 def mobile_settings_off(snapshot):
-    rows, provisioned, provisioning = snapshot
+    rows, _, provisioning = snapshot
     return (rows.get("mobile_data") == "0" and all(v == "0" for v in rows.values())
             and provisioning == "0")
 
@@ -128,7 +128,7 @@ def mobile_observation(snapshot):
             + ";device-provisioned=" + provisioned + ";provisioning-data=" + provisioning)
 
 
-def radio_observation(registry):
+def radio_observation(registry, report=False):
     # API35 TelephonyRegistry exposes current per-phone state before its history logs.
     # Require a real radio-off/disconnected notification, not a missing/unavailable one.
     require(0 < len(registry) <= 4000000, "telephony-registry-size")
@@ -139,8 +139,14 @@ def radio_observation(registry):
     radio = re.findall(r"(?m)^[ \t]*mRadioPowerState=[ \t]*([012])[ \t]*$", current)
     user = re.findall(r"(?m)^[ \t]*mUserMobileDataState=[ \t]*(true|false)[ \t]*$", current)
     data = re.findall(r"(?m)^[ \t]*mDataConnectionState=[ \t]*(-1|[0-5])[ \t]*$", current)
-    require(0 < len(phones) <= 4 and len(set(phones)) == len(phones) and len(radio) == 1
-            and len(user) == len(data) == len(phones), "telephony-registry-fields-unconfirmed")
+    counts = [len(re.findall(r"(?m)^[ \t]*" + field + "=", current)) for field in
+              ("Phone Id", "mRadioPowerState", "mUserMobileDataState", "mDataConnectionState")]
+    if not (0 < len(phones) <= 4 and len(set(phones)) == len(phones) and len(radio) == 1
+            and len(user) == len(data) == len(phones) and counts == [len(phones), 1, len(phones), len(phones)]):
+        if report:
+            print("stage1-registry-pattern-unconfirmed=phone/radio/user/connection-counts:"
+                  + ",".join(map(str, counts)), flush=True)
+        raise Stop("telephony-registry-fields-unconfirmed")
     return radio[0], user, data, phones
 
 
@@ -149,7 +155,7 @@ def radio_off(observation):
     return radio == "0" and all(v == "false" for v in user) and all(v == "0" for v in data)
 
 
-def service_data_off(phone_dump, phone_ids):
+def service_data_off(phone_dump, phone_ids, report=False):
     # API35 DataSettingsManager.dump() supplies the service's actual user and internet
     # data states. Require one exact record per phone, not merely a zero settings flag.
     require(0 < len(phone_dump) <= 4000000, "telephony-service-size")
@@ -158,9 +164,18 @@ def service_data_off(phone_dump, phone_ids):
                          r"[ \t]+isDataEnabled\(internet\)=(true|false)[ \t]*\n"
                          r"[ \t]+isDataEnabled\(mms\)=(true|false)[ \t]*\n"
                          r"[ \t]+isUserDataEnabled=(true|false)[ \t]*$", phone_dump)
-    require(len(matches) == len(phone_ids) and {m[0] for m in matches} == set(phone_ids),
-            "telephony-service-fields-unconfirmed")
-    return all(m[1:] == ("false",) * 4 for m in matches)
+    headers = re.findall(r"(?m)^[ \t]*DataSettingsManager-[^\r\n]*:", phone_dump)
+    if not (len(headers) == len(matches) == len(phone_ids) and {m[0] for m in matches} == set(phone_ids)):
+        if report:
+            print("stage1-service-pattern-unconfirmed=phones:" + str(len(phone_ids))
+                  + ";headers:" + str(len(headers)) + ";records:" + str(len(matches)), flush=True)
+        raise Stop("telephony-service-fields-unconfirmed")
+    off = all(m[1:] == ("false",) * 4 for m in matches)
+    if report and not off:
+        columns = [",".join(m[i] for m in matches) for i in range(1, 5)]
+        print("stage1-service-unconfirmed=overall:" + columns[0] + ";internet:" + columns[1]
+              + ";mms:" + columns[2] + ";user:" + columns[3], flush=True)
+    return off
 
 
 def prepare_offline():
@@ -203,12 +218,12 @@ def offline():
     if not mobile_settings_off(mobile):
         print("stage1-mobile-unconfirmed=" + mobile_observation(mobile), flush=True)
         raise Stop("data-not-off")
-    radio = radio_observation(adb("shell", "dumpsys", "telephony.registry"))
+    radio = radio_observation(adb("shell", "dumpsys", "telephony.registry"), report=True)
     if not radio_off(radio):
         print("stage1-radio-unconfirmed=power:" + radio[0] + ";user-data:" + ",".join(radio[1])
               + ";connection:" + ",".join(radio[2]), flush=True)
         raise Stop("telephony-radio-or-data-not-off")
-    require(service_data_off(adb("shell", "dumpsys", "phone"), radio[3]),
+    require(service_data_off(adb("shell", "dumpsys", "phone"), radio[3], report=True),
             "telephony-service-data-not-off")
     for family in ("-4", "-6"):
         routes = adb("shell", "ip", family, "route", "show", "table", "all")
@@ -728,6 +743,8 @@ def self_test():
                           ("mobile_data=unknown\n", mobile_rows),
                           (registry.replace("mRadioPowerState=0", ""), radio_observation),
                           (registry + "last known state:", radio_observation),
+                          (registry.replace("mDataConnectionState=0", "mDataConnectionState=0\nmDataConnectionState=bad"), radio_observation),
+                          (service + "DataSettingsManager-0:\n", lambda raw: service_data_off(raw, ["0"])),
                           (service.replace("isUserDataEnabled=false", ""), lambda raw: service_data_off(raw, ["0"]))):
         try:
             fn(malformed)

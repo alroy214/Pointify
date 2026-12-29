@@ -440,16 +440,17 @@ def direct_button(root, key, value):
 
 
 def nearest_nav_action(node, parents):
-    # StudioNavigation uses a combined-clickable tab with a text child. Do not
-    # treat an ordinary clickable content/header as a navigation tab.
+    # Selected StudioNavigation tabs are enabled/long-clickable, but Android
+    # reports clickable=false. They are structural witnesses only.
     for _ in range(4):
         if node is None or node.get("package") != PACKAGE:
             break
-        if (node.get("clickable") == "true" and node.get("enabled") == "true"
-                and node.get("long-clickable") == "true" and box(node)):
-            return node
-        # Do not cross an intervening actionable content control.
-        if node.get("clickable") == "true" or node.get("long-clickable") == "true":
+        if (node.get("clickable") == "true" or node.get("long-clickable") == "true"
+                or node.get("selected") == "true"):
+            if (node.get("enabled") == "true" and node.get("long-clickable") == "true" and box(node)
+                    and (node.get("clickable") == "true" or
+                         (node.get("clickable") == "false" and node.get("selected") == "true"))):
+                return node
             break
         node = parents.get(node)
     return None
@@ -463,48 +464,112 @@ def nav_action(root, caption):
     return next(iter(candidates), None)
 
 
-def library_nav(root):
+def studio_nav(root):
     nodes = [nav_action(root, caption) for caption in ("Home", "Pointers", "Customize", "Settings")]
     if any(node is None for node in nodes) or len(set(nodes)) != 4:
+        return None
+    parents = proof.parent_map(root)
+    parent = parents.get(nodes[0])
+    if parent is None or parent.get("package") != PACKAGE or any(parents.get(n) is not parent for n in nodes):
+        return None
+    if sum(n.get("selected") == "true" for n in nodes) > 1:
         return None
     boxes = [box(node) for node in nodes]
     row = (max(b[1] for b in boxes) < min(b[3] for b in boxes)
            and all(a[2] <= b[0] or b[2] <= a[0] for i, a in enumerate(boxes) for b in boxes[i+1:]))
     rail = (max(b[0] for b in boxes) < min(b[2] for b in boxes)
             and all(a[3] <= b[1] or b[3] <= a[1] for i, a in enumerate(boxes) for b in boxes[i+1:]))
-    return nodes[1] if row or rail else None
+    return nodes if row or rail else None
 
 
-def library_context(root):
-    # Signed Studio renders the Pointers title twice (top bar and library
-    # body); the separate navigation label is neither. Identify the top bar
-    # by its Back control, and the active filter by all four real tab controls.
+def library_nav(root):
+    nodes = studio_nav(root)
+    # Never use a non-clickable structural witness as the account departure
+    # action; the existing actual Pointers long-click protection is retained.
+    return nodes[1] if nodes is not None and nodes[1].get("clickable") == "true" else None
+
+
+def filter_action(root, caption):
+    # Run52469155509 before/after proves selected filters clickable=false.
+    # Preserve uniqueness, no intervening action, and selected-only allowance.
     parents = proof.parent_map(root)
+    candidates = set()
+    for node in find(root, caption):
+        for _ in range(4):
+            if node is None or node.get("package") != PACKAGE:
+                break
+            click = node.get("clickable")
+            selected = node.get("selected")
+            long = node.get("long-clickable")
+            if click == "true" or long == "true" or selected == "true":
+                if (node.get("enabled") == "true" and box(node) and long == "false"
+                        and ((selected == "true" and click in ("true", "false"))
+                             or (selected == "false" and click == "true"))):
+                    candidates.add(node)
+                break
+            node = parents.get(node)
+    need(len(candidates) <= 1, "ambiguous-library-filter")
+    return next(iter(candidates), None)
+
+
+def library_controls(root):
+    # Exactly the observed top bar / body / selected bottom Pointers nav /
+    # own filter-row structure. A section heading Suggested is not a filter.
+    parents = proof.parent_map(root)
+    nav = studio_nav(root)
+    if nav is None or any(n.get("selected") != ("true" if i == 1 else "false") for i,n in enumerate(nav)):
+        return None
     headers = [n for n in exact(root, "text", "Pointers")
                if n.get("clickable") != "true" and nearest_nav_action(n, parents) is None]
     back = action(root, "Back")
     edit = action(root, "Edit new cursor")
-    tabs = [action(root, caption) for caption in ("All", "My designs", "Favorites", "Suggested")]
+    tabs = [filter_action(root, caption) for caption in ("All", "My designs", "Favorites", "Suggested")]
     if back is None or edit is None or any(n is None for n in tabs):
-        return False
+        return None
     if len(set(tabs + [back, edit])) != 6 or not 1 <= len(headers) <= 2:
-        return False
+        return None
     if any(box(n) is None for n in headers + tabs + [back, edit]):
-        return False
+        return None
     bl,bt,br,bb = box(back)
     top = [n for n in headers if bt <= (box(n)[1]+box(n)[3])//2 <= bb
            and (box(n)[2] <= bl or br <= box(n)[0])]
-    if len(top) != 1 or any(box(n)[1] < bb for n in headers if n is not top[0]):
-        return False
+    if (len(top) != 1 or parents.get(top[0]) is not parents.get(back)
+            or any(box(n)[1] < bb for n in headers if n is not top[0])):
+        return None
+    parent = parents.get(tabs[0])
+    if (parent is None or parent.get("package") != PACKAGE or box(parent) is None
+            or parent.get("clickable") == "true" or parent.get("long-clickable") == "true"
+            or any(parents.get(n) is not parent for n in tabs)):
+        return None
+    pl,pt,pr,pb = box(parent)
     boxes = [box(n) for n in tabs]
-    if not (max(b[1] for b in boxes) < min(b[3] for b in boxes)
+    if not (all(pl <= l < r <= pr and pt <= t < b <= pb for l,t,r,b in boxes)
+            and max(b[1] for b in boxes) < min(b[3] for b in boxes)
             and all(a[2] <= b[0] or b[2] <= a[0] for i,a in enumerate(boxes) for b in boxes[i+1:])):
-        return False
-    return (all(n.get("long-clickable") != "true" and n.get("selected") == ("true" if i == 1 else "false")
-                for i,n in enumerate(tabs))
-            and bb <= box(edit)[1] < min(b[1] for b in boxes)
-            and action(root, "Save") is None and not find(root, "Save your design")
-            and not exact(root, "text", "Make it yours") and not find(root, "My profile"))
+        return None
+    if (sum(n.get("selected") == "true" for n in tabs) != 1
+            or not bb <= box(edit)[1] < min(b[1] for b in boxes)
+            or action(root, "Save") is not None or find(root, "Save your design")
+            or exact(root, "text", "Make it yours") or find(root, "My profile")):
+        return None
+    return tabs
+
+
+def library_context(root):
+    tabs = library_controls(root)
+    return tabs is not None and tabs[1].get("selected") == "true"
+
+
+def my_designs_route(root):
+    tabs = library_controls(root)
+    if tabs is None:
+        return None
+    target = tabs[1]
+    if target.get("selected") == "true":
+        return ("already-selected", None)
+    if target.get("clickable") == "true" and target.get("selected") == "false":
+        return ("select", target)
+    return None
 
 
 def empty_library(root):
@@ -654,10 +719,12 @@ def leave_profile_and_open_library():
     node = observe(lambda tree: library_nav(tree) if owner_profile(tree) is not None else None,
                    "verified-owner-studio-nav-unavailable")
     touch(node, long=True)
-    tab = observe(lambda tree: action(tree, "My designs")
-                  if owner_profile(tree) is None and action(tree, "Edit new cursor") is not None else None,
-                  "library-unconfirmed")
-    touch(tab)
+    route, tab = observe(lambda tree: my_designs_route(tree) if owner_profile(tree) is None else None,
+                         "library-unconfirmed")
+    if route == "select":
+        touch(tab)
+    else:
+        need(route == "already-selected" and tab is None, "library-route-unconfirmed")
     observe(lambda tree: True if library_context(tree) else None, "my-designs-context-unconfirmed")
 
 

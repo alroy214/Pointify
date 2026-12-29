@@ -409,15 +409,117 @@ def set_geometry(caption, target, pattern):
     raise Stop("slider-target-unproven-" + caption)
 
 
-def selected_shape(root):
-    n = action(root, SHAPE)
-    if n is None:
+def shape_editor_viewport(root):
+    # Actual signed2372 guest Run52474333126. The top bar, selected Customize
+    # nav and editor ScrollView survive scrolling; editor body title can leave view.
+    parents = proof.parent_map(root)
+    top = [n for n in exact(root, "text", "Customize")
+           if box(n) == (434,84,646,140) and n.get("clickable") == "false"]
+    back = action(root, "Back")
+    nav = studio_nav(root)
+    if (len(top) != 1 or back is None or box(back) != (8,64,104,160) or nav is None
+            or any(n.get("selected") != ("true" if i == 2 else "false")
+                   for i,n in enumerate(nav))):
         return None
-    return True if n.get("selected") == "true" else None
+    bar = parents.get(top[0])
+    if (bar is None or box(bar) != (0,0,1080,176) or parents.get(back) is not bar
+            or box(parents.get(nav[0])) != (32,1708,1046,1852)):
+        return None
+    if any(find(root,label) for label in ("Save your design","Publish cursor","My profile","Sign in","Edit new cursor","Apply color")):
+        return None
+    views = [n for n in native(root) if n.get("class") == "android.widget.ScrollView"
+             and box(n) == (0,176,1080,1688) and n.get("enabled") == "true"
+             and n.get("clickable") == "false"]
+    return views[0] if len(views) == 1 else None
+
+
+def shape_inside(node, container, parents):
+    while node is not None:
+        if node is container:
+            return True
+        node = parents.get(node)
+    return False
+
+
+def shape_control(root):
+    view = shape_editor_viewport(root)
+    if view is None:
+        return None
+    parents = proof.parent_map(root)
+    headings = [n for n in exact(root,"text","Shape") if n.get("class") == "android.widget.TextView"
+                and n.get("clickable") == "false"]
+    require(len(headings) <= 1,"ambiguous-shape-heading")
+    if not headings:
+        return None
+    group = parents.get(headings[0])
+    if (group is None or group.get("class") != "android.view.View" or box(group) is None
+            or group.get("clickable") != "false" or not shape_inside(group,view,parents)):
+        return None
+    peers = []
+    for label in (SHAPE,"Diamond","Triangle"):
+        nodes = [n for n in exact(root,"text",label) if n.get("class") == "android.widget.TextView"]
+        require(len(nodes) <= 1,"ambiguous-shape-label-"+label)
+        if not nodes:
+            return None
+        target = parents.get(nodes[0])
+        if (target is None or parents.get(target) is not group or action(root,label) is not target
+                or target.get("class") != "android.view.View"
+                or target.get("enabled") != "true" or target.get("clickable") != "true"
+                or target.get("long-clickable") != "false" or target.get("checkable") != "true"
+                or target.get("checked") not in ("true","false") or box(target) is None):
+            return None
+        peers.append(target)
+    require(len(set(peers)) == 3,"ambiguous-shape-peers")
+    # The observed Shape group is a single-choice checkable chip set, not
+    # selected semantics. Every other visible checkable peer must be unchecked.
+    if any(n.get("checked") != "false" for n in group if n is not peers[0]
+           and n.get("checkable") == "true" and box(n) is not None):
+        return None
+    return peers[0]
+
+
+def selected_shape(root):
+    n = shape_control(root)
+    return True if n is not None and n.get("checked") == "true" else None
+
+
+def shape_scroll_allowed(root, direction):
+    view = shape_editor_viewport(root)
+    require(view is not None and direction in ("up","down"),"shape-editor-scroll-context")
+    parents = proof.parent_map(root)
+    # Use the exact existing approved 420ms left-inset swipe. The guest witness
+    # proved these coordinates lie in the editor; reject intersecting controls.
+    for n in native(root):
+        if n is view or not shape_inside(n,view,parents):
+            continue
+        l,t,r,b = box(n)
+        if (n.get("clickable") == "true" or n.get("long-clickable") == "true"
+                or n.get("checkable") == "true"
+                or n.get("class") in ("android.widget.SeekBar","android.widget.EditText")):
+            require(not (l <= 20 < r and max(t,910) < min(b,1420)),
+                    "shape-scroll-intersects-control")
+
+
+def locate_selected_shape(reason):
+    # Preserve bounded re-exposure after color/slider operations. Search toward
+    # the top first from lower recipe controls, then down from the top if needed.
+    # No second shape tap, no changed recipe, no blind scroll outside this editor.
+    for move in (None,) + ("up",)*12 + ("down",)*7:
+        root = body()
+        if move:
+            shape_scroll_allowed(root,move)
+            scroll(move)
+            root = body()
+        require(shape_editor_viewport(root) is not None,"shape-editor-context-unconfirmed")
+        target = shape_control(root)
+        if target is not None:
+            require(target.get("checked") == "true",reason)
+            return
+    raise Stop(reason)
 
 
 def verify_recipe():
-    locate(selected_shape, "shape-not-selected")
+    locate_selected_shape("shape-not-selected")
     locate(lambda root: color_value(root, "Fill", FILL), "fill-not-exact")
     locate(lambda root: color_value(root, "Outline", OUTLINE), "outline-not-exact")
     for caption, expected, pattern in GEOMETRY:
@@ -735,6 +837,8 @@ def create_save_reopen():
     tap_caption('Edit new cursor')
     observe(lambda t: True if editor_context(t) else None,'new-editor-context-unconfirmed')
     tap_caption(SHAPE)
+    locate_selected_shape("shape-not-selected-after-tap")
+    print("native-cross-selection=checked-native-shape-control",flush=True)
     set_color('Fill',FILL); set_color('Outline',OUTLINE)
     for row in GEOMETRY: set_geometry(*row)
     verify_recipe()

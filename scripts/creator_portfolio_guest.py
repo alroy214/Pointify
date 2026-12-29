@@ -15,6 +15,7 @@ from creator_portfolio_enrollment import (
 from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_attribution import resolve_expert_owner
 from firebase_gallery_catalog import Unavailable, timestamp
+from firebase_gallery_projection import token
 from firebase_library_legacy_assets import read_legacy_assets
 from firebase_library_legacy_witness import read_legacy_public_regular_witness
 from firestore_server import Timestamp, decode_fields
@@ -28,6 +29,7 @@ HEX = re.compile(r"[a-f0-9]{64}")
 ROUTE_PREFIX = "/api/expert/v2/creator/"
 ROUTE = re.compile(ROUTE_PREFIX + r"([a-f0-9]{32})/(regular|expert)/(latest|[a-f0-9]{32})(\.png)?")
 SOURCE_ALIAS_ROUTE = re.compile(ROUTE_PREFIX + r"source/expert/([a-f0-9]{64})/([a-f0-9]{64})")
+SOURCE_SHARE_ROUTE = re.compile(ROUTE_PREFIX + r"source/expert/share-v1/([a-f0-9]{64})/([a-f0-9]{64})")
 EXPERT_FIELDS = ("ownerKey", "status", "publicationVisibility", "publishedAt")
 
 
@@ -340,7 +342,8 @@ def _exact_expert_source(db, tx, publication, image_digest):
     return doc["createTime"], doc["updateTime"], data
 
 
-def read_expert_creator_source_alias(db, publication, image_digest, *, clock=monotonic, note=lambda _: None):
+def read_expert_creator_source_alias(db, publication, image_digest, *, clock=monotonic, note=lambda _: None,
+                                     share_proof=False):
     """Read only an enrolled creator for one exact currently public Expert media.
 
     Public callers provide a published receipt and digest, never uid, handle or
@@ -391,12 +394,21 @@ def read_expert_creator_source_alias(db, publication, image_digest, *, clock=mon
                 {key: row.fields[key] for key in (*EXPERT_FIELDS, "sha256") if key in row.fields} != data):
             raise Unavailable()
         png = _expert_png(row.fields)
-        profile_artifact("expert", row.fields, owner_visible=True)
-        _safe_row(scope, "expert", (publication, "Expert", date.value if date else None, image_digest, png))
+        profile = profile_artifact("expert", row.fields, owner_visible=True)
+        verified, _ = _safe_row(scope, "expert", (publication, "Expert", date.value if date else None, image_digest, png))
         note("projection")
         check()
-        return {"publicationId": publication, "sha256": image_digest,
-                "alias": scope.alias, "name": scope.public_name}, []
+        proof = {"publicationId": publication, "sha256": image_digest,
+                 "alias": scope.alias, "name": scope.public_name}
+        if share_proof is True:
+            # Match the automatic library producer exactly (firebase_library_exact_top).
+            # This proves the intended identity/pair, not presence on GitHub.
+            opaque = (token("expert", publication, date.value) if date is not None else
+                      sha256(("pointify-undated-expert-v1\n" + publication).encode("ascii")).hexdigest())
+            profile_digest = sha256(profile).hexdigest()
+            stem = "cursor-" + sha256((opaque + image_digest + profile_digest).encode("ascii")).hexdigest()
+            proof.update(schema=1, stem=stem, profileSha256=profile_digest, creatorItemId=verified["id"])
+        return proof, []
 
     result = db.transact(read, read_only=True)
     check()
@@ -414,7 +426,9 @@ def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
         path = env.get("PATH_INFO", "")
         match = ROUTE.fullmatch(path)
         source_match = SOURCE_ALIAS_ROUTE.fullmatch(path) if enable_source_alias is True else None
-        if ((match is None and source_match is None) or env.get("REQUEST_METHOD") != "GET" or env.get("QUERY_STRING")
+        share_match = SOURCE_SHARE_ROUTE.fullmatch(path) if enable_source_alias is True else None
+        if ((match is None and source_match is None and share_match is None)
+                or env.get("REQUEST_METHOD") != "GET" or env.get("QUERY_STRING")
                 or env.get("CONTENT_LENGTH") not in (None, "", "0") or env.get("HTTP_TRANSFER_ENCODING")):
             return respond(start, "404 Not Found", {"status": "not_found"})
         alias, kind, cursor, image = match.groups() if match else (None, None, None, None)
@@ -426,9 +440,10 @@ def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
             phase = value
 
         try:
-            if source_match is not None:
-                publication, image_digest = source_match.groups()
-                data = read_expert_creator_source_alias(db_factory(), publication, image_digest, note=note)
+            if source_match is not None or share_match is not None:
+                publication, image_digest = (source_match or share_match).groups()
+                data = read_expert_creator_source_alias(
+                    db_factory(), publication, image_digest, note=note, share_proof=share_match is not None)
             else:
                 data = read_creator_page(db_factory(), alias, kind, None if cursor == "latest" else cursor,
                                          image=image is not None, note=note)

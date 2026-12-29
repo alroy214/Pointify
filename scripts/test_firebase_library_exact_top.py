@@ -1602,7 +1602,7 @@ class ExactTopTest(unittest.TestCase):
         from threading import Barrier, Lock
         from time import monotonic
         from unittest.mock import patch
-        from firestore_server import gallery_deadline_scope, gallery_read_deadline
+        from firestore_server import gallery_deadline_scope, gallery_read_deadline, _catalog_pin
         from firebase_library_source_snapshot import _catalog_wave_width
 
         store, _, second, _ = populated()
@@ -1611,10 +1611,10 @@ class ExactTopTest(unittest.TestCase):
             key: value for key, value in source.fields.items() if key != "publishedAt"})
         previous = deepcopy(store.rows)
 
-        def exercise(parallel):
+        def exercise(parallel, pinned=False):
             lock = Lock()
             state = {"tx": None, "begins": 0, "inflight": 0, "peak": 0,
-                     "refresh": 0, "token_calls": 0}
+                     "refresh": 0, "token_calls": 0, "pin": None}
             requests, barriers, guest_calls = [], {}, []
             end = monotonic() + 30
             ambient = end + 5 if parallel else None
@@ -1629,15 +1629,38 @@ class ExactTopTest(unittest.TestCase):
 
             def factory():
                 return Firestore("pointify-community-preview", oauth_token=token,
-                                 read_deadline=end, catalog_snapshot=True)
+                                 read_deadline=end, catalog_snapshot=True, catalog_read_time=pinned)
 
             def urlopen(request, *, timeout):
                 body = json.loads(request.data)
                 suffix = request.full_url.rsplit("/documents", 1)[-1]
-                self.assertTrue(allows_catalog_operation("POST", suffix, body), suffix)
                 self.assertEqual(ambient, gallery_read_deadline())
                 self.assertGreater(timeout, 0)
                 self.assertLessEqual(timeout, 4)
+                if pinned:
+                    self.assertNotIn("transaction", body)
+                    with lock:
+                        if "readTime" not in body:
+                            self.assertEqual(":batchGet", suffix)
+                            self.assertEqual({"documents": [PREFIX + "/config/community"],
+                                              "mask": {"fieldPaths": ["enabled", "publicReadEnabled"]}}, body)
+                            self.assertEqual(0, state["inflight"])
+                            state["begins"] += 1
+                            phase = "fixture-tx-" + str(state["begins"])
+                            self.assertLessEqual(state["begins"], 2)
+                            state["pin"] = f"2026-01-03T00:00:00.00000{state['begins']}Z"
+                            barriers[phase] = Barrier(2, timeout=5)
+                            requests.append((":anchor", json.dumps(body, sort_keys=True)))
+                            source = store.read(TX, ("config", "community"), mask=["enabled", "publicReadEnabled"],
+                                                require_complete=True)[0]
+                            return BytesIO(json.dumps([{"readTime": state["pin"], "found": {
+                                "name": PREFIX + "/config/community", "fields": fields(source.fields),
+                                "updateTime": source.version}}]).encode())
+                        self.assertEqual(state["pin"], body["readTime"])
+                        self.assertEqual(state["pin"], _catalog_pin.get()[2])
+                        body = {key: value for key, value in body.items() if key != "readTime"}
+                        body["transaction"] = "fixture-tx-" + str(state["begins"])
+                self.assertTrue(allows_catalog_operation("POST", suffix, body), suffix)
                 with lock:
                     requests.append((suffix, json.dumps(body, sort_keys=True)))
                     if suffix == ":beginTransaction":
@@ -1647,7 +1670,8 @@ class ExactTopTest(unittest.TestCase):
                         state["tx"] = "fixture-tx-" + str(state["begins"])
                         barriers[state["tx"]] = Barrier(2, timeout=5)
                         return BytesIO(json.dumps({"transaction": state["tx"]}).encode())
-                    self.assertEqual(state["tx"], body["transaction"])
+                    if not pinned:
+                        self.assertEqual(state["tx"], body["transaction"])
                     if suffix == ":rollback":
                         self.assertEqual(0, state["inflight"])
                         state["tx"] = None
@@ -1672,6 +1696,8 @@ class ExactTopTest(unittest.TestCase):
                                   for name, row in zip(body["documents"], found, strict=True)]
                     else:
                         self.fail("unexpected request or write")
+                    if pinned:
+                        result = [row | {"readTime": state["pin"]} for row in result]
                     return BytesIO(json.dumps(result).encode())
                 finally:
                     with lock:
@@ -1680,6 +1706,7 @@ class ExactTopTest(unittest.TestCase):
             def guest(ident):
                 with lock:
                     self.assertIsNone(state["tx"])
+                    self.assertIsNone(_catalog_pin.get())
                     self.assertEqual(0, state["inflight"])
                     self.assertEqual(second[1], ident)
                     guest_calls.append(state["begins"])
@@ -1706,7 +1733,198 @@ class ExactTopTest(unittest.TestCase):
         paired, paired_requests = exercise(True)
         self.assertEqual(serial, paired)
         self.assertEqual(serial_requests, paired_requests)
+        pinned, pinned_requests = exercise(True, pinned=True)
+        self.assertEqual(serial, pinned)
+        self.assertEqual(2, sum(count for (suffix, _), count in pinned_requests.items() if suffix == ":anchor"))
+        self.assertEqual(sum(paired_requests.values()) - 2, sum(pinned_requests.values()))
+        self.assertEqual(Counter({key: count for key, count in paired_requests.items()
+                                  if key[0] not in (":beginTransaction", ":rollback")}),
+                         Counter({key: count for key, count in pinned_requests.items() if key[0] != ":anchor"}))
         self.assertEqual(previous, store.rows)
+
+    def test_server_readtime_anchor_and_response_fail_closed_without_replay(self):
+        from time import monotonic
+        from unittest.mock import patch
+        from firestore_server import FirestoreError, gallery_deadline_scope, _catalog_pin
+        from firebase_library_source_snapshot import _query
+
+        name = PREFIX + "/config/community"
+        anchor_doc = {"name": name, "fields": fields({"enabled": True, "publicReadEnabled": True}),
+                      "updateTime": CREATED}
+        # A server response with nine fractional digits is admitted only if
+        # exactly representable at microsecond precision; no rounding.
+        stamp, pin = "2026-01-03T00:00:00.123456000Z", "2026-01-03T00:00:00.123456Z"
+        good = [{"found": anchor_doc, "readTime": stamp}]
+        wrong_stamps = (None, "", "not-time", "2026-01-03T00:00:00.123456001Z",
+                        "2026-02-30T00:00:00Z", "2026-01-03T00:00:00+00:00")
+        invalid_anchors = [[], [{"missing": name, "readTime": stamp}], good + good,
+                           [{"found": anchor_doc | {"name": PREFIX + "/config/communityGallery"}, "readTime": stamp}],
+                           [{"found": anchor_doc | {"fields": fields({"writesEnabled": True})}, "readTime": stamp}]]
+        invalid_anchors += [[{"found": anchor_doc, "readTime": value}] for value in wrong_stamps]
+        end = monotonic() + 30
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture", read_deadline=end,
+                       catalog_snapshot=True, catalog_read_time=True)
+
+        for invalid in invalid_anchors:
+            with self.subTest(anchor=invalid):
+                requests = []
+                def rejected(request, *, timeout):
+                    requests.append(json.loads(request.data))
+                    return BytesIO(json.dumps(invalid).encode())
+                with gallery_deadline_scope(end+5), patch("firestore_server.urlopen", side_effect=rejected):
+                    with self.assertRaises(FirestoreError):
+                        db.transact(lambda _: self.fail("invalid anchor called reader"), read_only=True)
+                self.assertEqual([{"documents": [name], "mask": {"fieldPaths": ["enabled", "publicReadEnabled"]}}], requests)
+                self.assertIsNone(_catalog_pin.get())
+
+        target = PREFIX + "/config/communityGallery"
+        invalid_replies = ([], [{}], [{"missing": target, "readTime": "2026-01-03T00:00:00.123457Z"}],
+                           [{"missing": target, "readTime": None}],
+                           [{"readTime": pin}, {"readTime": "2026-01-03T00:00:00.123455Z", "done": True}])
+        for query in (False, True):
+            for invalid in invalid_replies:
+                calls = []
+                def reply(request, *, timeout):
+                    wire = json.loads(request.data)
+                    calls.append(wire)
+                    if len(calls) == 1:
+                        self.assertNotIn("readTime", wire)
+                        return BytesIO(json.dumps(good).encode())
+                    self.assertNotIn("transaction", wire)
+                    self.assertEqual(pin, wire["readTime"])
+                    return BytesIO(json.dumps(invalid).encode())
+                def callback(local):
+                    if query:
+                        return db.request("POST", ":runQuery", {"transaction": local, "structuredQuery": _query("designs")}), []
+                    return db.read(local, ("config", "communityGallery"), require_complete=True), []
+                with (self.subTest(query=query, invalid=invalid), gallery_deadline_scope(end+5),
+                      patch("firestore_server.urlopen", side_effect=reply)):
+                    with self.assertRaises(FirestoreError):
+                        db.transact(callback, read_only=True)
+                self.assertEqual(2, len(calls))
+                self.assertIsNone(_catalog_pin.get())
+
+    def test_server_readtime_scope_cannot_escape_or_retry_and_default_write_unchanged(self):
+        from time import monotonic
+        from unittest.mock import patch
+        from firestore_server import FirestoreError, gallery_deadline_scope, _catalog_pin
+        end = monotonic() + 30
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture", read_deadline=end,
+                       catalog_snapshot=True, catalog_read_time=True)
+        other = Firestore("pointify-community-preview", oauth_token=lambda: "fixture", read_deadline=end,
+                          catalog_snapshot=True, catalog_read_time=True)
+        pin = "2026-01-03T00:00:00.000000Z"
+        anchor_name = PREFIX + "/config/community"
+        target = PREFIX + "/config/communityGallery"
+        anchor = [{"readTime": pin, "found": {"name": anchor_name, "updateTime": CREATED,
+                  "fields": fields({"enabled": True, "publicReadEnabled": True})}}]
+        calls, locals_seen = [], []
+        def reply(request, *, timeout):
+            body = json.loads(request.data)
+            calls.append(body)
+            self.assertNotIn("transaction", body)
+            if len(calls) == 1:
+                self.assertEqual([anchor_name], body["documents"])
+                self.assertNotIn("readTime", body)
+                return BytesIO(json.dumps(anchor).encode())
+            self.assertEqual({"documents": [target], "readTime": pin}, body)
+            return BytesIO(json.dumps([{"missing": target, "readTime": "2026-01-03T00:00:00Z"}]).encode())
+        def proof(local):
+            locals_seen.append(local)
+            self.assertEqual([None], db.read(local, ("config", "communityGallery"), require_complete=True))
+            for invalid in (dict(transaction=local, documents=[target], readTime=pin),
+                            dict(transaction="wrong-local", documents=[target]),
+                            dict(transaction=local, documents=[PREFIX + "/unapproved/row"])):
+                with self.assertRaises(FirestoreError):
+                    db.request("POST", ":batchGet", invalid)
+            with self.assertRaises(FirestoreError):
+                other.read(local, ("config", "communityGallery"), require_complete=True)
+            with self.assertRaises(FirestoreError):
+                db.transact(lambda _: (None, []), read_only=True)
+            raise FirestoreError("ABORTED")
+        with gallery_deadline_scope(end+5), patch("firestore_server.urlopen", side_effect=reply):
+            with self.assertRaises(FirestoreError):
+                db.transact(lambda _: self.fail("write mode entered"), read_only=False)
+            self.assertEqual([], calls)
+            with self.assertRaises(FirestoreError) as error:
+                db.transact(proof, read_only=True)
+            self.assertEqual("ABORTED", error.exception.code)
+            self.assertIsNone(_catalog_pin.get())
+            with self.assertRaises(FirestoreError):
+                db.read(locals_seen[0], ("config", "communityGallery"), require_complete=True)
+        self.assertEqual(2, len(calls))
+
+        # Same transport, ordinary write transaction remains exactly as before.
+        plain = Firestore("pointify-community-preview", oauth_token=lambda: "fixture")
+        original = []
+        def execute(method, suffix, body):
+            original.append((method, suffix, body))
+            return {"transaction": TX} if suffix == ":beginTransaction" else {}
+        with patch.object(plain, "request", side_effect=execute):
+            self.assertEqual("written", plain.transact(lambda tx: ("written", [{"witness": tx}])))
+        self.assertEqual([("POST", ":beginTransaction", {"options": {"readWrite": {}}}),
+                          ("POST", ":commit", {"transaction": TX, "writes": [{"witness": TX}]})], original)
+
+    def test_server_readtime_bad_peer_drains_and_deadline_never_replays(self):
+        from threading import Barrier, Event, Lock
+        from time import monotonic
+        from unittest.mock import patch
+        from firestore_server import FirestoreError, gallery_deadline_scope, _catalog_pin
+        from firebase_library_source_snapshot import _catalog_read_wave
+        end = monotonic() + 30
+        pin = "2026-01-03T00:00:00.000001Z"
+        anchor_name = PREFIX + "/config/community"
+        db = Firestore("pointify-community-preview", oauth_token=lambda: "fixture", read_deadline=end,
+                       catalog_snapshot=True, catalog_read_time=True)
+        anchor = [{"readTime": pin, "found": {"name": anchor_name, "updateTime": CREATED,
+                  "fields": fields({"enabled": True, "publicReadEnabled": True})}}]
+        calls, lock, pair = [], Lock(), Barrier(2, timeout=5)
+        failed, drained = Event(), Event()
+        one = ("regularGalleryHeads", UID + "_1")
+        two = ("regularGalleryHeads", UID + "_2")
+        def reply(request, *, timeout):
+            body = json.loads(request.data)
+            with lock:
+                calls.append(body)
+            if "readTime" not in body:
+                return BytesIO(json.dumps(anchor).encode())
+            self.assertEqual(pin, body["readTime"])
+            self.assertEqual(pin, _catalog_pin.get()[2])
+            pair.wait()
+            target = body["documents"][0]
+            if target == db.path(one):
+                failed.set()
+                return BytesIO(json.dumps([{"missing": target, "readTime": CREATED}]).encode())
+            self.assertEqual(db.path(two), target)
+            self.assertTrue(failed.wait(5))
+            drained.set()
+            return BytesIO(json.dumps([{"missing": target, "readTime": pin}]).encode())
+        def proof(local):
+            jobs = tuple(lambda database, scope, guard, path=path:
+                         database.read(scope, path, require_complete=True) for path in (one, two))
+            return _catalog_read_wave(db, local, lambda: None, jobs), []
+        with gallery_deadline_scope(end+5), patch("firestore_server.urlopen", side_effect=reply):
+            with self.assertRaises(FirestoreError):
+                db.transact(proof, read_only=True)
+        self.assertEqual(3, len(calls))
+        self.assertTrue(drained.is_set())
+        self.assertIsNone(_catalog_pin.get())
+
+        calls.clear()
+        clock = [end-10]
+        def clock_reply(request, *, timeout):
+            calls.append(json.loads(request.data))
+            return BytesIO(json.dumps(anchor).encode())
+        def expire(local):
+            clock[0] = end+1
+            return "must-not-escape", []
+        with (gallery_deadline_scope(end+5), patch("firestore_server.monotonic", side_effect=lambda: clock[0]),
+              patch("firestore_server.urlopen", side_effect=clock_reply)):
+            with self.assertRaises(FirestoreError) as expired:
+                db.transact(expire, read_only=True)
+            self.assertEqual("DEADLINE_EXCEEDED", expired.exception.code)
+        self.assertEqual(1, len(calls))
+        self.assertIsNone(_catalog_pin.get())
 
     def test_catalog_wave_drains_both_before_rollback_and_never_retries_aborted(self):
         from threading import Barrier, Event

@@ -3,6 +3,7 @@ from base64 import b64decode, b64encode
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 import json
 import os
@@ -10,6 +11,7 @@ import re
 from time import monotonic
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
+from uuid import uuid4
 
 from expert_media_ingest import require
 
@@ -70,6 +72,59 @@ class FirestoreError(RuntimeError):
 
 
 _gallery_deadline = ContextVar("gallery_read_deadline", default=None)
+# Immutable request-local selector, shared only via the existing copied worker
+# contexts after the strong server anchor has been validated. Not a Firestore
+# transaction token: it is never sent upstream or logged.
+_catalog_pin = ContextVar("pointify_library_server_read_time", default=None)
+
+
+def _normalized_catalog_time(value):
+    if type(value) is not str or not value.isascii() or STAMP.fullmatch(value) is None:
+        raise FirestoreError("FAILED_PRECONDITION")
+    base, fraction = value[:-1].split(".", 1) if "." in value else (value[:-1], "")
+    # Firestore explicitly requires a microsecond-precision readTime selector.
+    # A nonzero sub-microsecond value cannot be rounded to a different snapshot.
+    if len(fraction) > 6 and any(c != "0" for c in fraction[6:]):
+        raise FirestoreError("FAILED_PRECONDITION")
+    try:
+        datetime.fromisoformat(base)
+    except ValueError:
+        raise FirestoreError("FAILED_PRECONDITION") from None
+    return base + "." + fraction[:6].ljust(6, "0") + "Z"
+
+
+def _attest_catalog_time(result, pin=None):
+    if type(result) is not list or not result:
+        raise FirestoreError("FAILED_PRECONDITION")
+    stamps = tuple(_normalized_catalog_time(row.get("readTime") if type(row) is dict else None)
+                   for row in result)
+    expected = stamps[0] if pin is None else pin
+    if any(stamp != expected for stamp in stamps):
+        raise FirestoreError("FAILED_PRECONDITION")
+    return expected
+
+
+def _catalog_anchor_body(db, local):
+    return {"documents": [db.path(("config", "community"))],
+            "transaction": local, "mask": {"fieldPaths": ["enabled", "publicReadEnabled"]}}
+
+
+def _catalog_anchor_time(db, result):
+    pin = _attest_catalog_time(result)
+    if (len(result) != 1 or set(result[0]) != {"found", "readTime"}
+            or type(result[0]["found"]) is not dict):
+        raise FirestoreError("FAILED_PRECONDITION")
+    doc = result[0]["found"]
+    if (not {"name", "updateTime", "fields"} <= set(doc)
+            or set(doc) - {"name", "updateTime", "fields", "createTime"}
+            or doc["name"] != db.path(("config", "community"))
+            or type(doc["updateTime"]) is not str or STAMP.fullmatch(doc["updateTime"]) is None
+            or type(doc["fields"]) is not dict
+            or not set(doc["fields"]) <= {"enabled", "publicReadEnabled"}
+            or any(type(v) is not dict or set(v) != {"booleanValue"} or type(v["booleanValue"]) is not bool
+                   for v in doc["fields"].values())):
+        raise FirestoreError("FAILED_PRECONDITION")
+    return pin
 
 
 def gallery_read_deadline():
@@ -153,7 +208,7 @@ def decode_fields(data):
 
 class Firestore:
     def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False,
-                 downstream_outcome_key=None, downstream_outcome_deadline=None):
+                 downstream_outcome_key=None, downstream_outcome_deadline=None, catalog_read_time=False):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
@@ -163,6 +218,9 @@ class Firestore:
         )), "invalid catalog read scope")
         self.read_deadline = read_deadline
         self.catalog_snapshot = catalog_snapshot
+        require(type(catalog_read_time) is bool and (not catalog_read_time or catalog_snapshot),
+                "invalid catalog readTime scope")
+        self.catalog_read_time = catalog_read_time
         require((downstream_outcome_key is None and downstream_outcome_deadline is None) or (
             project == "pointify-community-preview" and not emulator and read_deadline is None and not catalog_snapshot
             and type(downstream_outcome_key) is str and re.fullmatch(r"[a-f0-9]{64}", downstream_outcome_key)
@@ -236,6 +294,21 @@ class Firestore:
             if not permitted:
                 raise FirestoreError("READ_SCOPE")
             _remaining_read_time(deadline)
+        pin = None
+        if self.catalog_read_time:
+            scope = _catalog_pin.get()
+            if (ambient is None or type(scope) is not tuple or len(scope) != 3
+                    or scope[0] is not self or suffix not in (":batchGet", ":runQuery")
+                    or type(body) is not dict or body.get("transaction") != scope[1]):
+                raise FirestoreError("READ_SCOPE")
+            pin = scope[2]
+            if pin is None and (suffix != ":batchGet" or body != _catalog_anchor_body(self, scope[1])):
+                raise FirestoreError("READ_SCOPE")
+            # The original exact transaction-shaped allowlist ran above. Only
+            # this private adapter replaces its local selector on the wire.
+            body = {key: value for key, value in body.items() if key != "transaction"}
+            if pin is not None:
+                body["readTime"] = pin
         token = self.token()
         require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
                 "invalid server bearer")
@@ -255,7 +328,11 @@ class Firestore:
             if self.read_deadline is not None or downstream_write:
                 if len(data) > 1_048_576:
                     raise FirestoreError("READ_CAP")
-            return json.loads(data)
+            result = json.loads(data)
+            if self.catalog_read_time and pin is not None:
+                _attest_catalog_time(result, pin)
+                _remaining_read_time(deadline)
+            return result
         except HTTPError as err:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
             if deadline is not None:
@@ -330,7 +407,33 @@ class Firestore:
             result["currentDocument"] = {"exists": exists}
         return result
 
+    def _transact_catalog_read_time(self, callback, *, read_only):
+        if (read_only is not True or gallery_read_deadline() is None
+                or _catalog_pin.get() is not None):
+            raise FirestoreError("READ_SCOPE")
+        local = uuid4().hex
+        opening = _catalog_pin.set((self, local, None))
+        try:
+            anchor = self.request("POST", ":batchGet", _catalog_anchor_body(self, local))
+            pin = _catalog_anchor_time(self, anchor)
+            _remaining_read_time(min(gallery_read_deadline(), self.read_deadline))
+            pinned = _catalog_pin.set((self, local, pin))
+            try:
+                outcome, writes = callback(local)
+                if type(writes) is not list or writes:
+                    raise FirestoreError("READ_SCOPE")
+                _remaining_read_time(min(gallery_read_deadline(), self.read_deadline))
+                return outcome
+            finally:
+                _catalog_pin.reset(pinned)
+        finally:
+            _catalog_pin.reset(opening)
+        # No begin/rollback/commit or ABORTED retry: the strong server anchor
+        # is the complete scope and cannot escape this request.
+
     def transact(self, callback, *, read_only=False):
+        if self.catalog_read_time:
+            return self._transact_catalog_read_time(callback, read_only=read_only)
         options = {"readOnly": {}} if read_only else {"readWrite": {}}
         for attempt in range(4):
             tx = self.request("POST", ":beginTransaction", {"options": options})["transaction"]

@@ -461,6 +461,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             return Firestore(
                 PROJECT, oauth_token=lambda: preview_token_supplier()(),
                 read_deadline=shared - (WHOLE_LIBRARY_SECONDS - 40), catalog_snapshot=True,
+                catalog_read_time=True,
             )
 
         from firebase_library_legacy_assets import read_legacy_asset_batch

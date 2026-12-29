@@ -1,0 +1,75 @@
+name: Pointify signed2372 native library structure only
+on:
+  push:
+    branches: [review/native-owner-allocation-preflight]
+    paths: [scripts/qa-native-library-witness-once.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-signed2372-native-library-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/review/native-owner-allocation-preflight' &&
+      github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Exact one diagnostic trigger and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-library-witness-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-library-witness-once.trigger ]]
+          printf '%s\n' signed2372-native-library-structure-only | cmp -s - scripts/qa-native-library-witness-once.trigger
+          printf '%s  %s\n' 91f7ab0226e6b7b91303c4b5f1f745f832d999bbbf951fdaefff41a0d1f5865d scripts/witness_signed2372_library.py | sha256sum -c
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62
+          path: reviewed-qa
+          persist-credentials: false
+      - name: Exact signed Preview APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git -C reviewed-qa rev-parse HEAD)" == 5023ce05eae465da04ac2ff8ea674fc19e232a62 ]]
+          apk="$RUNNER_TEMP/pointify-2372.apk"
+          curl -fLSs --connect-timeout 15 --max-time 180 --max-redirs 4 --proto '=https' --proto-redir '=https' --max-filesize 6441713 \
+            https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52307951939-1/Pointify.0.2.58.Preview.2372.apk -o "$apk"
+          [[ "$(stat -c %s "$apk")" == 6441713 ]]
+          printf '%s  %s\n' 0305db53bd90e4692b46b91d273cfc37d65749789fa72405d4de8b1c9204487f "$apk" | sha256sum -c
+      - name: KVM on disposable hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm
+          test -w /dev/kvm
+      - name: Observe exact signed guest library without account or publishing
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: '35'
+          system-image-api-level: '35'
+          arch: x86_64
+          target: google_apis
+          channel: stable
+          emulator-build: '16970787'
+          force-avd-creation: true
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
+          disable-animations: true
+          script: >-
+            bash -euo pipefail -c 'test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner";
+            python3 scripts/witness_signed2372_library.py
+            "$RUNNER_TEMP/pointify-2372.apk" "$ANDROID_HOME/build-tools/37.0.0/apksigner"'

@@ -131,12 +131,37 @@ def foreground():
             "pointify-foreground-resumed-unconfirmed")
 
 
+def verify_signer_output(certs):
+    # The older publisher prints Signer #1; newer apksigner names the scheme.
+    # This exact APK has one V2 and one V3.0 record of the SAME certificate,
+    # with the authenticated V3.0 SDK bounds 24..2147483647. No rotated key.
+    # Require the tool's verbose success and signer count independently of
+    # the digest rows. Reject arbitrary, malformed, source-stamp or extra rows.
+    require(type(certs) is str and 0 < len(certs) <= 16384, "apk-signer-output-size")
+    lines = certs.splitlines()
+    require(lines.count("Verifies") == 1, "apk-signer-verify-unconfirmed")
+    counts = [line for line in lines if line.startswith("Number of signers")]
+    require(counts == ["Number of signers: 1"], "apk-signer-count")
+    known = {"Signer #1", "V2 Signer:",
+             "V3.0 Signer: (minSdkVersion=24, maxSdkVersion=2147483647)"}
+    actual = {}
+    for line in lines:
+        if "certificate SHA-256 digest" not in line:
+            continue
+        match = re.fullmatch(r"(.+) certificate SHA-256 digest: ([0-9a-fA-F]{64})", line)
+        require(match is not None and match[1] in known and match[1] not in actual,
+                "apk-signer-format-or-duplicate")
+        actual[match[1]] = match[2].lower()
+    require(bool(actual), "apk-signer-digest-missing")
+    require(set(actual.values()) == {CERT_SHA}, "apk-signing-certificate")
+
+
 def verify_apk(apk, apksigner):
     require(apk.is_file() and apk.stat().st_size == APK_BYTES, "apk-size")
     require(hashlib.sha256(apk.read_bytes()).hexdigest() == APK_SHA, "apk-digest")
-    certs, _ = command((apksigner, "verify", "--print-certs", str(apk)), timeout=60)
-    actual = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", certs)
-    require([value.lower() for value in actual] == [CERT_SHA], "apk-signing-certificate")
+    certs, _ = command((apksigner, "verify", "--verbose", "--print-certs", str(apk)), timeout=60)
+    verify_signer_output(certs)
+    print("stage1-signer=exact-one-verified-pinned-certificate", flush=True)
 
 
 def tags(node):
@@ -498,6 +523,30 @@ def exercise(apk, apksigner):
 
 
 def self_test():
+    heading = "Verifies\nNumber of signers: 1\n"
+    fieldname = " certificate SHA-256 digest: "
+    legacy = "Signer #1" + fieldname + CERT_SHA + "\n"
+    v2 = "V2 Signer:" + fieldname + CERT_SHA + "\n"
+    v3 = "V3.0 Signer: (minSdkVersion=24, maxSdkVersion=2147483647)" + fieldname + CERT_SHA + "\n"
+    for valid in (legacy, v2, v3, v2 + v3):
+        verify_signer_output(heading + valid)
+    for invalid, reason in (
+            (heading + legacy.replace(CERT_SHA, "0" * 64), "apk-signing-certificate"),
+            (heading + v2 + v3.replace(CERT_SHA, "0" * 64), "apk-signing-certificate"),
+            (heading + legacy + legacy, "apk-signer-format-or-duplicate"),
+            (heading + legacy + legacy.replace("#1", "#2"), "apk-signer-format-or-duplicate"),
+            (heading + v3.replace("minSdkVersion=24", "minSdkVersion=28"), "apk-signer-format-or-duplicate"),
+            (heading + legacy.replace("Signer #1", "Source Stamp Signer:"), "apk-signer-format-or-duplicate"),
+            (heading + legacy.replace(CERT_SHA, CERT_SHA[:-1]), "apk-signer-format-or-duplicate"),
+            (heading + legacy.replace("certificate", "public key"), "apk-signer-digest-missing"),
+            (heading.replace(": 1", ": 2") + legacy, "apk-signer-count"),
+            (heading + "Number of signers: 1\n" + legacy, "apk-signer-count"),
+            (legacy, "apk-signer-verify-unconfirmed")):
+        try:
+            verify_signer_output(invalid)
+            raise AssertionError("unsafe signer fixture accepted")
+        except Stop as exc:
+            require(str(exc) == reason, "fixture-signer-rejection")
     root = ET.Element("hierarchy")
     def node(text, cls, bounds, **extra):
         return ET.SubElement(root, "node", {"package": PACKAGE, "class": cls,

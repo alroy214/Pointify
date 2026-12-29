@@ -133,8 +133,9 @@ def foreground():
 
 def verify_signer_output(certs):
     # The older publisher prints Signer #1; newer apksigner names the scheme.
-    # This exact APK has one V2 and one V3.0 record of the SAME certificate,
-    # with the authenticated V3.0 SDK bounds 24..2147483647. No rotated key.
+    # AOSP Build Tools 37.0.0 actually verifies this exact APK as a single
+    # V3.0 Signer without an SDK range suffix. Preserve the known ranged
+    # label, but never count both label variants as independent identities.
     # Require the tool's verbose success and signer count independently of
     # the digest rows. Reject arbitrary, malformed, source-stamp or extra rows.
     require(type(certs) is str and 0 < len(certs) <= 16384, "apk-signer-output-size")
@@ -142,16 +143,17 @@ def verify_signer_output(certs):
     require(lines.count("Verifies") == 1, "apk-signer-verify-unconfirmed")
     counts = [line for line in lines if line.startswith("Number of signers")]
     require(counts == ["Number of signers: 1"], "apk-signer-count")
-    known = {"Signer #1", "V2 Signer:",
+    known = {"Signer #1", "V2 Signer:", "V3.0 Signer:",
              "V3.0 Signer: (minSdkVersion=24, maxSdkVersion=2147483647)"}
     actual = {}
     for line in lines:
         if "certificate SHA-256 digest" not in line:
             continue
         match = re.fullmatch(r"(.+) certificate SHA-256 digest: ([0-9a-fA-F]{64})", line)
-        require(match is not None and match[1] in known and match[1] not in actual,
-                "apk-signer-format-or-duplicate")
-        actual[match[1]] = match[2].lower()
+        require(match is not None and match[1] in known, "apk-signer-format-or-duplicate")
+        slot = match[1].split(" (minSdkVersion=", 1)[0]
+        require(slot not in actual, "apk-signer-format-or-duplicate")
+        actual[slot] = match[2].lower()
     require(bool(actual), "apk-signer-digest-missing")
     require(set(actual.values()) == {CERT_SHA}, "apk-signing-certificate")
 
@@ -528,11 +530,15 @@ def self_test():
     legacy = "Signer #1" + fieldname + CERT_SHA + "\n"
     v2 = "V2 Signer:" + fieldname + CERT_SHA + "\n"
     v3 = "V3.0 Signer: (minSdkVersion=24, maxSdkVersion=2147483647)" + fieldname + CERT_SHA + "\n"
-    for valid in (legacy, v2, v3, v2 + v3):
+    actual_v3 = "V3.0 Signer:" + fieldname + CERT_SHA + "\n"
+    for valid in (legacy, v2, v3, v2 + v3, actual_v3):
         verify_signer_output(heading + valid)
     for invalid, reason in (
             (heading + legacy.replace(CERT_SHA, "0" * 64), "apk-signing-certificate"),
             (heading + v2 + v3.replace(CERT_SHA, "0" * 64), "apk-signing-certificate"),
+            (heading + actual_v3.replace(CERT_SHA, "0" * 64), "apk-signing-certificate"),
+            (heading + actual_v3 + actual_v3, "apk-signer-format-or-duplicate"),
+            (heading + actual_v3 + v3, "apk-signer-format-or-duplicate"),
             (heading + legacy + legacy, "apk-signer-format-or-duplicate"),
             (heading + legacy + legacy.replace("#1", "#2"), "apk-signer-format-or-duplicate"),
             (heading + v3.replace("minSdkVersion=24", "minSdkVersion=28"), "apk-signer-format-or-duplicate"),

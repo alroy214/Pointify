@@ -1,0 +1,61 @@
+name: Pointify public gallery baseline stage diagnostic only
+on:
+  push:
+    branches: [review/native-owner-allocation-preflight]
+    paths: [scripts/qa-public-baseline-stage-witness-once.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-public-baseline-stage-diagnostic
+  cancel-in-progress: false
+jobs:
+  witness:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/review/native-owner-allocation-preflight' &&
+      github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Exact one diagnostic trigger and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD~2)" == '4517e585c6fad0f0ba1ff485d76a040ed89a7b67' ]]
+          [[ "$(git diff --name-only HEAD~2 HEAD^)" == .github/workflows/review-public-baseline-witness.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-public-baseline-stage-witness-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-public-baseline-stage-witness-once.trigger ]]
+          printf '%s\n' signed2372-public-baseline-stage-only | cmp -s - scripts/qa-public-baseline-stage-witness-once.trigger
+          printf '%s  %s\n' 7ce526a550596f0a5cf55250f8d83865b4ca558c0ad39e02ead7f19fb159f0c9 scripts/rehearse_signed2372_native_cross.py | sha256sum -c
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62
+          path: reviewed-qa
+          persist-credentials: false
+      - name: Read exact public inventory once; no account, emulator or publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git -C reviewed-qa rev-parse HEAD)" == 5023ce05eae465da04ac2ff8ea674fc19e232a62 ]]
+          python3 - <<'PYREAD'
+          import os,runpy,sys
+          from pathlib import Path
+          if any(os.environ.get(k) for k in ("POINTIFY_PIXEL_OTTER_EMAIL","POINTIFY_PIXEL_OTTER_PASSWORD","ACTIONS_ID_TOKEN_REQUEST_TOKEN","ACTIONS_ID_TOKEN_REQUEST_URL","GH_TOKEN","GITHUB_TOKEN")):
+              print("public-gallery-diagnostic=unexpected-protected-input",flush=True); sys.exit(1)
+          try:
+              native=runpy.run_path("scripts/rehearse_signed2372_native_cross.py",run_name="public_baseline_diagnostic")
+              if Path(native["proof"].__file__).resolve()!=Path("reviewed-qa/scripts/rehearse_signed2372_local_only.py").resolve():
+                  raise RuntimeError("dependency mismatch")
+              _,stems,matched=native["inspect_public"]()
+          except Exception:
+              print("public-gallery-diagnostic=read-or-validation-failed",flush=True); sys.exit(1)
+          if matched:
+              print("public-gallery-diagnostic=planned-recipe-already-public; no publication attempted",flush=True); sys.exit(1)
+          print("public-gallery-diagnostic=complete-baseline; planned-recipe-absent; existing-profiles="+str(len(stems)),flush=True)
+          PYREAD

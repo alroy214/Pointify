@@ -1,0 +1,102 @@
+name: Pointify signed 2372 isolated local-only Stage 1
+# Inert until the separately reviewed one-file trigger is added on this exact branch.
+on:
+  push:
+    branches: [review/qa-2372-local-only-stage1-data-guard]
+    paths: [scripts/qa-stage1-2372.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-signed2372-local-only-stage1
+  cancel-in-progress: false
+jobs:
+  rehearsal:
+    if: >-
+      github.repository == 'alroy214/Pointify' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/review/qa-2372-local-only-stage1-data-guard' &&
+      github.run_attempt == '1' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      SOURCE_HEAD: 5023ce05eae465da04ac2ff8ea674fc19e232a62
+      WORKFLOW: .github/workflows/rehearse-signed2372-local-only.yml
+      TRIGGER: scripts/qa-stage1-2372.trigger
+      BEFORE_SHA: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Reject anything except the single reviewed Stage 1 trigger
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$GITHUB_REPOSITORY" == alroy214/Pointify ]]
+          [[ "$GITHUB_REF" == refs/heads/review/qa-2372-local-only-stage1-data-guard ]]
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          . /etc/os-release
+          [[ "$ID" == ubuntu && "$VERSION_ID" == 26.04 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD^)" == "$BEFORE_SHA" ]]
+          [[ "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == "$WORKFLOW" ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == "$TRIGGER" ]]
+          [[ "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == "$TRIGGER" ]]
+          printf '%s\n' signed2372-local-only-stage1-once | cmp -s - "$TRIGGER"
+          git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/rehearse_signed2372_local_only.py
+          python3 scripts/rehearse_signed2372_local_only.py --self-test
+      - name: Download and verify only the exact existing signed Preview 2372
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/pointify-2372.apk"
+          url=https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52307951939-1/Pointify.0.2.58.Preview.2372.apk
+          curl -fLSs --connect-timeout 15 --max-time 180 --max-redirs 4 \
+            --proto '=https' --proto-redir '=https' --max-filesize 6441713 \
+            "$url" -o "$apk"
+          [[ "$(stat -c %s "$apk")" == 6441713 ]]
+          printf '%s  %s\n' 0305db53bd90e4692b46b91d273cfc37d65749789fa72405d4de8b1c9204487f "$apk" | sha256sum -c
+      - name: Enable KVM only on this disposable hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          stop_kvm() { printf 'stage1-stop=%s\n' "$1" >&2; exit 1; }
+          test -e /dev/kvm || stop_kvm kvm-device-absent
+          test -c /dev/kvm || stop_kvm kvm-device-not-character
+          stat -c 'kvm-mode=%a kvm-owner=%U kvm-group=%G' /dev/kvm || stop_kvm kvm-stat-failed
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null || stop_kvm kvm-rule-write-failed
+          sudo udevadm control --reload-rules || stop_kvm kvm-rule-reload-failed
+          sudo udevadm trigger --name-match=kvm || stop_kvm kvm-trigger-failed
+          sudo udevadm settle --timeout=10 || stop_kvm kvm-settle-failed
+          test -c /dev/kvm || stop_kvm kvm-device-lost
+          stat -c 'kvm-mode=%a kvm-owner=%U kvm-group=%G' /dev/kvm || stop_kvm kvm-stat-failed
+          test -r /dev/kvm || stop_kvm kvm-device-not-readable
+          test -w /dev/kvm || stop_kvm kvm-device-not-writable
+          printf '%s\n' 'stage1-kvm=read-write-character-device-confirmed'
+      # Exact action SHA and emulator binary observed in successful offline Run 50677895209.
+      # No snapshot, account, proxy, forwarding, Share, upload, signing or publication.
+      # The pinned helper verifies the only signer certificate (SHA-256
+      # 5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa)
+      # before installation, then installed version/digest, and fails closed on networking.
+      - name: Rehearse native local save/reopen once, fail closed
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: '35'
+          system-image-api-level: '35'
+          arch: x86_64
+          target: google_apis
+          channel: stable
+          emulator-build: '16970787'
+          force-avd-creation: true
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
+          disable-animations: true
+          script: >-
+            bash -euo pipefail -c 'test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner";
+            python3 scripts/rehearse_signed2372_local_only.py --run-offline
+            "$RUNNER_TEMP/pointify-2372.apk" "$ANDROID_HOME/build-tools/37.0.0/apksigner"'

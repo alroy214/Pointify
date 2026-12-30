@@ -432,15 +432,24 @@ def read_regular_creator_share(db, alias, item, image_digest, published_at, *, c
     def read(tx):
         note("enrollment")
         scope = resolve_creator_enrollment(db, tx, alias)
-        matches = [scope.uid + "_" + str(slot) for slot in range(1, 11)
+        matches = [(slot, scope.uid + "_" + str(slot)) for slot in range(1, 11)
                    if _opaque(scope, "regular", scope.uid + "_" + str(slot)) == item]
         if len(matches) != 1:
             raise Unavailable()
-        eligible = [(ident, version, published) for ident, version, published
-                    in _regular_rows(db, tx, scope, check, note=note) if ident == matches[0]]
-        if len(eligible) != 1:
+        slot, ident = matches[0]
+        check()
+        note("regular-selected-slot")
+        row, = db.read(tx, ("designs", ident), mask=["ownerUid", "slot", "status", "publishedAt", "createdAt"],
+                       require_complete=True)
+        if row is None:
             raise Unavailable()
-        ident, version, published = eligible[0]
+        data = row.fields
+        created, date = data.get("createdAt"), data.get("publishedAt")
+        if (data.get("ownerUid") != scope.uid or data.get("slot") != str(slot)
+                or data.get("status") != "published" or type(created) is not Timestamp or type(date) is not Timestamp
+                or timestamp(created.value) < _born(scope) or timestamp(date.value) < timestamp(created.value)):
+            raise Unavailable()
+        version, published = row.version, date.value
         if timestamp(published) != expected_date:
             raise Unavailable()
         check()
@@ -467,7 +476,7 @@ def read_regular_creator_share(db, alias, item, image_digest, published_at, *, c
     return result
 
 
-def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
+def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False, enable_regular_share=False):
     def respond(start, status, data):
         body = json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")
         start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -479,7 +488,7 @@ def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
         match = ROUTE.fullmatch(path)
         source_match = SOURCE_ALIAS_ROUTE.fullmatch(path) if enable_source_alias is True else None
         share_match = SOURCE_SHARE_ROUTE.fullmatch(path) if enable_source_alias is True else None
-        regular_share = REGULAR_SHARE_ROUTE.fullmatch(path) if enable_source_alias is True else None
+        regular_share = REGULAR_SHARE_ROUTE.fullmatch(path) if enable_regular_share is True else None
         if ((match is None and source_match is None and share_match is None and regular_share is None)
                 or env.get("REQUEST_METHOD") != "GET" or env.get("QUERY_STRING")
                 or env.get("CONTENT_LENGTH") not in (None, "", "0") or env.get("HTTP_TRANSFER_ENCODING")):

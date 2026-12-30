@@ -66,14 +66,22 @@ private fun ExpertGuestDetail(
     BackHandler(onBack = close)
     val result = rememberExpertDetailMedia(client, thumbnails, record, invalidAnimation)
     val mediaVerified = result?.isSuccess == true
-    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
-        value = null
-        if (mediaVerified && record.mime == "image/png") {
-            value = guestRead { thumbnails.credit(record) }.getOrNull()
-        }
-    }
+    val credit = rememberExpertDetailCredit(thumbnails, record, mediaVerified)
     val context = LocalContext.current
-    val creator = rememberVerifiedExpertCreator(thumbnails, record, mediaVerified)
+    val proofEnabled = remember(context) {
+        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
+    }
+    val requested = proofEnabled && mediaVerified && record.mime == "image/png"
+    val creatorResult =
+        rememberExpertCreatorProof(thumbnails, record, thumbnails.creatorSnapshot, requested)
+    val creator = creatorResult?.getOrNull()?.takeIf { it.matches(record.id, record.digest) }
+    val canonicalShare = capabilities.share ?: rememberCanonicalExpertShare(
+        thumbnails,
+        record,
+        creator,
+        mediaVerified
+    )
+    val creatorPending = requested && creatorResult == null && credit?.creator == null
     val title = verifiedExpertPngTitle(
         record.mime,
         record.digest,
@@ -93,16 +101,7 @@ private fun ExpertGuestDetail(
         artwork = { ExpertDetailArtwork(record, label, result) },
         creator = if (mediaVerified) {
             {
-                CommunityDetailCreatorLine(
-                    verifiedExpertCreatorLabel(creator?.name ?: credit?.creator, true),
-                    onOpen = creator?.let { proof ->
-                        {
-                            context.startActivity(
-                                expertSourceCreatorIntent(context, proof, record.id, record.digest)
-                            )
-                        }
-                    }
-                )
+                ExpertDetailCreatorLine(record, creator, credit, creatorPending, context)
             }
         } else {
             null
@@ -110,35 +109,54 @@ private fun ExpertGuestDetail(
         metadata = { if (mediaVerified) ExpertTrustedAiBadge() },
         actions = {
             if (mediaVerified) {
-                ExpertDetailActionRow(record, label, capabilities, thumbnails.starSnapshots)
+                ExpertDetailActionRow(
+                    record,
+                    label,
+                    capabilities.copy(share = canonicalShare),
+                    thumbnails.starSnapshots
+                )
             }
         }
     )
 }
 
 @Composable
-private fun rememberVerifiedExpertCreator(
+private fun ExpertDetailCreatorLine(
+    record: ExpertGuestRecipe,
+    creator: ExpertSourceCreator?,
+    credit: ExpertGuestCredit?,
+    creatorPending: Boolean,
+    context: Context
+) {
+    CommunityDetailCreatorLine(
+        if (creatorPending) {
+            stringResource(R.string.expert_creator_verifying)
+        } else {
+            verifiedExpertCreatorLabel(creator?.name ?: credit?.creator, true)
+        },
+        onOpen = creator?.let { proof ->
+            {
+                context.startActivity(
+                    expertSourceCreatorIntent(context, proof, record.id, record.digest)
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun rememberExpertDetailCredit(
     thumbnails: ExpertGuestThumbnails,
     record: ExpertGuestRecipe,
     mediaVerified: Boolean
-): ExpertSourceCreator? {
-    val context = LocalContext.current
-    val proofEnabled = remember(context) {
-        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
-    }
-    val creatorProof by produceState<ExpertSourceCreator?>(
-        null,
-        thumbnails,
-        record,
-        mediaVerified,
-        proofEnabled
-    ) {
+): ExpertGuestCredit? {
+    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
         value = null
-        if (proofEnabled && mediaVerified && record.mime == "image/png") {
-            value = guestRead { thumbnails.creatorProof(record) }.getOrNull()
+        if (mediaVerified && record.mime == "image/png") {
+            value = guestRead { thumbnails.credit(record) }.getOrNull()
         }
     }
-    return creatorProof?.takeIf { it.matches(record.id, record.digest) }
+    return credit
 }
 
 internal fun expertSourceCreatorIntent(

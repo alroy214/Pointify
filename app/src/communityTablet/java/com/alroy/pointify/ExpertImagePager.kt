@@ -31,9 +31,12 @@ internal data class ExpertImageWindow(
     val usedCursors: Set<String>
 )
 
-internal class ExpertImagePager(private val scope: CoroutineScope) {
-    val source = FirestoreExpertGuestSource()
-    val thumbnails = ExpertGuestThumbnails(source)
+internal class ExpertImagePager(
+    private val scope: CoroutineScope,
+    canonicalShareEnabled: Boolean = false
+) {
+    val source = FirestoreExpertGuestSource(canonicalShareEnabled)
+    val thumbnails = ExpertGuestThumbnails(source, scope)
     var refreshing by mutableStateOf(false)
         private set
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
@@ -56,7 +59,8 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
         if (!readyForQuietRead() || !visible()) return
         val expected = generation
         val accept = { expected == generation && !refreshing && !olderLoading && visible() }
-        val result = guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept) }
+        val result =
+            guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept = accept) }
         if (accept()) applyQuietResult(result)
     }
 
@@ -95,7 +99,7 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
         request = scope.launch {
             try {
                 val result = guestRead {
-                    source.refreshPages(loadedPages.coerceAtLeast(1)) {
+                    source.refreshPages(loadedPages.coerceAtLeast(1), reprove = force) {
                         requestGeneration == generation
                     }
                 }

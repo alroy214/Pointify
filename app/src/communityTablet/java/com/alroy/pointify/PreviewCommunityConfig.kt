@@ -24,7 +24,9 @@ internal class PreviewCommunityConfig(
     val ownerExpertCatalogEnabled: Boolean = false,
     val ownerExpertReadOrigin: String? = null,
     val publicExpertAvatarEnabled: Boolean = false,
-    val expertCreatorSourceAliasEnabled: Boolean = false
+    val expertCreatorSourceAliasEnabled: Boolean = false,
+    val expertCanonicalQuickShareEnabled: Boolean = false,
+    val regularCanonicalQuickShareEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -39,12 +41,7 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.getString("apiKey")
     )
     require(FirebaseEnvironment.PREVIEW.accepts(context.packageName, config))
-    val approved = json.optJSONArray("sparkExpertAssetIds")?.let { ids ->
-        require(ids.length() in 1..8)
-        List(ids.length()) { ids.getString(it) }.also {
-            require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
-        }
-    }.orEmpty()
+    val approved = approvedPreviewExpertIds(json)
     val publicationOrigin = json.optString("expertPublicationOrigin")
     val ownerCatalogReady = json.opt("enableOwnerExpertCatalog") == true &&
         json.opt("enableOwnerNativeExpertCatalog") == true &&
@@ -79,15 +76,48 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         publicExpertAvatarEnabled =
         ownerCatalogReady &&
             json.opt("enablePublicExpertAvatar") == true,
-        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin)
+        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(
+            json,
+            publicationOrigin
+        ),
+        expertCanonicalQuickShareEnabled = expertCanonicalQuickShareRequested(
+            json,
+            publicationOrigin
+        ),
+        regularCanonicalQuickShareEnabled = regularCanonicalQuickShareRequested(
+            json,
+            publicationOrigin
+        )
     )
 }.getOrNull()
+
+private const val MAX_SPARK_EXPERT_ASSET_IDS = 8
+
+private fun approvedPreviewExpertIds(json: JSONObject): List<String> =
+    json.optJSONArray("sparkExpertAssetIds")?.let { ids ->
+        require(ids.length() in 1..MAX_SPARK_EXPERT_ASSET_IDS)
+        List(ids.length()) { ids.getString(it) }.also {
+            require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
+        }
+    }.orEmpty()
 
 // Separately opt in only after the exact source-proof backend is deployed and reviewed.
 internal fun expertCreatorSourceAliasRequested(json: JSONObject, origin: String): Boolean =
     json.opt("enableExpertMedia") == true &&
         origin == "https://pointify-expert-preview-backup.onrender.com" &&
         json.opt("enableExpertCreatorSourceAlias") == true
+
+// Not emitted by current staging. An owner-reviewed Preview activation requires an exact
+// deployed share-v1 proof and the published canonical asset pair/page. This opt-in
+// only admits lookups; the per-marker reader still proves current identity and all assets.
+internal fun expertCanonicalQuickShareRequested(json: JSONObject, origin: String): Boolean =
+    expertCreatorSourceAliasRequested(json, origin) &&
+        json.opt("enableExpertCanonicalQuickShare") == true
+
+// Independent Regular route and client capability; not emitted by current staging.
+internal fun regularCanonicalQuickShareRequested(json: JSONObject, origin: String): Boolean =
+    expertCreatorSourceAliasRequested(json, origin) &&
+        json.opt("enableRegularCanonicalQuickShare") == true
 
 // Intentionally not emitted by current Preview staging; activate only with proven guest rules.
 internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =

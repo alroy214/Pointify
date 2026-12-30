@@ -166,4 +166,12 @@
     <string name="community_my_shapes_clear_filter">העיצובים שפרסמתי · ניקוי סינון</string>
     <string name="community_avatar_expert">תמונת פרופיל אקספרט</string>
     <string name="community_publish_prompt">לפרסם את הסמן בקהילה?</string>
+    <string name="community_report_received">דיווח התקבל</string>
+    <string name="community_report_saved_pending">הדיווח נשמר. הטיפול ממתין.</string>
+    <string name="community_report_existing">כבר קיים דיווח.</string>
+    <string name="community_report_waiting">מצב הדיווח לא אומת.</string>
+    <string name="community_report_retry_later">כדאי לנסות שוב מאוחר יותר.</string>
+    <string name="community_report_missing">העיצוב או הדיווח לא נמצאו.</string>
+    <string name="community_report_rejected">לא ניתן לקבל את הדיווח.</string>
+    <string name="community_report_recover">בדוק מצב דיווח</string>
 </resources>

@@ -54,10 +54,7 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.opt("enableAccountBackup") == true,
         json.opt("enableExpertMedia") == true,
         json.optString("expertCatalogEndpoint").takeIf { it.isNotBlank() },
-        publicationOrigin.takeIf {
-            it.isNotBlank() &&
-                json.opt("enableExpertMedia") == true
-        },
+        publicationOrigin.takeIf { it.isNotBlank() && json.opt("enableExpertMedia") == true },
         approved,
         json.opt("enableExpertMedia") == true && json.opt("enableExpertRecipeQueue") == true &&
             publicationOrigin == "https://pointify-expert-preview-backup.onrender.com",

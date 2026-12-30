@@ -287,11 +287,30 @@ class StudioNavigationTest : StudioCommunityNavigationChecks() {
 
     @Test fun editNewCursorUsesFreshDefaultsWithoutChangingHome() {
         select("Editor")
-        val size = compose.onNodeWithContentDescription("Size").performScrollTo()
-        size.performSemanticsAction(SemanticsActions.SetProgress) { it(48f) }
-        val previous = size.fetchSemanticsNode()
+        val homeSize = compose.onNode(
+            hasContentDescription("Size") and hasAnyAncestor(hasTestTag("home-preview-card"))
+        ).performScrollTo()
+        val model = compose.runOnIdle {
+            ViewModelProvider(compose.activity)[StudioViewModel::class.java]
+        }
+        val initial = requireNotNull(model.state.value).draft
+        val range = homeSize.fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo]
+        val defaultSize = StudioState().draft.sizeDp
+        val excludedSizes = listOf(range.current, defaultSize, initial.baseSizeDp)
+        val target = listOf(48f, 36f, 24f).map { it * initial.defaultScale }.first { candidate ->
+            candidate in range.range && excludedSizes.all { abs(candidate - it) > 0.1f }
+        }
+        homeSize.performSemanticsAction(SemanticsActions.SetProgress) { it(target) }
+        compose.waitUntil(10_000) {
+            val current = homeSize.fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo].current
+            val persisted = model.state.value?.draft?.baseSizeDp
+            abs(current - target) <= 0.1f && persisted != null && abs(persisted - target) <= 0.1f
+        }
+        val previous = homeSize.fetchSemanticsNode()
             .config[SemanticsProperties.ProgressBarRangeInfo].current
-        assertTrue(previous != StudioState().draft.sizeDp)
+        assertTrue(previous != defaultSize)
 
         select("Library")
         val editNew = compose.onNodeWithTag("home-library-edit-new")
@@ -299,9 +318,12 @@ class StudioNavigationTest : StudioCommunityNavigationChecks() {
         editNew.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
         compose.onNodeWithTag("save-new-design").assertExists()
         compose.onNodeWithTag("save-design").assertDoesNotExist()
+        val editorSize = compose.onNode(
+            hasContentDescription("Size") and hasAnyAncestor(hasTestTag("studio-detail-scroll"))
+        )
         assertEquals(
-            StudioState().draft.sizeDp,
-            size.performScrollTo().fetchSemanticsNode()
+            defaultSize,
+            editorSize.performScrollTo().fetchSemanticsNode()
                 .config[SemanticsProperties.ProgressBarRangeInfo].current,
             0.1f
         )
@@ -309,15 +331,13 @@ class StudioNavigationTest : StudioCommunityNavigationChecks() {
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList().assertIsDisplayed()
-        val homeSize = compose.onNode(
-            hasContentDescription("Size") and hasAnyAncestor(hasTestTag("home-preview-card"))
-        )
         assertEquals(
             previous,
             homeSize.performScrollTo().fetchSemanticsNode()
                 .config[SemanticsProperties.ProgressBarRangeInfo].current,
             0.1f
         )
+        assertEquals(previous, requireNotNull(model.state.value).draft.baseSizeDp, 0.1f)
     }
 
     @Test fun explicitSuggestedLinkReopensAtTopAfterScrolling() {

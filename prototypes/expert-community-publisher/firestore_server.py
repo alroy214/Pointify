@@ -3,7 +3,7 @@ from base64 import b64decode, b64encode
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
@@ -237,6 +237,7 @@ class Firestore:
         self.creator_guest_owner = None
         self.creator_guest_publication = None
         self.creator_guest_scanned_publications = set()
+        self.creator_guest_scanned_expert_rows = {}
         require(type(catalog_read_time) is bool and (not catalog_read_time or catalog_snapshot or creator_guest_alias is not None),
                 "invalid catalog readTime scope")
         self.catalog_read_time = catalog_read_time
@@ -495,6 +496,39 @@ class Firestore:
                 if ident in self.creator_guest_scanned_publications or len(self.creator_guest_scanned_publications) >= 128:
                     raise FirestoreError("READ_SCOPE")
                 self.creator_guest_scanned_publications.add(ident)
+                self.creator_guest_scanned_expert_rows[ident] = (doc.get("createTime"), doc.get("updateTime"), decode_fields(values))
+
+    def bind_creator_guest_expert_batch(self, rows, owner_key, tx):
+        # All attribution selectors must come from actual same-owner scan rows in
+        # the current readTime scope. No arbitrary IDs or stale account generation.
+        from firebase_gallery_catalog import timestamp
+        scope = _catalog_pin.get()
+        generation = self.creator_guest_enrollment_generation
+        if (self.creator_guest_owner is None or type(generation) is not int or generation <= 0
+                or owner_key != sha256(self.creator_guest_owner.encode("ascii")).hexdigest()
+                or type(scope) is not tuple or len(scope) != 3 or scope[0] is not self or scope[1] != tx
+                or scope[2] is None or type(rows) is not list or not 1 <= len(rows) <= 8):
+            raise FirestoreError("READ_SCOPE")
+        seconds, milli = divmod(generation, 1000)
+        born = timestamp(datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")+f".{milli:03d}Z")
+        ids = []
+        for row in rows:
+            if type(row) is not tuple or len(row) != 4:
+                raise FirestoreError("READ_SCOPE")
+            ident, created, version, data = row
+            if (type(ident) is not str or ident in ids or ident not in self.creator_guest_scanned_publications
+                    or self.creator_guest_scanned_expert_rows.get(ident) != (created, version, data)
+                    or type(data) is not dict or not data.keys() <= {"ownerKey", "status", "publicationVisibility", "publishedAt"}
+                    or data.get("ownerKey") != owner_key or data.get("status") != "published" or data.get("publicationVisibility", "visible") != "visible"
+                    or timestamp(created) < born or timestamp(version) < timestamp(created)):
+                raise FirestoreError("READ_SCOPE")
+            date = data.get("publishedAt")
+            if "publishedAt" in data and (type(date) is not Timestamp or timestamp(date.value) < born
+                                          or timestamp(date.value) > timestamp(version)):
+                raise FirestoreError("READ_SCOPE")
+            ids.append(ident)
+        self.creator_guest_dependencies.expert_batch = tuple(ids)
+        self.creator_guest_publication = ids[0] if len(ids) == 1 else None
 
     def bind_creator_guest_expert(self, publication, owner_key, tx):
         scope = _catalog_pin.get()

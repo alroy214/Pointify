@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Exact isolated source and one-time trigger; no protected context
         shell: bash
@@ -33,11 +33,11 @@ jobs:
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-2428-netns-capability.yml@refs/heads/review/native-2428-netns-capability ]]
-          [[ "$SOURCE_HEAD" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" && "$(git rev-parse HEAD~3)" == "$BASE_HEAD" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" ]]
-          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD~2 | wc -w)" == 2 ]]
+          [[ "$SOURCE_HEAD" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD~3)" == "$SOURCE_HEAD" && "$(git rev-parse HEAD~4)" == "$BASE_HEAD" && "$(git rev-parse HEAD~2)" == df7f0ad4d1de1c7e2f864a262790004ed78f760f && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" ]]
+          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD~2 | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD~3 | wc -w)" == 2 ]]
           files=$'scripts/isolated-infra-witness.py\nscripts/launch-isolated-infra-witness.py'
           [[ "$(git diff --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" ]]
-          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-2428-netns-capability.yml ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD~2)" == .github/workflows/review-native-2428-netns-capability.yml && "$(git diff --diff-filter=A --name-only "$SOURCE_HEAD" HEAD~2)" == .github/workflows/review-native-2428-netns-capability.yml && "$(git diff --name-only HEAD~2 HEAD^)" == .github/workflows/review-native-2428-netns-capability.yml && "$(git diff --diff-filter=M --name-only HEAD~2 HEAD^)" == .github/workflows/review-native-2428-netns-capability.yml ]]
           [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-2428-netns-capability-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-2428-netns-capability-once.trigger ]]
           printf '%s\n' pointify-2428-netns-infrastructure-capability-only-v1 | cmp -s - scripts/qa-native-2428-netns-capability-once.trigger
           printf '%s  %s\n' d9d6d47cbc8125982f71401280686a26bc92229e1835f3d61eea4643a60c7e99 scripts/isolated-infra-witness.py | sha256sum -c
@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           [[ $(id -u) != 0 && "$ANDROID_HOME" == /usr/local/lib/android/sdk && "$(realpath -e "$ANDROID_HOME")" == "$ANDROID_HOME" ]]
           [[ -d /usr/lib64 && -d /usr/libexec && -x /usr/bin/bwrap && -x /usr/bin/python3 && -c /dev/kvm ]]
-          test -r /dev/kvm && test -w /dev/kvm
+          [[ -r /dev/kvm && -w /dev/kvm ]]
           for flag in --unshare-user --unshare-net --unshare-pid --disable-userns --assert-userns-disabled --ro-bind-data --cap-drop; do /usr/bin/bwrap --help | grep -Fq -- "$flag"; done
           java=$(realpath -e "$JAVA_HOME_17_X64")
           [[ "$java" == /usr/lib/jvm/temurin-17-jdk-amd64 || "$java" =~ ^/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17\.[0-9]+\.[0-9]+(-[0-9]+)?/x64$ ]]

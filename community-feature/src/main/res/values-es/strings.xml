@@ -157,4 +157,12 @@
     <string name="community_my_shapes_clear_filter">Mis diseños publicados · Quitar filtro</string>
     <string name="community_avatar_expert">Avatar experto</string>
     <string name="community_publish_prompt">¿Publicar este cursor en la comunidad?</string>
+    <string name="community_report_received">Reporte recibido.</string>
+    <string name="community_report_saved_pending">Reporte guardado. Revisión pendiente.</string>
+    <string name="community_report_existing">Ya existe un reporte.</string>
+    <string name="community_report_waiting">No se confirmó el estado del reporte.</string>
+    <string name="community_report_retry_later">Inténtalo más tarde.</string>
+    <string name="community_report_missing">No se encontró el diseño o el reporte.</string>
+    <string name="community_report_rejected">No se pudo aceptar el reporte.</string>
+    <string name="community_report_recover">Consultar estado del reporte</string>
 </resources>

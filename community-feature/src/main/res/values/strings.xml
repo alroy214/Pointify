@@ -157,4 +157,12 @@
     <string name="community_my_shapes_clear_filter">My published designs · Clear filter</string>
     <string name="community_avatar_expert">Expert avatar</string>
     <string name="community_publish_prompt">Publish this cursor in Community?</string>
+    <string name="community_report_received">Report received.</string>
+    <string name="community_report_saved_pending">Report saved. Review is pending.</string>
+    <string name="community_report_existing">A report already exists.</string>
+    <string name="community_report_waiting">Report status is not confirmed.</string>
+    <string name="community_report_retry_later">Please try again later.</string>
+    <string name="community_report_missing">The design or report was not found.</string>
+    <string name="community_report_rejected">Report could not be accepted.</string>
+    <string name="community_report_recover">Check report status</string>
 </resources>

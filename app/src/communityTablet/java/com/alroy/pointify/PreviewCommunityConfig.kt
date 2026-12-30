@@ -26,7 +26,8 @@ internal class PreviewCommunityConfig(
     val publicExpertAvatarEnabled: Boolean = false,
     val expertCreatorSourceAliasEnabled: Boolean = false,
     val expertCanonicalQuickShareEnabled: Boolean = false,
-    val regularCanonicalQuickShareEnabled: Boolean = false
+    val regularCanonicalQuickShareEnabled: Boolean = false,
+    val reportReceiptEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -87,9 +88,14 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         regularCanonicalQuickShareEnabled = regularCanonicalQuickShareRequested(
             json,
             publicationOrigin
-        )
+        ),
+        reportReceiptEnabled = reportReceiptRequested(json)
     )
 }.getOrNull()
+
+// Report receipt transport is off until explicitly enabled in a reviewed Preview build.
+internal fun reportReceiptRequested(json: JSONObject): Boolean =
+    json.opt("enableReportNotificationReceipt") == true
 
 private const val MAX_SPARK_EXPERT_ASSET_IDS = 8
 

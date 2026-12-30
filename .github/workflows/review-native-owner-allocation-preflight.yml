@@ -1,17 +1,17 @@
-name: Pointify signed2372 prior Cross positive-only recovery witness
-# Run8 saved locally then stopped before Share; one prior-title witness only. Existing same-run masked named-bank/owner gate; no new design, Save, Share or rerun.
+name: Pointify signed2372 one fresh Ring publication
+# Prior Cross remains untouched. One new unique Ring recipe, one exact read/login/Save/Publish; no retries. Force-stop persistence separate.
 on:
   push:
     branches: [review/native-owner-allocation-preflight]
-    paths: [scripts/qa-native-cross-prior-recovery-once.trigger]
+    paths: [scripts/qa-native-fresh-ring-once.trigger]
 permissions:
   contents: read
 concurrency:
   group: pointify-signed2372-native-cross-one-share
   cancel-in-progress: false
 env:
-  BASE_HEAD: 7a100b8f55859476d25a8d3a20668cc17d90d663
-  SOURCE_HEAD: b8929c9fd552e513f1ec26ffbd8bf21109e6798b
+  BASE_HEAD: e1a03b5df1d608be65701637334776825dd9ddf5
+  SOURCE_HEAD: c2876029073b1eaa440ef5b9ed7137f3e77b1def
   BEFORE_SHA: ${{ github.event.before }}
 jobs:
   native:
@@ -31,7 +31,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 4
-      - name: Exact reviewed prior-witness trigger before OIDC
+      - name: Exact reviewed fresh-ring trigger before OIDC
         shell: bash
         env:
           REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
@@ -42,17 +42,18 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/review/native-owner-allocation-preflight && "$GITHUB_EVENT_NAME" == push ]]
           [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@refs/heads/review/native-owner-allocation-preflight ]]
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$BASE_HEAD" =~ ^7a100b8[a-f0-9]{33}$ && "$SOURCE_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$BASE_HEAD" =~ ^e1a03b5[a-f0-9]{33}$ && "$SOURCE_HEAD" =~ ^[a-f0-9]{40}$ ]]
           [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,18}$ && "$GITHUB_RUN_ID" != 52478375734 ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" && "$(git rev-parse HEAD~3)" == "$BASE_HEAD" ]]
           [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD~2 | wc -w)" == 2 ]]
-          [[ "$(git diff --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == scripts/rehearse_signed2372_positive_recovery.py && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == scripts/rehearse_signed2372_positive_recovery.py ]]
+          files=$'scripts/rehearse_signed2372_fresh_ring.py\nscripts/review_native_owner_allocation_fresh_ring.py'
+          [[ "$(git diff --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" ]]
           [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
-          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-prior-recovery-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-prior-recovery-once.trigger ]]
-          printf '%s\n' signed2372-native-cross-prior-recovery-no-save-no-share-52478375734 | cmp -s - scripts/qa-native-cross-prior-recovery-once.trigger
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-fresh-ring-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-fresh-ring-once.trigger ]]
+          printf '%s\n' signed2372-native-fresh-ring-one-publish-f9c8c069ddc1a7679b8c39415b7f287729f7027213354358ea05857bce2d8e03 | cmp -s - scripts/qa-native-fresh-ring-once.trigger
           git diff --exit-code "$BASE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
-          printf '%s  %s\n' 9a12b3a10634955caa53ba4144451fc378a1b99034ffdb4832291be90336371b scripts/review_native_owner_allocation_preflight.py | sha256sum -c
-          printf '%s  %s\n' b5b107f82a8d471b953cbaafee764c0d98579d04118c4a9238c3bc20a52c392b scripts/rehearse_signed2372_positive_recovery.py | sha256sum -c
+          printf '%s  %s\n' 4a08c9249c94bd6252454a4c0187f55d183ae2e42ad510966f1820d6cdcd52ef scripts/review_native_owner_allocation_fresh_ring.py | sha256sum -c
+          printf '%s  %s\n' e7d457c023db6454f95b2bd4de939b66096955d412156ea7519188df4655aca7 scripts/rehearse_signed2372_fresh_ring.py | sha256sum -c
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62
@@ -66,11 +67,11 @@ jobs:
           python3 - <<'PYIMPORT'
           import runpy
           from pathlib import Path
-          owner = runpy.run_path('scripts/review_native_owner_allocation_preflight.py', run_name='dependency_check')
-          native = runpy.run_path('scripts/rehearse_signed2372_positive_recovery.py', run_name='dependency_check')
+          owner = runpy.run_path('scripts/review_native_owner_allocation_fresh_ring.py', run_name='dependency_check')
+          native = runpy.run_path('scripts/rehearse_signed2372_fresh_ring.py', run_name='dependency_check')
           assert owner['CANDIDATE'] == native['CANDIDATE']
-          assert native['PRIOR_RUN'] == '52478375734' and native['TITLE'] == 'QA Cross 52478375734'
-          assert 'create_save_reopen' not in native and 'publish_once' not in native
+          assert native['TITLE'].startswith('QA Fresh Ring ') and native['SHAPE'] == 'Ring'
+          assert native['RECIPE'] == ('Ring','19D8A7','65308B',38,3.,50,50)
           assert owner['WORKFLOW'] == native['WORKFLOW'] and owner['BRANCH'] == native['BRANCH']
           assert Path(native['proof'].__file__).resolve() == Path('reviewed-qa/scripts/rehearse_signed2372_local_only.py').resolve()
           print('native workflow dependencies resolve')
@@ -79,7 +80,7 @@ jobs:
         id: owner
         env:
           QA_OWNER_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
-        run: python3 scripts/review_native_owner_allocation_preflight.py
+        run: python3 scripts/review_native_owner_allocation_fresh_ring.py
       - name: Enforce exact same-run owner read before any native credentials
         shell: bash
         env:
@@ -90,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$QA_OWNER_READ_READY" == true && "$QA_OWNER_WITNESS_SHA256" =~ ^[a-f0-9]{64}$ && "$QA_OWNER_READ_RUN_ID" == "$GITHUB_RUN_ID" ]]
-          [[ "$QA_OWNER_CANDIDATE_SHA256" == 917cd4f1fcfd74f4bc214d7a025b6b571626e7b5671aec6dfa60341265c8fac8 ]]
+          [[ "$QA_OWNER_CANDIDATE_SHA256" == f9c8c069ddc1a7679b8c39415b7f287729f7027213354358ea05857bce2d8e03 ]]
       - name: Download and verify only the exact existing signed Preview 2372
         shell: bash
         run: |
@@ -106,7 +107,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          stop_kvm() { printf 'native-cross-stop=%s\n' "$1" >&2; exit 1; }
+          stop_kvm() { printf 'native-fresh-ring-stop=%s\n' "$1" >&2; exit 1; }
           test -e /dev/kvm || stop_kvm kvm-device-absent
           test -c /dev/kvm || stop_kvm kvm-device-not-character
           stat -c 'kvm-mode=%a kvm-owner=%U kvm-group=%G' /dev/kvm || stop_kvm kvm-stat-failed
@@ -118,8 +119,8 @@ jobs:
           stat -c 'kvm-mode=%a kvm-owner=%U kvm-group=%G' /dev/kvm || stop_kvm kvm-stat-failed
           test -r /dev/kvm || stop_kvm kvm-device-not-readable
           test -w /dev/kvm || stop_kvm kvm-device-not-writable
-          printf '%s\n' 'native-cross-kvm=read-write-character-device-confirmed'
-      - name: One fresh signed2372 owner login; positive-only prior Cross witness, no Save or Share
+          printf '%s\n' 'native-fresh-ring-kvm=read-write-character-device-confirmed'
+      - name: One fresh signed2372 owner login, Save, reopened exact recipe, one Publish
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
           QA_NATIVE_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
@@ -141,5 +142,5 @@ jobs:
           disable-animations: true
           script: >-
             bash -euo pipefail -c 'test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner";
-            python3 scripts/rehearse_signed2372_positive_recovery.py --recover-prior-only
+            python3 scripts/rehearse_signed2372_fresh_ring.py --run-protected
             "$RUNNER_TEMP/pointify-2372.apk" "$ANDROID_HOME/build-tools/37.0.0/apksigner"'

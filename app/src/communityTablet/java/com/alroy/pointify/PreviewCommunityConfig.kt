@@ -41,12 +41,7 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.getString("apiKey")
     )
     require(FirebaseEnvironment.PREVIEW.accepts(context.packageName, config))
-    val approved = json.optJSONArray("sparkExpertAssetIds")?.let { ids ->
-        require(ids.length() in 1..8)
-        List(ids.length()) { ids.getString(it) }.also {
-            require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
-        }
-    }.orEmpty()
+    val approved = approvedPreviewExpertIds(json)
     val publicationOrigin = json.optString("expertPublicationOrigin")
     val ownerCatalogReady = json.opt("enableOwnerExpertCatalog") == true &&
         json.opt("enableOwnerNativeExpertCatalog") == true &&
@@ -81,11 +76,30 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         publicExpertAvatarEnabled =
         ownerCatalogReady &&
             json.opt("enablePublicExpertAvatar") == true,
-        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(json, publicationOrigin),
-        expertCanonicalQuickShareEnabled = expertCanonicalQuickShareRequested(json, publicationOrigin),
-        regularCanonicalQuickShareEnabled = regularCanonicalQuickShareRequested(json, publicationOrigin)
+        expertCreatorSourceAliasEnabled = expertCreatorSourceAliasRequested(
+            json,
+            publicationOrigin
+        ),
+        expertCanonicalQuickShareEnabled = expertCanonicalQuickShareRequested(
+            json,
+            publicationOrigin
+        ),
+        regularCanonicalQuickShareEnabled = regularCanonicalQuickShareRequested(
+            json,
+            publicationOrigin
+        )
     )
 }.getOrNull()
+
+private const val MAX_SPARK_EXPERT_ASSET_IDS = 8
+
+private fun approvedPreviewExpertIds(json: JSONObject): List<String> =
+    json.optJSONArray("sparkExpertAssetIds")?.let { ids ->
+        require(ids.length() in 1..MAX_SPARK_EXPERT_ASSET_IDS)
+        List(ids.length()) { ids.getString(it) }.also {
+            require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
+        }
+    }.orEmpty()
 
 // Separately opt in only after the exact source-proof backend is deployed and reviewed.
 internal fun expertCreatorSourceAliasRequested(json: JSONObject, origin: String): Boolean =

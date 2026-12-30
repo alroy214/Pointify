@@ -43,6 +43,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+private const val CREATOR_PROOF_CACHE_SIZE = 64
 private const val THUMBNAIL_CACHE_SIZE = 8
 private const val DETAIL_CACHE_SIZE = 4
 private const val THUMBNAIL_MAX_SOURCE_SIDE = 512
@@ -78,8 +79,10 @@ internal class ExpertGuestThumbnails(
         active.withPermit { client.credit(record) }
 
     // Independent bounded proof work; never stalls image decoding on a waking server.
-    suspend fun creatorProof(record: ExpertGuestRecipe, snapshot: Int = creatorSnapshot): ExpertSourceCreator? =
-        creatorProofs.getForSnapshot(record, snapshot)
+    suspend fun creatorProof(
+        record: ExpertGuestRecipe,
+        snapshot: Int = creatorSnapshot
+    ): ExpertSourceCreator? = creatorProofs.getForSnapshot(record, snapshot)
 
     val canonicalShareEnabled: Boolean get() = client.canonicalShareEnabled
 
@@ -141,10 +144,7 @@ internal class ExpertCreatorProofCache(
     private val client: ExpertGuestSource
 ) {
     private data class Key(val revision: Int, val record: ExpertGuestRecipe)
-    private class Flight(
-        val work: Deferred<Result<ExpertSourceCreator?>>,
-        var waiters: Int = 0
-    )
+    private class Flight(val work: Deferred<Result<ExpertSourceCreator?>>, var waiters: Int = 0)
 
     private val gate = Mutex()
     private val demand = Semaphore(8)
@@ -156,47 +156,53 @@ internal class ExpertCreatorProofCache(
         getForSnapshot(record, client.creatorSnapshot)
 
     // Capture before queueing so delayed callers cannot invalidate newer snapshots.
-    internal suspend fun getForSnapshot(record: ExpertGuestRecipe, revision: Int): ExpertSourceCreator? =
-        demand.withPermit {
-            val key = Key(revision, record)
-            if (scope == null) return@withPermit lookup(key)
-            val flight = gate.withLock {
-                if (client.creatorSnapshot != key.revision) return@withPermit null
-                positive.keys.removeAll { it.revision != key.revision }
-                val stale = inFlight.filterKeys { it.revision != key.revision }
-                stale.values.forEach { it.work.cancel() }
-                inFlight.keys.removeAll(stale.keys)
-                positive[key]?.let { return@withPermit it }
-                val shared = inFlight[key] ?: Flight(
-                    scope.async(start = CoroutineStart.LAZY) { guestRead { lookup(key) } }
-                ).also { inFlight[key] = it }
-                shared.waiters++
-                shared.work.start()
-                shared
-            }
-            try {
-                val proof = flight.work.await().getOrThrow()
-                gate.withLock {
-                    if (client.creatorSnapshot != key.revision) return@withLock null
-                    if (proof != null) {
-                        positive[key] = proof
-                        if (positive.size > 64) positive.remove(positive.keys.first())
+    internal suspend fun getForSnapshot(
+        record: ExpertGuestRecipe,
+        revision: Int
+    ): ExpertSourceCreator? = demand.withPermit {
+        val key = Key(revision, record)
+        if (scope == null) return@withPermit lookup(key)
+        val flight = gate.withLock {
+            if (client.creatorSnapshot != key.revision) return@withPermit null
+            positive.keys.removeAll { it.revision != key.revision }
+            val stale = inFlight.filterKeys { it.revision != key.revision }
+            stale.values.forEach { it.work.cancel() }
+            inFlight.keys.removeAll(stale.keys)
+            positive[key]?.let { return@withPermit it }
+            val shared = inFlight[key] ?: Flight(
+                scope.async(start = CoroutineStart.LAZY) { guestRead { lookup(key) } }
+            ).also { inFlight[key] = it }
+            shared.waiters++
+            shared.work.start()
+            shared
+        }
+        try {
+            val proof = flight.work.await().getOrThrow()
+            gate.withLock {
+                if (client.creatorSnapshot != key.revision) return@withLock null
+                if (proof != null) {
+                    positive[key] = proof
+                    if (positive.size >
+                        CREATOR_PROOF_CACHE_SIZE
+                    ) {
+                        positive.remove(positive.keys.first())
                     }
-                    proof
                 }
-            } finally {
-                withContext(NonCancellable) {
-                    gate.withLock {
-                        flight.waiters--
-                        // An older cancelled request must not remove its replacement.
-                        if (flight.waiters == 0 && inFlight[key] === flight) {
-                            inFlight.remove(key)
-                            flight.work.cancel()
-                        }
+                proof
+            }
+        } finally {
+            withContext(NonCancellable) {
+                gate.withLock {
+                    flight.waiters--
+                    // An older cancelled request must not remove its replacement.
+                    if (flight.waiters == 0 && inFlight[key] === flight) {
+                        inFlight.remove(key)
+                        flight.work.cancel()
                     }
                 }
             }
         }
+    }
 
     private suspend fun lookup(key: Key): ExpertSourceCreator? = permits.withPermit {
         if (client.creatorSnapshot != key.revision) return@withPermit null

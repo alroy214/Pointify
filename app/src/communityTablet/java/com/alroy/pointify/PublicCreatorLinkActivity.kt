@@ -93,9 +93,9 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                 decodeCreatorBitmap(client.png(shown.regular.alias, item))
             }
             val bitmap = original
-            if (regularShareEnabled && item.kind == PublicCreatorKind.Regular && selected == item &&
-                portfolio === shown && bitmap != null
-            ) {
+            val eligible = regularShareEnabled && item.kind == PublicCreatorKind.Regular
+            val current = selected == item && portfolio === shown && bitmap != null
+            if (eligible && current) {
                 shareJob = lifecycleScope.launch {
                     val proof = withContext(Dispatchers.IO) {
                         regularShare.read(shown.regular.alias, shown.name, item)
@@ -139,37 +139,34 @@ class PublicCreatorLinkActivity : ComponentActivity() {
     }
 
     private fun shareSelectedRegular(expected: CanonicalRegularShareProof) {
-        val shown = portfolio ?: return
-        val bitmap = original ?: return
-        if (!regularShareEnabled || shareBusy || selected != expected.marker || shareProof != expected ||
-            expected.alias != shown.regular.alias || expected.name != shown.name
-        ) return
+        val snapshot = portfolio?.let { shown -> original?.let { shown to it } } ?: return
+        val (shown, bitmap) = snapshot
+        val admitted = regularShareEnabled && !shareBusy
+        if (!admitted ||
+            !matchesRegularShareSelection(expected, selected, shareProof, shown)
+        ) {
+            return
+        }
         shareBusy = true
         shareJob = lifecycleScope.launch {
             try {
                 val fresh = withContext(Dispatchers.IO) {
                     regularShare.read(expected.alias, expected.name, expected.marker)
                 }
-                if (portfolio === shown && original === bitmap && selected == expected.marker &&
-                    shareProof == expected
+                val sameSource = portfolio === shown && original === bitmap
+                if (sameSource &&
+                    matchesRegularShareSelection(expected, selected, shareProof, shown)
                 ) {
                     if (shouldDispatchCanonicalRegularShare(
-                            expected, fresh, selected, portfolio === shown,
-                            original === bitmap, shareProof
+                            expected,
+                            fresh,
+                            selected,
+                            portfolio === shown,
+                            original === bitmap,
+                            shareProof
                         )
                     ) {
-                        val intent = Intent(Intent.ACTION_SEND)
-                            .setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, expected.pageUrl)
-                        try {
-                            startActivity(Intent.createChooser(intent, null))
-                        } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(
-                                this@PublicCreatorLinkActivity,
-                                R.string.public_creator_unavailable,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+                        launchRegularShare(this@PublicCreatorLinkActivity, expected)
                     } else {
                         shareProof = null
                         Toast.makeText(
@@ -195,7 +192,7 @@ class PublicCreatorLinkActivity : ComponentActivity() {
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            CreatorBackButton(viewed != null)
+            CreatorBackButton(viewed != null, ::closeOrBack)
             when {
                 viewed != null -> {
                     Text(viewed.title, style = MaterialTheme.typography.headlineMedium)
@@ -205,7 +202,9 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                     } else {
                         Image(bitmap.asImageBitmap(), contentDescription = viewed.title)
                         shareProof?.takeIf { it.marker == viewed }?.let { proof ->
-                            TextButton(onClick = { shareSelectedRegular(proof) }, enabled = !shareBusy) {
+                            TextButton(onClick = {
+                                shareSelectedRegular(proof)
+                            }, enabled = !shareBusy) {
                                 Text(stringResource(R.string.ui_share))
                             }
                         }
@@ -237,18 +236,6 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                     if (loading) CircularProgressIndicator()
                 }
             }
-        }
-    }
-
-    @Composable
-    private fun CreatorBackButton(viewingCursor: Boolean) {
-        TextButton(onClick = ::closeOrBack) {
-            val label = if (viewingCursor) {
-                R.string.public_creator_back
-            } else {
-                R.string.public_creator_close
-            }
-            Text(stringResource(label))
         }
     }
 
@@ -304,4 +291,41 @@ private fun decodeCreatorBitmap(bytes: ByteArray): Bitmap {
             bounds.outHeight in 1..MAX_CREATOR_BITMAP_EDGE
     )
     return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+}
+
+private fun matchesRegularShareSelection(
+    expected: CanonicalRegularShareProof,
+    selected: PublicCreatorMarker?,
+    activeProof: CanonicalRegularShareProof?,
+    portfolio: PublicCreatorPortfolio
+): Boolean {
+    val sameSelection = selected == expected.marker && activeProof == expected
+    val sameCreator = expected.alias == portfolio.regular.alias && expected.name == portfolio.name
+    return sameSelection && sameCreator
+}
+
+private fun launchRegularShare(
+    activity: PublicCreatorLinkActivity,
+    proof: CanonicalRegularShareProof
+) {
+    val intent = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, proof.pageUrl)
+    try {
+        activity.startActivity(Intent.createChooser(intent, null))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(activity, R.string.public_creator_unavailable, Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun CreatorBackButton(viewingCursor: Boolean, close: () -> Unit) {
+    TextButton(onClick = close) {
+        val label = if (viewingCursor) {
+            R.string.public_creator_back
+        } else {
+            R.string.public_creator_close
+        }
+        Text(stringResource(label))
+    }
 }

@@ -20,8 +20,6 @@ private const val PUBLIC_RAW =
     "https://raw.githubusercontent.com/" + "alroy214/Pointify/main/docs/community-cursor-library/"
 private const val PUBLIC_PAGES =
     "https://github.com/" + "alroy214/Pointify/blob/main/docs/community-cursor-library/cursors/"
-private const val PUBLIC_ASSETS =
-    "https://github.com/" + "alroy214/Pointify/releases/download/community-cursor-library/"
 private const val PUBLIC_ASSET_METADATA =
     "https://api.github.com/" + "repos/alroy214/Pointify/releases/assets/"
 private const val MAX_ASSET_METADATA_BYTES = 16_384
@@ -29,7 +27,6 @@ private const val SHARE_TIMEOUT_MS = 24_000
 private const val MAX_PROOF_BYTES = 1_024
 private const val MAX_INDEX_BYTES = 350_000
 private const val MAX_PAGE_BYTES = 16_384
-private const val MAX_ASSET_BYTES = 2_000_000
 private const val SHARE_CACHE_TTL_MS = 30_000L
 private const val SHARE_CACHE_CAPACITY = 16
 private const val SHARE_UNSIGNED_BYTE_MASK = 0xff
@@ -83,91 +80,6 @@ internal fun decodeCanonicalExpertShareProof(
             PublicCreatorLink.validOpaqueId(item)
     )
     return CanonicalExpertShareProof(creator, stem, profile, item)
-}
-
-private fun positiveWhole(value: Any?): Boolean = when (value) {
-    is Int -> value > 0
-    is Long -> value > 0L
-    else -> false
-}
-
-internal data class CanonicalShareAsset(
-    val id: Long,
-    val name: String,
-    val digest: String,
-    val size: Int
-)
-
-internal fun verifiedPublicShareAssets(
-    index: JSONObject,
-    proof: CanonicalExpertShareProof
-): List<CanonicalShareAsset>? =
-    verifiedCanonicalShareAssets(index, proof.stem, proof.creator.digest, proof.profileDigest)
-
-private fun verifiedCanonicalShareAssets(
-    index: JSONObject,
-    stem: String,
-    imageDigest: String,
-    profileDigest: String
-): List<CanonicalShareAsset>? {
-    if (!validShareIndex(index)) return null
-    val assets = index.getJSONArray("assets")
-    fun asset(suffix: String, digest: String): CanonicalShareAsset? {
-        val named = (0 until assets.length()).map { assets.getJSONObject(it) }
-            .filter { it.get("name") == stem + suffix }
-        val row = named.singleOrNull() ?: return null
-        val size = row.get("size")
-        val id = row.get("id")
-        val exact = row.keys().asSequence().toSet() == setOf("id", "name", "sha256", "size") &&
-            positiveWhole(id) && size is Int && size in 1..MAX_ASSET_BYTES &&
-            row.get("sha256") == digest
-        return if (exact) {
-            CanonicalShareAsset((id as Number).toLong(), stem + suffix, digest, size as Int)
-        } else {
-            null
-        }
-    }
-    val png = asset(".png", imageDigest)
-    val profile = asset(".pointify", profileDigest)
-    return if (png != null && profile != null &&
-        png.id != profile.id
-    ) {
-        listOf(png, profile)
-    } else {
-        null
-    }
-}
-
-internal fun verifiedPublicSharePair(index: JSONObject, proof: CanonicalExpertShareProof): Boolean =
-    verifiedPublicShareAssets(index, proof) != null
-
-internal fun validReleaseAssetMetadata(metadata: JSONObject, asset: CanonicalShareAsset): Boolean =
-    positiveWhole(metadata.opt("id")) && metadata.optLong("id") == asset.id &&
-        metadata.opt("name") == asset.name && metadata.opt("size") == asset.size &&
-        metadata.opt("state") == "uploaded" && metadata.opt("digest") == "sha256:" + asset.digest &&
-        metadata.opt("browser_download_url") == PUBLIC_ASSETS + asset.name
-
-internal fun verifiedPublicSharePage(markdown: String, proof: CanonicalExpertShareProof): Boolean =
-    verifiedCanonicalSharePage(markdown, proof.stem, proof.creator.name, "Expert")
-
-private fun verifiedCanonicalSharePage(
-    markdown: String,
-    stem: String,
-    creatorName: String,
-    type: String
-): Boolean {
-    val handle = creatorName.removePrefix("@")
-    val lines = markdown.lineSequence().map { it.trim() }.toList()
-    val credit = "[`" + handle + "`](../creators/" + handle + "/)"
-    val png = PUBLIC_ASSETS + stem + ".png"
-    val profile = PUBLIC_ASSETS + stem + ".pointify"
-    val downloads =
-        "[**Download image**](" + png + ") · [**Download cursor profile**](" + profile + ")"
-    val imageStart = "<a href=\"" + png + "\"><img src=\"" + png + "\" "
-    return lines.filter { it.startsWith("Type:") } == listOf("Type: $type") &&
-        lines.filter { "../creators/" in it } == listOf(credit) &&
-        lines.count { it == downloads } == 1 &&
-        lines.count { it.startsWith(imageStart) } == 1
 }
 
 private fun readShareText(url: String, cap: Int, allowedMime: Set<String>): String {
@@ -302,7 +214,7 @@ internal class CanonicalExpertShareReader(
     }
 }
 
-private fun validShareIndex(index: JSONObject): Boolean =
+internal fun validShareIndex(index: JSONObject): Boolean =
     index.keys().asSequence().toSet() == setOf("schema", "release", "assets") &&
         index.get("schema") == 1 && positiveWhole(index.get("release"))
 
@@ -357,7 +269,9 @@ internal fun decodeCanonicalRegularShareProof(
     )
     require(
         wire.get("schema") == 1 && wire.get("alias") == alias && wire.get("name") == name &&
-            wire.get("creatorItemId") == marker.id && wire.get("publishedAt") == marker.publishedAt &&
+            wire.get(
+                "creatorItemId"
+            ) == marker.id && wire.get("publishedAt") == marker.publishedAt &&
             wire.get("sha256") == marker.imageDigest
     )
     val stem = wire.get("stem") as? String ?: error("Invalid public stem")
@@ -389,43 +303,68 @@ internal class CanonicalRegularShareReader(
         name: String,
         marker: PublicCreatorMarker
     ): CanonicalRegularShareProof? {
-        if (marker.kind != PublicCreatorKind.Regular || !PublicCreatorLink.validOpaqueId(alias) ||
-            !PublicCreatorLink.validOpaqueId(marker.id) || !regularProofHandle.matches(name) ||
-            !shareDigest.matches(marker.imageDigest)
-        ) return null
-        val date = marker.publishedAt?.takeIf(regularWireDate::matches) ?: return null
+        val date = selectedDate(alias, name, marker) ?: return null
         currentCoroutineContext().ensureActive()
-        val result = shareReadOrNull {
-            val index = JSONObject(
-                readText(
-                    PUBLIC_RAW + "asset-index.json",
-                    MAX_INDEX_BYTES,
-                    setOf("text/plain", "application/json")
-                )
-            )
-            if (!hasPublicPngCandidate(index, marker.imageDigest)) return@shareReadOrNull null
-            val route = "/api/expert/v2/creator/" + alias + "/regular/share-v1/" +
-                marker.id + "/" + marker.imageDigest + "/" + date
-            val wire = JSONObject(readText(SHARE_ORIGIN + route, MAX_PROOF_BYTES, setOf("application/json")))
-            val proof = decodeCanonicalRegularShareProof(wire, alias, name, marker)
-            val assets = verifiedCanonicalShareAssets(index, proof.stem, marker.imageDigest, proof.profileDigest)
-                ?: return@shareReadOrNull null
-            val page = readText(
-                PUBLIC_RAW + "cursors/" + proof.stem + ".md",
-                MAX_PAGE_BYTES,
-                setOf("text/plain", "text/markdown")
-            )
-            if (!verifiedCanonicalSharePage(page, proof.stem, proof.name, "Regular")) return@shareReadOrNull null
-            if (!assets.all {
-                    val metadata = JSONObject(
-                        readText(PUBLIC_ASSET_METADATA + it.id, MAX_ASSET_METADATA_BYTES, setOf("application/json"))
-                    )
-                    validReleaseAssetMetadata(metadata, it)
-                }
-            ) return@shareReadOrNull null
-            proof
-        }
+        val result = shareReadOrNull { readExact(alias, name, marker, date) }
         currentCoroutineContext().ensureActive()
         return result
+    }
+
+    private fun selectedDate(alias: String, name: String, marker: PublicCreatorMarker): String? {
+        val validIds =
+            PublicCreatorLink.validOpaqueId(alias) && PublicCreatorLink.validOpaqueId(marker.id)
+        val validSource = marker.kind == PublicCreatorKind.Regular &&
+            regularProofHandle.matches(name) && shareDigest.matches(marker.imageDigest)
+        return marker.publishedAt?.takeIf { validIds && validSource && regularWireDate.matches(it) }
+    }
+
+    private fun readExact(
+        alias: String,
+        name: String,
+        marker: PublicCreatorMarker,
+        date: String
+    ): CanonicalRegularShareProof {
+        val index = JSONObject(
+            readText(
+                PUBLIC_RAW + "asset-index.json",
+                MAX_INDEX_BYTES,
+                setOf("text/plain", "application/json")
+            )
+        )
+        require(hasPublicPngCandidate(index, marker.imageDigest))
+        val route = "/api/expert/v2/creator/" + alias + "/regular/share-v1/" +
+            marker.id + "/" + marker.imageDigest + "/" + date
+        val wire =
+            JSONObject(
+                readText(SHARE_ORIGIN + route, MAX_PROOF_BYTES, setOf("application/json"))
+            )
+        val proof = decodeCanonicalRegularShareProof(wire, alias, name, marker)
+        val assets =
+            verifiedCanonicalShareAssets(
+                index,
+                proof.stem,
+                marker.imageDigest,
+                proof.profileDigest
+            )
+                ?: error("Missing exact public pair")
+        val page = readText(
+            PUBLIC_RAW + "cursors/" + proof.stem + ".md",
+            MAX_PAGE_BYTES,
+            setOf("text/plain", "text/markdown")
+        )
+        require(verifiedCanonicalSharePage(page, proof.stem, proof.name, "Regular"))
+        require(
+            assets.all {
+                val metadata = JSONObject(
+                    readText(
+                        PUBLIC_ASSET_METADATA + it.id,
+                        MAX_ASSET_METADATA_BYTES,
+                        setOf("application/json")
+                    )
+                )
+                validReleaseAssetMetadata(metadata, it)
+            }
+        )
+        return proof
     }
 }

@@ -72,7 +72,8 @@ private fun ExpertGuestDetail(
         loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
     }
     val requested = proofEnabled && mediaVerified && record.mime == "image/png"
-    val creatorResult = rememberExpertCreatorProof(thumbnails, record, thumbnails.creatorSnapshot, requested)
+    val creatorResult =
+        rememberExpertCreatorProof(thumbnails, record, thumbnails.creatorSnapshot, requested)
     val creator = creatorResult?.getOrNull()?.takeIf { it.matches(record.id, record.digest) }
     val canonicalShare = capabilities.share ?: rememberCanonicalExpertShare(
         thumbnails,
@@ -100,20 +101,7 @@ private fun ExpertGuestDetail(
         artwork = { ExpertDetailArtwork(record, label, result) },
         creator = if (mediaVerified) {
             {
-                CommunityDetailCreatorLine(
-                    if (creatorPending) {
-                        stringResource(R.string.expert_creator_verifying)
-                    } else {
-                        verifiedExpertCreatorLabel(creator?.name ?: credit?.creator, true)
-                    },
-                    onOpen = creator?.let { proof ->
-                        {
-                            context.startActivity(
-                                expertSourceCreatorIntent(context, proof, record.id, record.digest)
-                            )
-                        }
-                    }
-                )
+                ExpertDetailCreatorLine(record, creator, credit, creatorPending, context)
             }
         } else {
             null
@@ -126,6 +114,30 @@ private fun ExpertGuestDetail(
                     label,
                     capabilities.copy(share = canonicalShare),
                     thumbnails.starSnapshots
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun ExpertDetailCreatorLine(
+    record: ExpertGuestRecipe,
+    creator: ExpertSourceCreator?,
+    credit: ExpertGuestCredit?,
+    creatorPending: Boolean,
+    context: Context
+) {
+    CommunityDetailCreatorLine(
+        if (creatorPending) {
+            stringResource(R.string.expert_creator_verifying)
+        } else {
+            verifiedExpertCreatorLabel(creator?.name ?: credit?.creator, true)
+        },
+        onOpen = creator?.let { proof ->
+            {
+                context.startActivity(
+                    expertSourceCreatorIntent(context, proof, record.id, record.digest)
                 )
             }
         }
@@ -146,7 +158,6 @@ private fun rememberExpertDetailCredit(
     }
     return credit
 }
-
 
 internal fun expertSourceCreatorIntent(
     context: Context,

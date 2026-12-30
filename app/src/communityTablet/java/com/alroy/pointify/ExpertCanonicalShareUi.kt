@@ -80,32 +80,37 @@ internal fun rememberCanonicalExpertShare(
     val tapped = CanonicalShareUiState(record, creator, visible, projection, expected)
     val latest by rememberUpdatedState(tapped)
     val latestThumbnails by rememberUpdatedState(thumbnails)
-    if (expected == null) return null
-    return {
-        if (!busy && latest == tapped && latestThumbnails === thumbnails) {
-            busy = true
-            scope.launch {
-                try {
-                    val fresh = guestRead {
-                        thumbnails.canonicalShare(record, expected.creator, refresh = true)
-                    }.getOrNull()
-                    currentCoroutineContext().ensureActive()
-                    val sameSource = latestThumbnails === thumbnails
-                    val currentProjection = latestThumbnails.canonicalShareProjection(latest.record)
-                    if (sameSource &&
-                        shouldDispatchCanonicalShare(tapped, latest, fresh, currentProjection)
-                    ) {
-                        dispatch(context, expected.pageUrl)
-                    } else if (sameSource && latest == tapped) {
-                        rejected = true
-                        Toast.makeText(
-                            context,
-                            R.string.expert_v2_media_unavailable,
-                            Toast.LENGTH_SHORT
-                        ).show()
+    return if (expected == null) {
+        null
+    } else {
+        {
+            if (!busy && latest == tapped && latestThumbnails === thumbnails) {
+                busy = true
+                scope.launch {
+                    try {
+                        val fresh = guestRead {
+                            thumbnails.canonicalShare(record, expected.creator, refresh = true)
+                        }.getOrNull()
+                        currentCoroutineContext().ensureActive()
+                        val sameSource = latestThumbnails === thumbnails
+                        val currentProjection = latestThumbnails.canonicalShareProjection(
+                            latest.record
+                        )
+                        if (sameSource &&
+                            shouldDispatchCanonicalShare(tapped, latest, fresh, currentProjection)
+                        ) {
+                            dispatch(context, expected.pageUrl)
+                        } else if (sameSource && latest == tapped) {
+                            rejected = true
+                            Toast.makeText(
+                                context,
+                                R.string.expert_v2_media_unavailable,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } finally {
+                        busy = false
                     }
-                } finally {
-                    busy = false
                 }
             }
         }

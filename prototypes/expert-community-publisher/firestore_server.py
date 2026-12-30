@@ -208,7 +208,8 @@ def decode_fields(data):
 
 class Firestore:
     def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False,
-                 downstream_outcome_key=None, downstream_outcome_deadline=None, catalog_read_time=False):
+                 downstream_outcome_key=None, downstream_outcome_deadline=None, catalog_read_time=False,
+                 creator_guest_alias=None):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
@@ -218,7 +219,25 @@ class Firestore:
         )), "invalid catalog read scope")
         self.read_deadline = read_deadline
         self.catalog_snapshot = catalog_snapshot
-        require(type(catalog_read_time) is bool and (not catalog_read_time or catalog_snapshot),
+        require(creator_guest_alias is None or (
+            type(creator_guest_alias) is str and re.fullmatch(r"[a-f0-9]{32}", creator_guest_alias) is not None
+            and project == "pointify-community-preview" and not emulator and not catalog_snapshot
+            and catalog_read_time is True and type(read_deadline) in (int, float)
+            and 0 < read_deadline - monotonic() <= 20
+            and downstream_outcome_key is None and downstream_outcome_deadline is None
+        ), "invalid creator guest read scope")
+        self.creator_guest_alias = creator_guest_alias
+        self.creator_guest_dependencies = None
+        if creator_guest_alias is not None:
+            from creator_guest_transport_scope import CreatorGuestDependencies
+            self.creator_guest_dependencies = CreatorGuestDependencies()
+        self.creator_guest_enrollment_uid = None
+        self.creator_guest_enrollment_generation = None
+        self.creator_guest_canonical_alias = None
+        self.creator_guest_owner = None
+        self.creator_guest_publication = None
+        self.creator_guest_scanned_publications = set()
+        require(type(catalog_read_time) is bool and (not catalog_read_time or catalog_snapshot or creator_guest_alias is not None),
                 "invalid catalog readTime scope")
         self.catalog_read_time = catalog_read_time
         require((downstream_outcome_key is None and downstream_outcome_deadline is None) or (
@@ -283,6 +302,13 @@ class Firestore:
         if deadline is not None:
             if downstream_write:
                 permitted = True  # separately admitted by exact path and CAS above
+            elif self.creator_guest_alias is not None:
+                from creator_guest_transport_scope import allows_creator_guest_operation
+                permitted = allows_creator_guest_operation(method, suffix, body,
+                    alias=self.creator_guest_alias, owner=self.creator_guest_owner,
+                    publication=self.creator_guest_publication, enrollment_uid=self.creator_guest_enrollment_uid,
+                    enrollment_generation=self.creator_guest_enrollment_generation,
+                    canonical_alias=self.creator_guest_canonical_alias, deps=self.creator_guest_dependencies)
             elif self.catalog_snapshot:
                 from firebase_library_transport_scope import allows_catalog_operation
                 permitted = allows_catalog_operation(method, suffix, body)
@@ -332,6 +358,9 @@ class Firestore:
             if self.catalog_read_time and pin is not None:
                 _attest_catalog_time(result, pin)
                 _remaining_read_time(deadline)
+                if (self.creator_guest_alias is not None and suffix == ":runQuery"
+                        and body.get("structuredQuery", {}).get("from") == [{"collectionId": "expertV2PublicMedia"}]):
+                    self._record_creator_guest_expert_scan(result)
             return result
         except HTTPError as err:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
@@ -407,8 +436,80 @@ class Firestore:
             result["currentDocument"] = {"exists": exists}
         return result
 
+    def _creator_guest_pinned(self, tx):
+        scope = _catalog_pin.get()
+        return (self.creator_guest_alias is not None and type(scope) is tuple and len(scope) == 3
+                and scope[0] is self and scope[1] == tx and scope[2] is not None)
+
+    def read_creator_guest_witnesses(self, tx, specs):
+        if not self._creator_guest_pinned(tx) or self.creator_guest_dependencies is None:
+            raise FirestoreError("READ_SCOPE")
+        return [self.read(tx, path, mask=list(mask), require_complete=True)[0] for path, mask in specs]
+
+    def bind_creator_guest_enrollment_uid(self, uid, tx):
+        if (not self._creator_guest_pinned(tx) or self.creator_guest_enrollment_uid is not None
+                or type(uid) is not str or _ERASURE_UID.fullmatch(uid) is None):
+            raise FirestoreError("READ_SCOPE")
+        self.creator_guest_enrollment_uid = uid
+
+    def bind_creator_guest_enrollment_generation(self, uid, generation, tx):
+        if (not self._creator_guest_pinned(tx) or self.creator_guest_enrollment_uid != uid
+                or self.creator_guest_enrollment_generation is not None
+                or type(generation) is not int or not 0 < generation < 253402300800000):
+            raise FirestoreError("READ_SCOPE")
+        self.creator_guest_enrollment_generation = generation
+
+    def bind_creator_guest_canonical_alias(self, canonical, tx):
+        if (not self._creator_guest_pinned(tx) or self.creator_guest_enrollment_generation is None
+                or self.creator_guest_canonical_alias is not None or canonical == self.creator_guest_alias
+                or type(canonical) is not str or re.fullmatch(r"[a-f0-9]{32}", canonical) is None):
+            raise FirestoreError("READ_SCOPE")
+        self.creator_guest_canonical_alias = canonical
+
+    def bind_creator_guest_owner(self, alias, uid, tx):
+        scope = _catalog_pin.get()
+        if (self.creator_guest_alias != alias or self.creator_guest_alias is None
+                or self.creator_guest_owner is not None or uid != self.creator_guest_enrollment_uid
+                or self.creator_guest_enrollment_generation is None or type(uid) is not str or _ERASURE_UID.fullmatch(uid) is None
+                or type(scope) is not tuple or len(scope) != 3 or scope[0] is not self or scope[1] != tx
+                or scope[2] is None):
+            raise FirestoreError("READ_SCOPE")
+        self.creator_guest_dependencies.bind_owner(uid, self.creator_guest_enrollment_generation)
+        self.creator_guest_owner = uid
+
+    def _record_creator_guest_expert_scan(self, rows):
+        if self.creator_guest_owner is None:
+            raise FirestoreError("READ_SCOPE")
+        owner_key = sha256(self.creator_guest_owner.encode("ascii")).hexdigest()
+        prefix = self.prefix + "/expertV2PublicMedia/"
+        for row in rows:
+            if "document" not in row:
+                continue
+            doc = row["document"]
+            if type(doc) is not dict or type(doc.get("name")) is not str or not doc["name"].startswith(prefix) or type(doc.get("fields")) is not dict:
+                raise FirestoreError("READ_SCOPE")
+            ident, values = doc["name"][len(prefix):], doc["fields"]
+            if re.fullmatch(r"[a-f0-9]{64}", ident) is None or values.get("ownerKey") != {"stringValue": owner_key}:
+                raise FirestoreError("READ_SCOPE")
+            if values.get("status") == {"stringValue": "published"} and values.get("publicationVisibility", {"stringValue": "visible"}) == {"stringValue": "visible"}:
+                if ident in self.creator_guest_scanned_publications or len(self.creator_guest_scanned_publications) >= 128:
+                    raise FirestoreError("READ_SCOPE")
+                self.creator_guest_scanned_publications.add(ident)
+
+    def bind_creator_guest_expert(self, publication, owner_key, tx):
+        scope = _catalog_pin.get()
+        if (self.creator_guest_owner is None or type(publication) is not str
+                or re.fullmatch(r"[a-f0-9]{64}", publication) is None
+                or publication not in self.creator_guest_scanned_publications
+                or owner_key != sha256(self.creator_guest_owner.encode("ascii")).hexdigest()
+                or type(scope) is not tuple or len(scope) != 3 or scope[0] is not self or scope[1] != tx
+                or scope[2] is None):
+            raise FirestoreError("READ_SCOPE")
+        self.creator_guest_publication = publication
+
     def _transact_catalog_read_time(self, callback, *, read_only):
         if (read_only is not True or gallery_read_deadline() is None
+                or (self.creator_guest_alias is not None and self.creator_guest_enrollment_uid is not None)
                 or _catalog_pin.get() is not None):
             raise FirestoreError("READ_SCOPE")
         local = uuid4().hex

@@ -19,19 +19,34 @@ def _commit():
     return None
 
 
-def _actual(worker):
+_FORK_FAILURES = frozenset(("pid_relation","arbiter_worker_count","preload_on"))
+
+
+def _actual_reason(worker):
     pid, ppid = os.getpid(), os.getppid()
     commit = _commit()
-    if (commit is not None and pid != ppid and ppid > 1
-            and getattr(worker, "pid", None) == pid
-            and getattr(worker, "pointify_fork_witness", None) == (pid, ppid)
-            and type(getattr(worker.cfg, "workers", None)) is int
-            and worker.cfg.workers == 1
-            and getattr(worker.cfg, "preload_app", None) is False
-            and callable(worker.wsgi)
-            and getattr(worker.wsgi, "pointify_app_created_pid", None) == pid):
-        return commit, pid, ppid
-    return None
+    if commit is None:
+        return None,"scope_invalid"
+    if not (pid != ppid and ppid > 1 and getattr(worker,"pid",None) == pid):
+        return None,"pid_relation"
+    if not getattr(worker,"pointify_fork_witness",None) == (pid,ppid):
+        # A fixed enum from the actual post_fork hook only, never raw fields.
+        reason = getattr(worker,"pointify_fork_reason",None)
+        return None,reason if type(reason) is str and reason in _FORK_FAILURES else "fork_witness_missing"
+    if not (type(getattr(worker.cfg,"workers",None)) is int and worker.cfg.workers == 1):
+        return None,"worker_cfg_count"
+    preload = getattr(worker.cfg,"preload_app",None)
+    if preload is not False:
+        return None,"preload_unset" if preload is None else "preload_on"
+    if not callable(worker.wsgi):
+        return None,"wsgi_unavailable"
+    if not getattr(worker.wsgi,"pointify_app_created_pid",None) == pid:
+        return None,"factory_pid_mismatch"
+    return (commit,pid,ppid),"ready"
+
+
+def _actual(worker):
+    return _actual_reason(worker)[0]
 
 
 def record_initialized(worker):
@@ -39,14 +54,15 @@ def record_initialized(worker):
     global _witness
     _witness = None
     commit = _commit()
+    reason = "hook_exception"
     try:
-        value = _actual(worker)
+        value, reason = _actual_reason(worker)
         if value is not None:
-            _witness = (worker, value)
+            _witness = (worker,value)
     except Exception:
         pass
-    # Finite status and exact deployment commit only; no IDs or payloads.
-    return ("ready" if _witness is not None else "not_ready", commit or "unavailable")
+    # Finite status, exact deployment commit and reason enum only.
+    return ("ready" if _witness is not None else "not_ready",commit or "unavailable",reason)
 
 
 def ready():

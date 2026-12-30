@@ -27,18 +27,18 @@ class ForkReadiness(unittest.TestCase):
 
     def test_actual_no_preload_post_fork_and_exact_commit(self):
         self.assertFalse(r.ready())
-        self.assertEqual(r.record_initialized(self.worker), ("ready", self.commit))
+        self.assertEqual(r.record_initialized(self.worker), ("ready", self.commit, "ready"))
         self.assertTrue(r.ready())
         os.environ["RENDER_GIT_COMMIT"] = "b"*40
         self.assertFalse(r.ready())
 
     def test_wrong_worker_master_count_preload_parent_or_factory(self):
         w=self.worker
-        for obj,name,new in ((w,"pid",13),(w,"pointify_fork_witness",(12,10)),
-            (w.cfg,"workers",2),(w.cfg,"preload_app",True),(w.cfg,"preload_app",None),
-            (w.wsgi,"pointify_app_created_pid",11)):
+        for obj,name,new,reason in ((w,"pid",13,"pid_relation"),(w,"pointify_fork_witness",(12,10),"fork_witness_missing"),
+            (w.cfg,"workers",2,"worker_cfg_count"),(w.cfg,"preload_app",True,"preload_on"),(w.cfg,"preload_app",None,"preload_unset"),
+            (w.wsgi,"pointify_app_created_pid",11,"factory_pid_mismatch"),(w,"wsgi",None,"wsgi_unavailable")):
             with patch.object(obj,name,new):
-                self.assertEqual(r.record_initialized(w), ("not_ready",self.commit))
+                self.assertEqual(r.record_initialized(w), ("not_ready",self.commit,reason))
                 self.assertFalse(r.ready())
         r.record_initialized(w)
         with patch.object(r.os,"getppid",return_value=13):
@@ -49,7 +49,7 @@ class ForkReadiness(unittest.TestCase):
                          ("GOOGLE_CLOUD_PROJECT","wrong"),("RENDER_GIT_COMMIT","bad"),
                          ("FIRESTORE_EMULATOR_HOST","localhost"),("FIREBASE_AUTH_EMULATOR_HOST","localhost")):
             with patch.dict(os.environ,{name:new}):
-                self.assertEqual(r.record_initialized(self.worker),("not_ready","unavailable"))
+                self.assertEqual(r.record_initialized(self.worker),("not_ready","unavailable","scope_invalid"))
                 self.assertFalse(r.ready())
 
     def test_exact_gunicorn_hooks_dormant_and_master_count(self):
@@ -63,7 +63,18 @@ class ForkReadiness(unittest.TestCase):
                 config["post_worker_init"](w)
             self.assertEqual(r.ready(),expected)
             phase = "ready" if expected else "not_ready"
-            self.assertEqual(logs.output,[f"INFO:gunicorn.error:[pointify-triangle-fork] {phase} commit={self.commit}"])
+            reason = "ready" if expected else "arbiter_worker_count"
+            self.assertEqual(logs.output,[f"INFO:gunicorn.error:[pointify-triangle-fork] {phase} commit={self.commit} reason={reason}"])
             if count==2:
                 # Prepare the fixture attribute for the next iteration only.
                 w.pointify_fork_witness=(12,11)
+
+    def test_reason_rejects_arbitrary_worker_field_and_handles_exception(self):
+        w = self.worker
+        del w.pointify_fork_witness
+        w.pointify_fork_reason = "not-a-reviewed-enum"
+        self.assertEqual(r.record_initialized(w),("not_ready",self.commit,"fork_witness_missing"))
+        w.pointify_fork_witness = (12,11)
+        del w.cfg
+        self.assertEqual(r.record_initialized(w),("not_ready",self.commit,"hook_exception"))
+        self.assertFalse(r.ready())

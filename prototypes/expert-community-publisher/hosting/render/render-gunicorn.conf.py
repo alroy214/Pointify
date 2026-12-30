@@ -22,10 +22,16 @@ limit_request_field_size = 8190
 # Gunicorn's post_fork receives the actual arbiter and worker in the child.
 # Pin the process relation there, before application/JVM initialization.
 def post_fork(server, worker):
-    if (worker.pid == os.getpid() and server.pid == os.getppid()
-            and worker.pid != server.pid and server.num_workers == 1
-            and (worker.cfg.preload_app is False or worker.cfg.preload_app is None)):
+    if not (worker.pid == os.getpid() and server.pid == os.getppid()
+            and worker.pid != server.pid):
+        worker.pointify_fork_reason = "pid_relation"
+    elif server.num_workers != 1:
+        worker.pointify_fork_reason = "arbiter_worker_count"
+    elif not (worker.cfg.preload_app is False or worker.cfg.preload_app is None):
+        worker.pointify_fork_reason = "preload_on"
+    else:
         worker.pointify_fork_witness = (worker.pid, server.pid)
+        worker.pointify_fork_reason = "ready"
 
 # The exact Preview service and explicit operator plan are required. The normal
 # Expert worker remains unchanged when privacy cannot safely be mounted.
@@ -37,10 +43,10 @@ def post_worker_init(worker):
     logger = logging.getLogger("gunicorn.error")
     try:
         from triangle_fork_readiness import record_initialized
-        phase, commit = record_initialized(worker)
-        logger.info("[pointify-triangle-fork] %s commit=%s", phase, commit)
+        phase, commit, reason = record_initialized(worker)
+        logger.info("[pointify-triangle-fork] %s commit=%s reason=%s",phase,commit,reason)
     except Exception:
-        logger.info("[pointify-triangle-fork] not_ready commit=unavailable")
+        logger.info("[pointify-triangle-fork] not_ready commit=unavailable reason=hook_exception")
 
     if os.environ.get("POINTIFY_RENDER_NATIVE_VISIBILITY") != "1":
         return

@@ -62,6 +62,56 @@ class CommunityModerationControllerTest {
         controller.close(); gallery.close()
     }
 
+    @Test fun receiptRecoveryKeepsExactReasonAndNeverUsesDirectWriter() = runTest(dispatcher) {
+        val receipts = ArrayDeque(
+            listOf(ReportReceipt.UNKNOWN, ReportReceipt.RETRY, ReportReceipt.COMPLETED)
+        )
+        val attempted = mutableListOf<Triple<String, ReportReason, ReportAction>>()
+        val receiptRepository = object : CommunityReportsRepository by reports {
+            override val usesReportReceipt = true
+            override suspend fun submitDesignReport(
+                designId: String,
+                reason: ReportReason,
+                action: ReportAction
+            ): ReportReceipt {
+                attempted += Triple(designId, reason, action)
+                return receipts.removeFirst()
+            }
+        }
+        val gallery = CommunityViewModel(catalog, social)
+        val controller = CommunityModerationController(
+            gallery,
+            social,
+            catalog,
+            receiptRepository,
+            "viewer"
+        )
+        gallery.refresh(); runCurrent(); gallery.select(design.id); runCurrent()
+        controller.chooseReport(ReportTarget(design.id))
+        controller.submitReport(ReportReason.SPAM, "")
+        controller.submitReport(ReportReason.ABUSE, "")
+        runCurrent()
+        assertEquals(ReportReceipt.UNKNOWN, controller.state.value.reportReceipt)
+        assertFalse(controller.state.value.reportSent)
+        controller.dismiss()
+        controller.chooseReport(ReportTarget(design.id))
+        assertNull(controller.state.value.report)
+        assertEquals(ReportReceipt.UNKNOWN, controller.state.value.reportReceipt)
+        controller.recoverReportReceipt(); runCurrent()
+        assertEquals(ReportReceipt.RETRY, controller.state.value.reportReceipt)
+        controller.recoverReportReceipt(); runCurrent()
+        assertEquals(ReportReceipt.COMPLETED, controller.state.value.reportReceipt)
+        assertEquals(
+            listOf(ReportAction.SUBMIT, ReportAction.RECOVER, ReportAction.RECOVER),
+            attempted.map { it.third }
+        )
+        assertTrue(attempted.all { it.first == design.id && it.second == ReportReason.SPAM })
+        assertTrue(calls.isEmpty())
+        controller.recoverReportReceipt(); runCurrent()
+        assertEquals(3, attempted.size)
+        controller.close(); gallery.close()
+    }
+
     @Test fun staleSelectionAndClosedControllerCannotWrite() = runTest(dispatcher) {
         val gallery = CommunityViewModel(catalog,social)
         val controller = CommunityModerationController(gallery,social,catalog,reports,"viewer")

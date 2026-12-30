@@ -20,6 +20,7 @@ data class CommunityModerationUi(
     val report: ReportTarget? = null,
     val failure: CommunityFailure? = null,
     val reportSent: Boolean = false,
+    val reportReceipt: ReportReceipt? = null,
     val creations: List<GalleryDesign> = emptyList(),
     val canLoadCreations: Boolean = false,
     val loadingCreations: Boolean = false,
@@ -47,6 +48,14 @@ class CommunityModerationController(
     private var creationSocialJob: Job? = null
     private var creationSocialRevision = 0L
     private var closed = false
+    private val reportAttempts = mutableMapOf<String, ReportAttempt>()
+    private var receiptTarget: ReportTarget? = null
+
+    private data class ReportAttempt(
+        val reason: ReportReason,
+        val receipt: ReportReceipt,
+        val action: ReportAction
+    )
 
     private fun selected(): GalleryDesign? =
         gallery.state.value.takeIf { it.screen == CommunityScreen.DETAILS }
@@ -255,14 +264,24 @@ class CommunityModerationController(
 
     fun chooseReport(target: ReportTarget) {
         if (closed || mutable.value.busy || !validTarget(target)) return
-        mutable.value = if (currentCreation() != null) mutable.value.copy(report = target)
-            else CommunityModerationUi(report = target)
+        val prior = reportAttempts[target.designId]?.takeIf { target.authorId == null }
+        receiptTarget = target.takeIf { prior != null }
+        val next = if (currentCreation() != null) mutable.value else CommunityModerationUi()
+        mutable.value = next.copy(
+            report = target.takeIf { prior == null },
+            reportReceipt = prior?.receipt
+        )
     }
 
     fun submitReport(reason: ReportReason, details: String) {
         val target = mutable.value.report ?: return
         if (closed || !validTarget(target) || details.isNotEmpty() ||
             (target.authorId != null && reason == ReportReason.UNSAFE_DESIGN)) return
+        if (target.authorId == null && reports.usesReportReceipt) {
+            if (reportAttempts[target.designId] != null) return
+            submitReportReceipt(target, reason, ReportAction.SUBMIT)
+            return
+        }
         action {
             // Clear the draft before submission. Unknown results are never automatically retried.
             mutable.value = mutable.value.copy(report = null)
@@ -272,11 +291,57 @@ class CommunityModerationController(
         }
     }
 
+    fun recoverReportReceipt() {
+        val target = receiptTarget ?: return
+        val prior = reportAttempts[target.designId] ?: return
+        if (closed || !validTarget(target) || mutable.value.busy) return
+        val action = when (prior.receipt) {
+            ReportReceipt.UNKNOWN, ReportReceipt.SAVED_PENDING, ReportReceipt.WAITING ->
+                ReportAction.RECOVER
+            ReportReceipt.RETRY -> prior.action
+            else -> return
+        }
+        submitReportReceipt(target, prior.reason, action)
+    }
+
+    private fun submitReportReceipt(
+        target: ReportTarget,
+        reason: ReportReason,
+        reportAction: ReportAction
+    ) {
+        action {
+            // Retain exact reason before attempting transport, even for an unknown receipt.
+            receiptTarget = target
+            reportAttempts[target.designId] =
+                ReportAttempt(reason, ReportReceipt.UNKNOWN, reportAction)
+            mutable.value = mutable.value.copy(report = null, reportReceipt = ReportReceipt.UNKNOWN)
+            val result = try {
+                reports.submitDesignReport(target.designId, reason, reportAction)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                ReportReceipt.UNKNOWN
+            }
+            if (!closed) {
+                reportAttempts[target.designId] = ReportAttempt(reason, result, reportAction)
+                mutable.value = mutable.value.copy(reportReceipt = result)
+            }
+        }
+    }
+
     fun dismiss() {
         if (!closed && !mutable.value.busy) {
             val current = mutable.value
-            if (current.creator != null && (current.report != null || current.reportSent || current.failure != null)) {
-                mutable.value = current.copy(report = null, reportSent = false, failure = null)
+            val reportDialog = current.report != null ||
+                current.reportSent || current.reportReceipt != null
+            receiptTarget = null
+            if (current.creator != null && (reportDialog || current.failure != null)) {
+                mutable.value = current.copy(
+                    report = null,
+                    reportSent = false,
+                    reportReceipt = null,
+                    failure = null
+                )
                 return
             }
             clearCreations()
@@ -287,6 +352,8 @@ class CommunityModerationController(
     fun close() {
         if (closed) return
         closed = true
+        reportAttempts.clear()
+        receiptTarget = null
         clearCreations()
         job?.cancel()
         mutable.value = CommunityModerationUi()

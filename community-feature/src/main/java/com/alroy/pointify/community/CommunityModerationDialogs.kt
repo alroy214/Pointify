@@ -48,6 +48,10 @@ fun CommunityModerationDialogs(
                 Text(stringResource(R.string.community_cancel))
             } },
         )
+        state.reportReceipt != null -> ReportReceiptDialog(
+            requireNotNull(state.reportReceipt),
+            controller
+        )
         state.reportSent -> AlertDialog(
             onDismissRequest = controller::dismiss,
             text = { Text(stringResource(R.string.community_report_sent)) },
@@ -61,6 +65,51 @@ fun CommunityModerationDialogs(
         state.report != null -> ReportDialog(requireNotNull(state.report), controller)
         state.creator != null -> CommunityCreatorCreations(state, controller, preview, detailFavorite, detailShare)
     }
+}
+
+@Composable
+private fun ReportReceiptDialog(receipt: ReportReceipt, controller: CommunityModerationController) {
+    val label = when (receipt) {
+        ReportReceipt.COMPLETED -> R.string.community_report_received
+        ReportReceipt.SAVED_PENDING -> R.string.community_report_saved_pending
+        ReportReceipt.EXISTING -> R.string.community_report_existing
+        ReportReceipt.WAITING, ReportReceipt.UNKNOWN -> R.string.community_report_waiting
+        ReportReceipt.RETRY -> R.string.community_report_retry_later
+        ReportReceipt.MISSING -> R.string.community_report_missing
+        ReportReceipt.REJECTED -> R.string.community_report_rejected
+    }
+    val recover = receipt in setOf(
+        ReportReceipt.WAITING,
+        ReportReceipt.UNKNOWN,
+        ReportReceipt.SAVED_PENDING,
+        ReportReceipt.RETRY
+    )
+    AlertDialog(
+        onDismissRequest = controller::dismiss,
+        text = { Text(stringResource(label)) },
+        confirmButton = {
+            if (recover) {
+                TextButton(onClick = controller::recoverReportReceipt) {
+                    Text(stringResource(if (receipt == ReportReceipt.RETRY) {
+                        R.string.community_retry
+                    } else {
+                        R.string.community_report_recover
+                    }))
+                }
+            } else {
+                TextButton(onClick = controller::dismiss) {
+                    Text(stringResource(R.string.community_close))
+                }
+            }
+        },
+        dismissButton = if (recover) {
+            {
+                TextButton(onClick = controller::dismiss) {
+                    Text(stringResource(R.string.community_close))
+                }
+            }
+        } else null
+    )
 }
 
 @Composable

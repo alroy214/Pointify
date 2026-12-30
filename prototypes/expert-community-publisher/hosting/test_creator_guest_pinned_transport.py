@@ -60,11 +60,13 @@ class PinnedGuestTransportTest(unittest.TestCase):
                     query = body["structuredQuery"]
                     col = query["from"][0]["collectionId"]
                     condition = query["where"]["fieldFilter"]
-                    key, value = condition["field"]["fieldPath"], condition["value"]["stringValue"]
+                    key = condition["field"]["fieldPath"]
+                    values = ([condition["value"]["stringValue"]] if condition["op"] == "EQUAL"
+                              else [v["stringValue"] for v in condition["value"]["arrayValue"]["values"]])
                     mask = {item["fieldPath"] for item in query["select"]["fields"]}
                     results = [{"readTime": stamp, "document": {"name": db.path(path), "createTime": CREATED,
                         "updateTime": row.version, "fields": fields({k: v for k, v in row.fields.items() if k in mask})}}
-                        for path, row in db.rows.items() if path[0] == col and row.fields.get(key) == value]
+                        for path, row in db.rows.items() if path[0] == col and row.fields.get(key) in values]
                     if "orderBy" in query:
                         results.sort(key=lambda row: row["document"]["name"])
                         if "startAt" in query:
@@ -106,6 +108,127 @@ class PinnedGuestTransportTest(unittest.TestCase):
         self.assertEqual(len(json.loads(actual[2])["items"]), 4)
         self.assertTrue(all("readTime" in body for _, body in state["calls"][1:]))
         self.assertEqual(db.rows, before)
+
+    def _add_expert(self, db, suffix, *, hidden=False):
+        path, row = next((p, r) for p, r in db.rows.items() if p[0] == "expertV2PublicMedia")
+        old_job, old = next((p[1], r) for p, r in db.rows.items() if p[0] == "expertV2TrustedJobs" and r.fields.get("publicationId") == path[1])
+        key = row.fields["ownerKey"]
+        job = key + "-" + suffix
+        publication = sha256(job.encode("ascii")).hexdigest()
+        db.rows[("expertV2PublicMedia", publication)] = Document(row.version, row.fields | ({"publicationVisibility":"hidden"} if hidden else {}))
+        db.rows[("expertV2TrustedJobs", job)] = Document(old.version, old.fields | {"publicationId": publication})
+        db.rows[("expertV2PrivateReviews", job)] = db.rows[("expertV2PrivateReviews", old_job)]
+        return publication, job
+
+    def test_exact_three_expert_attribution_batch_same_complete_revision_and_fewer_calls(self):
+        db, alias, original = self.fixture()
+        self._add_expert(db, "fixture-second")
+        self._add_expert(db, "fixture-third")
+        hidden, _ = self._add_expert(db, "fixture-hidden", hidden=True)
+        before = dict(db.rows)
+        baseline = [self.get(original, alias, path) for path in ("regular/latest", "expert/latest")]
+        self.assertTrue(all(r[0] == "200 OK" for r in baseline))
+        self.assertEqual(len(json.loads(baseline[1][2])["items"]), 3)
+        wire, state = self._wire(db)
+        with patch("firestore_server.urlopen", side_effect=wire):
+            actual = self.get(self._app(db), alias, "regular/latest")
+        self.assertEqual(actual, baseline[0])
+        attribution = [body["structuredQuery"] for _, body in state["calls"]
+                       if body.get("structuredQuery", {}).get("from") == [{"collectionId":"expertV2TrustedJobs"}]]
+        query, = attribution
+        ids = [v["stringValue"] for v in query["where"]["fieldFilter"]["value"]["arrayValue"]["values"]]
+        self.assertEqual(len(ids), 3)
+        self.assertNotIn(hidden, ids)
+        self.assertEqual(query["limit"], 6)
+        reviews = [body for _, body in state["calls"] if any("/expertV2PrivateReviews/" in name for name in body.get("documents", []))]
+        proofs, = reviews
+        self.assertEqual(len(proofs["documents"]), 3)
+        self.assertEqual(proofs["mask"], {"fieldPaths":["ownerUid"]})
+        self.assertTrue(all("readTime" in body for _, body in state["calls"][1:]))
+        self.assertEqual(db.rows, before)
+        wire, state = self._wire(db)
+        with patch("firestore_server.urlopen", side_effect=wire):
+            self.assertEqual(self.get(self._app(db), alias, "expert/latest"), baseline[1])
+
+    def test_expert_batch_denies_forged_hidden_unscanned_duplicate_wrong_owner_and_pin(self):
+        from creator_portfolio_guest import _scan_expert
+        db, alias, _ = self.fixture()
+        self._add_expert(db, "fixture-next")
+        hidden, _ = self._add_expert(db, "fixture-hidden", hidden=True)
+        deadline = monotonic() + 10
+        client = Firestore("pointify-community-preview", oauth_token=lambda: "synthetic-bearer", read_deadline=deadline,
+                           catalog_read_time=True, creator_guest_alias=alias)
+        wire, state = self._wire(db)
+        owner_key = sha256(UID.encode("ascii")).hexdigest()
+        def test(tx):
+            client.bind_creator_guest_enrollment_uid(UID, tx)
+            client.bind_creator_guest_enrollment_generation(UID, 1740000000000, tx)
+            client.bind_creator_guest_owner(alias, UID, tx)
+            rows = _scan_expert(client, tx, owner_key, lambda: None)
+            visible = [r for r in rows if r[0] != hidden]
+            h, = [r for r in rows if r[0] == hidden]
+            first = visible[0]
+            count = len(state["calls"])
+            for alleged, key, pin in (([h], owner_key, tx), ([("f"*64, *first[1:])], owner_key, tx),
+                                      ([first, first], owner_key, tx), (visible, "f"*64, tx), (visible, owner_key, "wrong"),
+                                      ([(first[0], "2000-01-01T00:00:00Z", *first[2:])], owner_key, tx)):
+                with self.assertRaises(FirestoreError):
+                    client.bind_creator_guest_expert_batch(alleged, key, pin)
+            self.assertEqual(len(state["calls"]), count)
+            client.bind_creator_guest_expert_batch(visible, owner_key, tx)
+            # Even after admission the transport never allows another arbitrary ID.
+            query = {"transaction":tx, "structuredQuery":{"from":[{"collectionId":"expertV2TrustedJobs"}],
+                     "select":{"fields":[{"fieldPath":k} for k in ("status","owner","publicationId")]},
+                     "where":{"fieldFilter":{"field":{"fieldPath":"publicationId"}, "op":"IN",
+                              "value":{"arrayValue":{"values":[{"stringValue":first[0]},{"stringValue":"f"*64}]}}}}, "limit":4}}
+            with self.assertRaises(FirestoreError):
+                client.request("POST", ":runQuery", query)
+            with self.assertRaises(FirestoreError):
+                client.read(tx, ("expertV2PrivateReviews", owner_key+"-foreign"), mask=["ownerUid"], require_complete=True)
+            self.assertEqual(len(state["calls"]), count)
+            return None, []
+        with gallery_deadline_scope(deadline), patch("firestore_server.urlopen", side_effect=wire):
+            client.transact(test, read_only=True)
+
+    def test_expert_duplicate_attribution_fails_without_review_or_media_read(self):
+        db, alias, _ = self.fixture()
+        ident, job = self._add_expert(db, "fixture-next")
+        row = db.rows[("expertV2TrustedJobs", job)]
+        db.rows[("expertV2TrustedJobs", job+"-duplicate")] = row
+        wire, state = self._wire(db)
+        with patch("firestore_server.urlopen", side_effect=wire):
+            self.assertEqual(self.json(self._app(db), alias, "regular/latest"), ("404 Not Found", {"status":"not_found"}))
+        self.assertFalse(any("/expertV2PrivateReviews/" in name or "/expertV2PublicMedia/" in name
+                             for _, body in state["calls"] for name in body.get("documents", [])))
+
+    def test_expert_batch_timeout_and_wrong_pin_have_finite_masked_phase_no_retry(self):
+        for wrong_pin in (False, True):
+            db, alias, _ = self.fixture()
+            self._add_expert(db, "fixture-next")
+            base_wire, state = self._wire(db)
+            selected = []
+            def wire(request, *, timeout):
+                body = json.loads(request.data)
+                query = body.get("structuredQuery", {})
+                if query.get("from") == [{"collectionId":"expertV2TrustedJobs"}]:
+                    selected.append(query)
+                    if not wrong_pin:
+                        raise TimeoutError("synthetic unavailable")
+                    raw = base_wire(request, timeout=timeout)
+                    records = json.loads(raw.read())
+                    for record in records:
+                        record["readTime"] = "2026-12-20T00:02:00.000000Z"
+                    return BytesIO(json.dumps(records).encode())
+                return base_wire(request, timeout=timeout)
+            with patch("firestore_server.urlopen", side_effect=wire), self.assertLogs("creator_portfolio_guest", level="WARNING") as logs:
+                self.assertEqual(self.json(self._app(db), alias, "regular/latest"),
+                                 ("503 Service Unavailable", {"status":"unavailable"}))
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(len(logs.output), 1)
+            self.assertIn("phase=expert-attribution-query", logs.output[0])
+            self.assertNotIn("synthetic unavailable", logs.output[0])
+            self.assertFalse(any("/expertV2PrivateReviews/" in name or "/expertV2PublicMedia/" in name
+                                 for _, body in state["calls"] for name in body.get("documents", [])))
 
     def test_wrong_pin_denies_without_partial_output_or_replay(self):
         db, alias, _ = self.fixture()

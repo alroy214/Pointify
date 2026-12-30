@@ -35,7 +35,8 @@ class PrivateCursorProfileReviewTest {
         compose.onNodeWithText(context.getString(R.string.backup_profiles_action)).performClick()
         val empty = context.getString(R.string.backup_profiles_empty)
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(empty, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+            compose.onAllNodesWithText(empty, useUnmergedTree = true).fetchSemanticsNodes().size ==
+                1
         }
         compose.onNodeWithText(empty, useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle {

@@ -23,7 +23,8 @@ internal data class PublicCreatorMarker(
     val id: String,
     val kind: PublicCreatorKind,
     val title: String,
-    val imageDigest: String
+    val imageDigest: String,
+    val publishedAt: String? = null
 )
 
 internal data class PublicCreatorPage(
@@ -324,11 +325,13 @@ private fun decodeMarkers(items: JSONArray, kind: PublicCreatorKind): List<Publi
         val id = requireNotNull(entry.nullableOpaque("id"))
         require(entry.get("kind") == kind.wire)
         val title = (entry.get("title") as String).also { require(publicCreatorLabel(it)) }
-        if (!entry.isNull("publishedAt")) {
-            Instant.parse(entry.get("publishedAt") as String)
+        val publishedAt = if (entry.isNull("publishedAt")) {
+            null
+        } else {
+            (entry.get("publishedAt") as String).also { Instant.parse(it) }
         }
         val hash = (entry.get("imageSha256") as String).also { require(digestFormat.matches(it)) }
-        PublicCreatorMarker(id, kind, title, hash)
+        PublicCreatorMarker(id, kind, title, hash, publishedAt)
     }.also { require(it.map(PublicCreatorMarker::id).distinct().size == it.size) }
 }
 

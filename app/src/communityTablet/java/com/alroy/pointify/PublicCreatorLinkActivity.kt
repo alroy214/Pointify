@@ -40,12 +40,19 @@ import kotlinx.coroutines.withContext
 
 class PublicCreatorLinkActivity : ComponentActivity() {
     private val client = PublicCreatorClient()
+    private val regularShare by lazy { CanonicalRegularShareReader() }
+    private val regularShareEnabled by lazy {
+        loadPreviewCommunityConfig(this)?.regularCanonicalQuickShareEnabled == true
+    }
     private var alias: String? = null
     private var portfolio by mutableStateOf<PublicCreatorPortfolio?>(null)
     private var loading by mutableStateOf(false)
     private var selected by mutableStateOf<PublicCreatorMarker?>(null)
     private var original by mutableStateOf<Bitmap?>(null)
     private var pending: Job? = null
+    private var shareProof by mutableStateOf<CanonicalRegularShareProof?>(null)
+    private var shareBusy by mutableStateOf(false)
+    private var shareJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,9 +87,23 @@ class PublicCreatorLinkActivity : ComponentActivity() {
         val shown = portfolio ?: return
         if (loading) return
         selected = item
+        shareProof = null
         load {
             original = withContext(Dispatchers.IO) {
                 decodeCreatorBitmap(client.png(shown.regular.alias, item))
+            }
+            val bitmap = original
+            if (regularShareEnabled && item.kind == PublicCreatorKind.Regular && selected == item &&
+                portfolio === shown && bitmap != null
+            ) {
+                shareJob = lifecycleScope.launch {
+                    val proof = withContext(Dispatchers.IO) {
+                        regularShare.read(shown.regular.alias, shown.name, item)
+                    }
+                    if (selected == item && portfolio === shown && original === bitmap) {
+                        shareProof = proof
+                    }
+                }
             }
         }
     }
@@ -110,8 +131,57 @@ class PublicCreatorLinkActivity : ComponentActivity() {
             finish()
         } else {
             pending?.cancel()
+            shareJob?.cancel()
+            shareProof = null
             selected = null
             original = null
+        }
+    }
+
+    private fun shareSelectedRegular(expected: CanonicalRegularShareProof) {
+        val shown = portfolio ?: return
+        val bitmap = original ?: return
+        if (!regularShareEnabled || shareBusy || selected != expected.marker || shareProof != expected ||
+            expected.alias != shown.regular.alias || expected.name != shown.name
+        ) return
+        shareBusy = true
+        shareJob = lifecycleScope.launch {
+            try {
+                val fresh = withContext(Dispatchers.IO) {
+                    regularShare.read(expected.alias, expected.name, expected.marker)
+                }
+                if (portfolio === shown && original === bitmap && selected == expected.marker &&
+                    shareProof == expected
+                ) {
+                    if (shouldDispatchCanonicalRegularShare(
+                            expected, fresh, selected, portfolio === shown,
+                            original === bitmap, shareProof
+                        )
+                    ) {
+                        val intent = Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, expected.pageUrl)
+                        try {
+                            startActivity(Intent.createChooser(intent, null))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(
+                                this@PublicCreatorLinkActivity,
+                                R.string.public_creator_unavailable,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } else {
+                        shareProof = null
+                        Toast.makeText(
+                            this@PublicCreatorLinkActivity,
+                            R.string.public_creator_unavailable,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } finally {
+                shareBusy = false
+            }
         }
     }
 
@@ -134,6 +204,11 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                         CircularProgressIndicator()
                     } else {
                         Image(bitmap.asImageBitmap(), contentDescription = viewed.title)
+                        shareProof?.takeIf { it.marker == viewed }?.let { proof ->
+                            TextButton(onClick = { shareSelectedRegular(proof) }, enabled = !shareBusy) {
+                                Text(stringResource(R.string.ui_share))
+                            }
+                        }
                     }
                 }
                 ready == null && loading -> CircularProgressIndicator()

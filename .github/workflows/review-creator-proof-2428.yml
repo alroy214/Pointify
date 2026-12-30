@@ -1,0 +1,123 @@
+name: Pointify exact creator-proof fixture
+on:
+  push:
+    branches: [review/expert-creator-proof-2428]
+    paths: [scripts/qa-creator-proof-2428.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-creator-proof-2428-once
+  cancel-in-progress: false
+jobs:
+  exact-creator-proof:
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+          ref: ${{ github.sha }}
+      - name: Require reviewed immutable source, workflow-only parent and one trigger
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/expert-creator-proof-2428 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == 'ba8e039b1ef5cc6399bdca3ade623d7687f566f6' ]]
+          [[ "$(git diff --name-only HEAD~2 HEAD^)" == .github/workflows/review-creator-proof-2428.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-creator-proof-2428.trigger ]]
+          [[ "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-creator-proof-2428.trigger ]]
+          printf '%s\n' pointify-creator-proof-2428-revision2-once | cmp -s - scripts/qa-creator-proof-2428.trigger
+          sha256sum -c <<'SHA'
+          a4a0904d70f49ba7b7884c8dcdee8f98b70dac1a87e9a8c5b11f84dafd1b8402  app/src/communityTablet/androidTest/com/alroy/pointify/ExpertCreatorProofCacheTest.kt
+          0cd16c83143fdcfd1f149cd7c059c7cb3accbdfb8b0152c5f532c87bea4640cf  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestDetail.kt
+          91efd734031f49e0153291b56c3faae540d8b10a36f0438b65c244dbc252d11a  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestGallery.kt
+          4c4d326fbedaa2a34da69b27122f805a0d744cd8784cd4b219b22cf06413590d  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestImageTile.kt
+          fd3e11196c5f46009505641dee92cb096436b4a1ac85cabfccf3f960cb57fa17  app/src/communityTablet/java/com/alroy/pointify/ExpertImagePager.kt
+          c340a2623b8fca307553dd1e610869f012ea214ca43fcabcdecb99ff98a54a30  app/src/main/res/values-es/expert_creator_proof.xml
+          3ab856de062b78560c2eef694dd292ad654f95f5b282fb98d8925db47860e479  app/src/main/res/values-iw/expert_creator_proof.xml
+          c72dec7f0a034aa41dfbe8dbf000699fae81f1a0a69a048da820f14a77303a82  app/src/main/res/values/expert_creator_proof.xml
+          SHA
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile the debug Preview and instrumented test without live configuration
+        run: |
+          set -euo pipefail
+          [[ -z "${POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG:-}" && -z "${POINTIFY_PREVIEW_FIREBASE_DIR:-}" ]]
+          [[ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]
+          bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpointifyPreview=true
+      - name: Require unstaged Firebase configuration in the exact debug APK pair
+        run: |
+          set -euo pipefail
+          python3 - <<'PYAPK'
+          from pathlib import Path
+          from zipfile import ZipFile
+          apks = (
+              Path("app/build/outputs/apk/debug/app-debug.apk"),
+              Path("app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"),
+          )
+          forbidden = {"pointify-community-preview.json", "google-services.json", "firebase-config.json"}
+          for apk in apks:
+              with ZipFile(apk) as archive:
+                  assert not any(Path(name).name.lower() in forbidden for name in archive.namelist()), (
+                      "Live Firebase configuration must not be packaged in this fixture"
+                  )
+          print("Exact debug APK pair contains no staged Firebase configuration.")
+          PYAPK
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > "$RUNNER_TEMP/pointify-creator-proof-fixture.sha256"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: >-
+            bash -euc '
+            sha256sum -c "$RUNNER_TEMP/pointify-creator-proof-fixture.sha256";
+            adb shell wm size 1920x1200;
+            adb shell wm density 240;
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertCreatorProofCacheTest";
+            sha256sum -c "$RUNNER_TEMP/pointify-creator-proof-fixture.sha256"
+            '
+      - name: Require exactly five unskipped synthetic creator proof tests
+        run: |
+          python3 - <<'PYTEST'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          cls = "com.alroy.pointify.ExpertCreatorProofCacheTest"
+          expected = {(cls, name) for name in (
+              "observedPublicPairsAcceptOnlyTheirExactProof",
+              "tileAndDetailShareSingleLookup",
+              "staleSnapshotAndNegativeProofNeverCache",
+              "queuedStaleSnapshotCannotCancelCurrentProof",
+              "onlyLastVisibleDemandCancelsFlightAndNextDemandStartsFresh",
+          )}
+          actual = Counter()
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  key = (case.get("classname"), case.get("name"))
+                  assert key in expected and not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), key
+                  actual[key] += 1
+          assert len(expected) == 5 and actual == Counter({key: 1 for key in expected}), actual
+          print("Exact synthetic Expert creator proof fixture: 5/5 passed.")
+          PYTEST

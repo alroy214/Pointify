@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
-from creator_portfolio_guest import ROUTE_PREFIX, _read_creator_regular_assets, make_creator_guest_wsgi, read_creator_page
+from creator_portfolio_guest import Unavailable, ROUTE_PREFIX, _read_creator_regular_assets, make_creator_guest_wsgi, read_creator_page
 from firestore_server import Document, Timestamp, fields, native_erasure_operation_path
 from render_wsgi import _CREATOR_GUEST_RUNTIME, _PREVIEW_RENDER, create_app, create_render_wsgi
 from test_regular_gallery_delivery import AT, CREATED, UID, SharedCreatorPublicationTest, fixture_render, invoke
@@ -624,9 +624,18 @@ class GuestCreatorReaderTest(unittest.TestCase):
         prefix = "regular/share-v1/" + item["id"] + "/"
         suffix = prefix + item["imageSha256"] + "/" + item["publishedAt"]
         self.assertEqual(self.get(default_app, alias, suffix)[0], "404 Not Found")
-        app = create_render_wsgi(lambda *_: [], creator_guest=make_creator_guest_wsgi(lambda: db, enable_source_alias=True))
+        expert_only = create_render_wsgi(lambda *_: [], creator_guest=make_creator_guest_wsgi(lambda: db, enable_source_alias=True))
+        self.assertEqual(self.get(expert_only, alias, suffix)[0], "404 Not Found")
+        app = create_render_wsgi(lambda *_: [], creator_guest=make_creator_guest_wsgi(lambda: db, enable_regular_share=True))
         rows = dict(db.rows)
-        with patch.object(db, "request", side_effect=AssertionError("unrelated Expert query")):
+        original_read = db.read
+        def selected_read(tx, *paths, **kwargs):
+            self.assertTrue(all(path[0] != "designs" or path[1] == UID + "_1" for path in paths))
+            return original_read(tx, *paths, **kwargs)
+        with (
+            patch.object(db, "request", side_effect=AssertionError("unrelated Expert query")),
+            patch.object(db, "read", side_effect=selected_read),
+        ):
             code, headers, raw = self.get(app, alias, suffix)
         self.assertEqual(code, "200 OK")
         self.assertEqual(headers["Cache-Control"], "no-store")
@@ -648,6 +657,46 @@ class GuestCreatorReaderTest(unittest.TestCase):
         row = db.rows[target]
         db.rows[target] = Document(row.version, row.fields | {"status": "hidden"})
         self.assertEqual(self.get(app, alias, suffix)[0], "404 Not Found")
+
+    def test_regular_share_legacy_proof_requires_exact_witness_and_absent_native_bindings(self):
+        db, alias, default_app = self.fixture()
+        _, data = self.json(default_app, alias, "regular/latest")
+        item, = data["items"]
+        suffix = "regular/share-v1/" + item["id"] + "/" + item["imageSha256"] + "/" + item["publishedAt"]
+        app = create_render_wsgi(lambda *_: [], creator_guest=make_creator_guest_wsgi(lambda: db, enable_regular_share=True))
+        ident = UID + "_1"
+        source = db.rows[("designs", ident)]
+        stable = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+        head = db.rows.pop(("regularGalleryHeads", ident))
+        slot = db.rows.pop(("regularGalleryStableSlots", stable))
+        witness = SimpleNamespace(source_version=source.version, published_at=source.fields["publishedAt"].value)
+        profile = b"synthetic canonical vector profile"
+        payload = fixture_render()
+        stored = {"visibility": "current", "descriptor": {"kind": "vector", "caption": "Vector", "stem": "cursor-" + "1" * 64},
+                  "pngSha256": sha256(payload).hexdigest(), "png": payload, "profile": profile,
+                  "profileSha256": sha256(profile).hexdigest()}
+        with (
+            patch("creator_portfolio_guest.read_legacy_public_regular_witness", return_value=witness) as read_witness,
+            patch("creator_portfolio_guest.read_legacy_assets", return_value=stored) as read_assets,
+        ):
+            self.assertEqual(self.get(app, alias, suffix)[0], "200 OK")
+            read_witness.assert_called_once_with(db, "fixture", ident)
+            read_assets.assert_called_once_with(db, "fixture", witness)
+            for field, wrong in (("source_version", CREATED), ("published_at", "2020-01-01T00:00:00Z")):
+                original = getattr(witness, field)
+                setattr(witness, field, wrong)
+                read_assets.reset_mock()
+                self.assertEqual(self.get(app, alias, suffix)[0], "404 Not Found")
+                read_assets.assert_not_called()
+                setattr(witness, field, original)
+            for binding, row in ((("regularGalleryHeads", ident), head), (("regularGalleryStableSlots", stable), slot)):
+                db.rows[binding] = row
+                read_witness.reset_mock()
+                with patch("creator_portfolio_guest.read_current_regular_catalog_assets", side_effect=Unavailable()) as native:
+                    self.assertEqual(self.get(app, alias, suffix)[0], "404 Not Found")
+                    native.assert_called_once()
+                    read_witness.assert_not_called()
+                del db.rows[binding]
 
     def test_regular_image_reads_only_exact_target_even_with_unrelated_expert_or_sibling_failure(self):
         db, alias, app = self.fixture()

@@ -431,6 +431,15 @@ def _observe_regular_visibility(
                           "operationId": work.operation, "sourceVersion": head.version, "pngSha256": png_hash,
                           "stableId": stable}):
         raise Unavailable()
+    if getattr(db, "creator_guest_dependencies", None) is not None:
+        from creator_guest_transport_scope import guest_dependencies
+        guest = guest_dependencies(db, txn)
+        if (not require_catalog_reverse or actor_auth_ms is not None or data.get("status") != "published"
+                or "ownerManualHide" in data):
+            raise Unavailable()
+        specs = guest.claim_regular(uid, birth, design, source.version, data["publishedAt"].value,
+                                    nonce, head.version, published, stable, binding.version)
+        guest.confirm_regular(design, db.read_creator_guest_witnesses(txn, specs))
     if require_catalog_reverse:
         # The full authority read already includes the exact stable binding.
         # Attest its reverse in the same transaction before reading any receipt/assets.

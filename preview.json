@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.58",
+      "versionName": "0.2.58-preview-2428",
+      "versionCode": 102428,
+      "title": "Pointify Preview 2428",
+      "notes": "Restores the verified Firebase Community configuration and Expert sprite assets omitted from 2376. Retains animation icon/label touch target and verified Expert creator retry. Android API 29/31/35/37 and Community UI validation passed; actual signed APK verified. Live gallery publication, quick share, reports and physical-device testing remain separate. Preview only.",
+      "published": "2026-12-30T02:02:00Z",
+      "bytes": 6441713,
+      "sha256": "9d78bde4f37b4d1a2c832ffe7c080c9e53b6faf83f416fdcdc6338c5c0809c69",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52656066704-1/Pointify.0.2.58.Preview.2428.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-52656066704-1"
+    },
+    {
+      "version": "0.2.58",
       "versionName": "0.2.58-preview-2372",
       "versionCode": 102372,
       "title": "Pointify Preview 2372",

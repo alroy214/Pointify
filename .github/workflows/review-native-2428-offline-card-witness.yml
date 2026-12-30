@@ -1,0 +1,88 @@
+name: Pointify signed2428 offline local card semantics only
+on:
+  push:
+    branches: [review/native-2428-offline-card-witness-v2]
+    paths: [scripts/qa-native-2428-offline-card-v2-once.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-signed2428-offline-local-card-witness-v2
+  cancel-in-progress: false
+env:
+  BASE_HEAD: a01b238450c810f1eddf19c0dc8146d44b0a68b4
+  SOURCE_HEAD: 95dd6a130c236f7dfb25c89af751d23067bcfe69
+  BEFORE_SHA: ${{ github.event.before }}
+jobs:
+  offline-local-card:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/review/native-2428-offline-card-witness-v2' &&
+      github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact isolated source and one-time trigger (no protected context)
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-2428-offline-card-witness.yml@refs/heads/review/native-2428-offline-card-witness-v2 ]]
+          [[ "$SOURCE_HEAD" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" && "$(git rev-parse HEAD~3)" == "$BASE_HEAD" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" ]]
+          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD~2 | wc -w)" == 2 ]]
+          files=$'scripts/card_selector_proposal.py\nscripts/masked_card_predicates.py\nscripts/signed2428_offline_card_witness.py'
+          [[ "$(git diff --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-2428-offline-card-witness.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-2428-offline-card-v2-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-2428-offline-card-v2-once.trigger ]]
+          printf '%s\n' signed2428-local-only-no-network-card-semantic-witness-v2 | cmp -s - scripts/qa-native-2428-offline-card-v2-once.trigger
+          printf '%s  %s\n' f600a502d7dee5d2bbab40ef4759d94418cd890ccb2e5d6fc49293bf2a106986 scripts/card_selector_proposal.py | sha256sum -c
+          printf '%s  %s\n' 3b6e8a2526a6cf53c2bc250f3c4ee89065ad79143c9202811c55cc12d6fae4e3 scripts/masked_card_predicates.py | sha256sum -c
+          printf '%s  %s\n' 867c354eefd5cc93ad74b95aad59388aba6c99c74f4cddecb229770a748344ba scripts/signed2428_offline_card_witness.py | sha256sum -c
+          [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && -z "${POINTIFY_PIXEL_OTTER_EMAIL:-}" && -z "${POINTIFY_PIXEL_OTTER_PASSWORD:-}" ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62
+          path: reviewed-qa
+          persist-credentials: false
+      - name: Exact signed Preview 2428 artifact (before emulator isolation)
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git -C reviewed-qa rev-parse HEAD)" == 5023ce05eae465da04ac2ff8ea674fc19e232a62 ]]
+          apk="$RUNNER_TEMP/pointify-2428.apk"
+          curl -fLSs --connect-timeout 15 --max-time 180 --max-redirs 4 --proto '=https' --proto-redir '=https' --max-filesize 6441713 \
+            https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52656066704-1/Pointify.0.2.58.Preview.2428.apk -o "$apk"
+          [[ "$(stat -c %s "$apk")" == 6441713 ]]
+          printf '%s  %s\n' 9d78bde4f37b4d1a2c832ffe7c080c9e53b6faf83f416fdcdc6338c5c0809c69 "$apk" | sha256sum -c
+      - name: KVM on this disposable runner only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm
+          test -w /dev/kvm
+      - name: Local only Save, exact masked semantics, same-session and force-stop reopen; no account or Share
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: '35'
+          system-image-api-level: '35'
+          arch: x86_64
+          target: google_apis
+          channel: stable
+          emulator-build: '16970787'
+          force-avd-creation: true
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
+          disable-animations: true
+          script: >-
+            bash -euo pipefail -c 'test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner";
+            python3 scripts/signed2428_offline_card_witness.py --run-offline
+            "$RUNNER_TEMP/pointify-2428.apk" "$ANDROID_HOME/build-tools/37.0.0/apksigner"'

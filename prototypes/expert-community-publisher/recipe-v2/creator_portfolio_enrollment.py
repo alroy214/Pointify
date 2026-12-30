@@ -5,7 +5,7 @@ from hashlib import sha256
 import re
 from secrets import token_bytes, token_hex
 
-from firestore_server import Timestamp, native_erasure_operation_path
+from firestore_server import Firestore, Timestamp, native_erasure_operation_path
 
 PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
 ALIAS = re.compile(r"[0-9a-f]{32}")
@@ -45,6 +45,8 @@ def _alias_path(alias):
 def _owner(db, tx, uid):
     if getattr(db, "prefix", None) != PREFIX or not tx or not _check(uid, UID):
         raise CreatorEnrollmentUnavailable()
+    if type(db) is Firestore and db.creator_guest_alias is not None:
+        db.bind_creator_guest_enrollment_uid(uid, tx)
     operations, key = native_erasure_operation_path(uid)
     owner_key = sha256(uid.encode("ascii")).hexdigest()
     community, generation, profile, vector, direct, expert, *blocked = db.read(
@@ -65,6 +67,8 @@ def _owner(db, tx, uid):
     if (type(current) is not int or not 0 < current < 253402300800000
             or not _check(handle, HANDLE) or profile.fields.get("displayName") != handle):
         raise CreatorEnrollmentUnavailable()
+    if type(db) is Firestore and db.creator_guest_alias is not None:
+        db.bind_creator_guest_enrollment_generation(uid, current, tx)
     return current, "@" + handle
 
 
@@ -144,6 +148,8 @@ def _legacy_creator_identity(db, tx, alias):
     generation, name = _owner(db, tx, uid)
     if data["generation"] != generation or card.fields != {"alias": alias, "name": name, "items": items}:
         raise CreatorEnrollmentUnavailable()
+    if type(db) is Firestore and db.creator_guest_alias is not None:
+        db.creator_guest_dependencies.items(items)
     markers = db.read(tx, ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
                       mask=["state"], require_complete=True)
     if any((marker is not None) is not data[flag] or
@@ -167,6 +173,8 @@ def _legacy_creator_identity(db, tx, alias):
                 or type(slot) is not str or re.fullmatch(r"(?:10|[1-9])", slot) is None
                 or type(published) is not Timestamp or label.fields != {"id": item, "title": "Pointer " + slot}):
             continue
+        if type(db) is Firestore and db.creator_guest_alias is not None:
+            db.creator_guest_dependencies.legacy_alias_source(uid, uid + "_" + slot)
         (design,) = db.read(tx, ("designs", uid + "_" + slot),
                            mask=["ownerUid", "slot", "status", "version", "hasImage", "publishedAt", "title"],
                            require_complete=True)
@@ -224,6 +232,12 @@ def resolve_creator_enrollment(db, tx, alias):
         canonical = canonical_owner.fields.get("alias") if canonical_owner else None
         if not _check(canonical, ALIAS) or canonical == alias:
             raise CreatorEnrollmentUnavailable()
+        if type(db) is Firestore and db.creator_guest_alias is not None:
+            if (canonical_owner.fields.keys() != {"alias", "cursorKey"}
+                    or type(canonical_owner.fields.get("cursorKey")) is not bytes
+                    or len(canonical_owner.fields["cursorKey"]) != 32):
+                raise CreatorEnrollmentUnavailable()
+            db.bind_creator_guest_canonical_alias(canonical, tx)
         (canonical_reverse,) = db.read(tx, _alias_path(canonical), require_complete=True)
         canonical_scope = _scope(
             canonical, canonical_owner, canonical_reverse, legacy_uid, legacy_generation, legacy_name,

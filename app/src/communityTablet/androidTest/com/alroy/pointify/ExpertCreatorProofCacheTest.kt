@@ -4,9 +4,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -23,20 +23,26 @@ class ExpertCreatorProofCacheTest {
     private val alias = "ad0ba6aab6c0b3c0ce02e5294a93dab8"
     private val name = "@pixel_otter_0260"
     private val records = listOf(
-        proofRecipe("b4fc9e67d8faee367696a3cb2509f642f4b9cf96a6fac323418d79dc4b6e61aa",
-            "cb994b5d502c8f22fda6811898a2e2509ffefd9ed217ccbae39d21d749bed221"),
-        proofRecipe("0513ff5b33fa1408f5c783fe61076eba7ba22c31e42d0ad910b65c6e579f372d",
-            "3925bc4c869c7ee88caa727c2c9e23798b51b2440e68e43d2094da94867bb41a"),
-        proofRecipe("629949f37a7e787f7c0c98c65a967e6afd5ca271b7009dd58bb049be4c170775",
-            "f0250309c571b19bd663a568132988a7e74496fdab42f9b1bc797d12bc13f75e")
+        proofRecipe(
+            "b4fc9e67d8faee367696a3cb2509f642f4b9cf96a6fac323418d79dc4b6e61aa",
+            "cb994b5d502c8f22fda6811898a2e2509ffefd9ed217ccbae39d21d749bed221"
+        ),
+        proofRecipe(
+            "0513ff5b33fa1408f5c783fe61076eba7ba22c31e42d0ad910b65c6e579f372d",
+            "3925bc4c869c7ee88caa727c2c9e23798b51b2440e68e43d2094da94867bb41a"
+        ),
+        proofRecipe(
+            "629949f37a7e787f7c0c98c65a967e6afd5ca271b7009dd58bb049be4c170775",
+            "f0250309c571b19bd663a568132988a7e74496fdab42f9b1bc797d12bc13f75e"
+        )
     )
 
-    private fun proof(record: ExpertGuestRecipe): ExpertSourceCreator =
-        decodeExpertSourceCreator(
-            JSONObject().put("publicationId", record.id).put("sha256", record.digest)
-                .put("alias", alias).put("name", name),
-            record.id, record.digest
-        )
+    private fun proof(record: ExpertGuestRecipe): ExpertSourceCreator = decodeExpertSourceCreator(
+        JSONObject().put("publicationId", record.id).put("sha256", record.digest)
+            .put("alias", alias).put("name", name),
+        record.id,
+        record.digest
+    )
 
     private class Fake : ExpertGuestSource {
         override val canShare = false
@@ -72,7 +78,11 @@ class ExpertCreatorProofCacheTest {
         val start = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
         val fake = Fake().apply {
-            lookup = { start.complete(Unit); finish.await(); proof(it) }
+            lookup = {
+                start.complete(Unit)
+                finish.await()
+                proof(it)
+            }
         }
         val cache = ExpertCreatorProofCache(this, fake)
         val tile = async { cache.get(records[0]) }
@@ -91,7 +101,10 @@ class ExpertCreatorProofCacheTest {
         assertNull(cache.get(records[0]))
         assertNull(cache.get(records[0]))
         assertEquals(2, fake.count)
-        fake.lookup = { fake.creatorSnapshot++; proof(it) }
+        fake.lookup = {
+            fake.creatorSnapshot++
+            proof(it)
+        }
         assertNull(cache.get(records[1]))
         fake.lookup = { proof(it) }
         assertEquals(name, cache.get(records[1])?.name)
@@ -106,7 +119,11 @@ class ExpertCreatorProofCacheTest {
         fake.creatorSnapshot++
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        fake.lookup = { started.complete(Unit); finish.await(); proof(it) }
+        fake.lookup = {
+            started.complete(Unit)
+            finish.await()
+            proof(it)
+        }
         val current = async { cache.get(records[0]) }
         started.await()
         // This caller represents a demand captured before the generation changed,
@@ -127,7 +144,11 @@ class ExpertCreatorProofCacheTest {
         val stopped = CompletableDeferred<Unit>()
         fake.lookup = {
             started.complete(Unit)
-            try { awaitCancellation() } finally { stopped.complete(Unit) }
+            try {
+                awaitCancellation()
+            } finally {
+                stopped.complete(Unit)
+            }
         }
         val tile = async { cache.get(records[0]) }
         started.await()
@@ -140,5 +161,4 @@ class ExpertCreatorProofCacheTest {
         assertEquals(name, cache.get(records[0])?.name)
         assertEquals(2, fake.count)
     }
-
 }

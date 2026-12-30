@@ -20,12 +20,16 @@ class PublicCreatorRegularShareTest {
     private val revision = "f".repeat(32)
     private val name = "@lunar_otter_1234"
     private val date = "2026-12-20T00:00:01.123456789Z"
-    private val marker = PublicCreatorMarker(item, PublicCreatorKind.Regular, "Vector", digest, date)
-    private val rawBase = "https://raw.githubusercontent.com/alroy214/Pointify/main/docs/community-cursor-library/"
-    private val releaseBase = "https://github.com/alroy214/Pointify/releases/download/community-cursor-library/"
+    private val marker =
+        PublicCreatorMarker(item, PublicCreatorKind.Regular, "Vector", digest, date)
+    private val rawBase = "https://raw.githubusercontent.com/alroy214/Pointify/main/docs/" +
+        "community-cursor-library/"
+    private val releaseBase = "https://github.com/alroy214/Pointify/releases/download/" +
+        "community-cursor-library/"
     private val metadataBase = "https://api.github.com/repos/alroy214/Pointify/releases/assets/"
-    private val proofUrl = "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/creator/" +
-        alias + "/regular/share-v1/" + item + "/" + digest + "/" + date
+    private val proofUrl =
+        "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/creator/" +
+            alias + "/regular/share-v1/" + item + "/" + digest + "/" + date
 
     private fun wire() = JSONObject().put("schema", 1).put("alias", alias).put("name", name)
         .put("creatorItemId", item).put("publishedAt", date).put("sha256", digest)
@@ -46,9 +50,12 @@ class PublicCreatorRegularShareTest {
     private fun page(): String {
         val png = releaseBase + stem + ".png"
         val portable = releaseBase + stem + ".pointify"
-        return "# Vector\n\nType: Regular\n\n[`lunar_otter_1234`](../creators/lunar_otter_1234/)\n\n" +
-            "<a href=\"" + png + "\"><img src=\"" + png + "\" alt=\"Vector\" width=\"260\"></a>\n\n" +
-            "[**Download image**](" + png + ") · [**Download cursor profile**](" + portable + ")\n"
+        return "# Vector\n\nType: Regular\n\n" +
+            "[`lunar_otter_1234`](../creators/lunar_otter_1234/)\n\n" +
+            "<a href=\"" + png + "\"><img src=\"" + png +
+            "\" alt=\"Vector\" width=\"260\"></a>\n\n" +
+            "[**Download image**](" + png + ") · " +
+            "[**Download cursor profile**](" + portable + ")\n"
     }
 
     private fun responseMap() = mapOf(
@@ -70,7 +77,12 @@ class PublicCreatorRegularShareTest {
                         .put("imageSha256", digest).put("publishedAt", date)
                 )
             )
-        val selected = decodePublicCreatorPage(page, alias, PublicCreatorKind.Regular, null).markers.single()
+        val selected = decodePublicCreatorPage(
+            page,
+            alias,
+            PublicCreatorKind.Regular,
+            null
+        ).markers.single()
         assertEquals(marker, selected)
         assertEquals(date, selected.publishedAt)
     }
@@ -81,14 +93,21 @@ class PublicCreatorRegularShareTest {
         assertEquals(marker, proof.marker)
         assertEquals(revision, proof.revision)
         val invalid = listOf(
-            wire().put("alias", revision), wire().put("name", "@pixel_otter_0260"),
-            wire().put("creatorItemId", alias), wire().put("sha256", profile),
+            wire().put("alias", revision),
+            wire().put("name", "@pixel_otter_0260"),
+            wire().put("creatorItemId", alias),
+            wire().put("sha256", profile),
             wire().put("publishedAt", "2026-12-20T00:00:01Z"),
-            wire().put("stem", "https://example.invalid"), wire().put("revision", digest),
+            wire().put("stem", "https://example.invalid"),
+            wire().put("revision", digest),
             wire().put("url", "https://example.invalid")
         )
         invalid.forEach {
-            assertTrue(runCatching { decodeCanonicalRegularShareProof(it, alias, name, marker) }.isFailure)
+            assertTrue(
+                runCatching {
+                    decodeCanonicalRegularShareProof(it, alias, name, marker)
+                }.isFailure
+            )
         }
     }
 
@@ -102,11 +121,15 @@ class PublicCreatorRegularShareTest {
         }
         val exact = reader.read(alias, name, marker)
         assertEquals(
-            "https://github.com/alroy214/Pointify/blob/main/docs/community-cursor-library/cursors/" + stem + ".md",
+            "https://github.com/alroy214/Pointify/blob/main/docs/" +
+                "community-cursor-library/cursors/" +
+                stem +
+                ".md",
             exact?.pageUrl
         )
         assertEquals(responseMap().keys, visited.toSet())
-        responses[rawBase + "cursors/" + stem + ".md"] = page().replace("Type: Regular", "Type: Expert")
+        responses[rawBase + "cursors/" + stem + ".md"] =
+            page().replace("Type: Regular", "Type: Expert")
         assertNull(reader.read(alias, name, marker))
         responses[rawBase + "cursors/" + stem + ".md"] = page()
         responses[metadataBase + "2"] = metadata(2, ".pointify", digest).toString()
@@ -139,13 +162,41 @@ class PublicCreatorRegularShareTest {
     @Test
     fun freshSelectionAndExactRevisionRequiredBeforeDispatch() {
         val expected = decodeCanonicalRegularShareProof(wire(), alias, name, marker)
-        assertTrue(shouldDispatchCanonicalRegularShare(expected, expected, marker, true, true, expected))
-        assertTrue(!shouldDispatchCanonicalRegularShare(expected, null, marker, true, true, expected))
-        assertTrue(!shouldDispatchCanonicalRegularShare(expected, expected.copy(revision = alias), marker, true, true, expected))
-        assertTrue(!shouldDispatchCanonicalRegularShare(expected, expected, marker.copy(id = alias), true, true, expected))
-        assertTrue(!shouldDispatchCanonicalRegularShare(expected, expected, null, true, false, null))
-        assertTrue(!shouldDispatchCanonicalRegularShare(expected, expected, marker, false, true, expected))
-        assertTrue(!shouldDispatchCanonicalRegularShare(expected, expected, marker, true, false, expected))
+        assertTrue(
+            shouldDispatchCanonicalRegularShare(expected, expected, marker, true, true, expected)
+        )
+        assertTrue(
+            !shouldDispatchCanonicalRegularShare(expected, null, marker, true, true, expected)
+        )
+        assertTrue(
+            !shouldDispatchCanonicalRegularShare(
+                expected,
+                expected.copy(revision = alias),
+                marker,
+                true,
+                true,
+                expected
+            )
+        )
+        assertTrue(
+            !shouldDispatchCanonicalRegularShare(
+                expected,
+                expected,
+                marker.copy(id = alias),
+                true,
+                true,
+                expected
+            )
+        )
+        assertTrue(
+            !shouldDispatchCanonicalRegularShare(expected, expected, null, true, false, null)
+        )
+        assertTrue(
+            !shouldDispatchCanonicalRegularShare(expected, expected, marker, false, true, expected)
+        )
+        assertTrue(
+            !shouldDispatchCanonicalRegularShare(expected, expected, marker, true, false, expected)
+        )
     }
 
     @Test

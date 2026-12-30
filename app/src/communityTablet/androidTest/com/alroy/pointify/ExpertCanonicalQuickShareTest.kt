@@ -86,15 +86,33 @@ class ExpertCanonicalQuickShareTest {
     @Test
     fun quickShareRequiresSeparatePreviewMediaAndCreatorOptIn() {
         val origin = "https://pointify-expert-preview-backup.onrender.com"
-        val config = JSONObject().put("enableExpertMedia", true).put("enableExpertCreatorSourceAlias", true)
+        val config = JSONObject().put(
+            "enableExpertMedia",
+            true
+        ).put("enableExpertCreatorSourceAlias", true)
         assertFalse(expertCanonicalQuickShareRequested(config, origin))
-        assertFalse(expertCanonicalQuickShareRequested(config.put("enableExpertCanonicalQuickShare", "true"), origin))
+        assertFalse(
+            expertCanonicalQuickShareRequested(
+                config.put("enableExpertCanonicalQuickShare", "true"),
+                origin
+            )
+        )
         config.put("enableExpertCanonicalQuickShare", true)
         assertTrue(expertCanonicalQuickShareRequested(config, origin))
         assertFalse(expertCanonicalQuickShareRequested(config, "https://example.invalid"))
-        assertFalse(expertCanonicalQuickShareRequested(config.put("enableExpertCreatorSourceAlias", false), origin))
-        assertFalse(expertCanonicalQuickShareRequested(config.put("enableExpertCreatorSourceAlias", true)
-            .put("enableExpertMedia", false), origin))
+        assertFalse(
+            expertCanonicalQuickShareRequested(
+                config.put("enableExpertCreatorSourceAlias", false),
+                origin
+            )
+        )
+        assertFalse(
+            expertCanonicalQuickShareRequested(
+                config.put("enableExpertCreatorSourceAlias", true)
+                    .put("enableExpertMedia", false),
+                origin
+            )
+        )
         assertFalse(FirestoreExpertGuestSource().canonicalShareEnabled)
     }
 
@@ -124,14 +142,30 @@ class ExpertCanonicalQuickShareTest {
     @Test
     fun regularQuickShareRequiresItsOwnOptInAndTrustedPreviewOrigin() {
         val origin = "https://pointify-expert-preview-backup.onrender.com"
-        val config = JSONObject().put("enableExpertMedia", true).put("enableExpertCreatorSourceAlias", true)
+        val config = JSONObject().put(
+            "enableExpertMedia",
+            true
+        ).put("enableExpertCreatorSourceAlias", true)
             .put("enableExpertCanonicalQuickShare", true)
         assertFalse(regularCanonicalQuickShareRequested(config, origin))
-        assertFalse(regularCanonicalQuickShareRequested(config.put("enableRegularCanonicalQuickShare", "true"), origin))
-        config.put("enableRegularCanonicalQuickShare", true).put("enableExpertCanonicalQuickShare", false)
+        assertFalse(
+            regularCanonicalQuickShareRequested(
+                config.put("enableRegularCanonicalQuickShare", "true"),
+                origin
+            )
+        )
+        config.put(
+            "enableRegularCanonicalQuickShare",
+            true
+        ).put("enableExpertCanonicalQuickShare", false)
         assertTrue(regularCanonicalQuickShareRequested(config, origin))
         assertFalse(regularCanonicalQuickShareRequested(config, "https://example.invalid"))
-        assertFalse(regularCanonicalQuickShareRequested(config.put("enableExpertCreatorSourceAlias", false), origin))
+        assertFalse(
+            regularCanonicalQuickShareRequested(
+                config.put("enableExpertCreatorSourceAlias", false),
+                origin
+            )
+        )
     }
 
     @Test
@@ -404,13 +438,18 @@ class ExpertCanonicalQuickShareGateUiTest {
     @Test
     fun disabledCapabilityDoesNotConsultProjectionCacheOrReader() {
         val record = syntheticQuickShareRecipe("a".repeat(64), "b".repeat(64))
-        val creator = ExpertSourceCreator(record.id, record.digest, "c".repeat(32), "@lunar_otter_1234")
+        val creator =
+            ExpertSourceCreator(record.id, record.digest, "c".repeat(32), "@lunar_otter_1234")
         val source = object : ExpertGuestSource {
             override val canShare = false
-            override suspend fun recent(): List<ExpertGuestRecipe> = error("unexpected gallery read")
-            override suspend fun guest(record: ExpertGuestRecipe): ByteArray = error("unexpected media read")
-            override fun publicMediaLink(record: ExpertGuestRecipe): String = error("unexpected hosted share")
-            override fun canonicalShareProjection(record: ExpertGuestRecipe): String? = error("disabled projection")
+            override suspend fun recent(): List<ExpertGuestRecipe> =
+                error("unexpected gallery read")
+            override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
+                error("unexpected media read")
+            override fun publicMediaLink(record: ExpertGuestRecipe): String =
+                error("unexpected hosted share")
+            override fun canonicalShareProjection(record: ExpertGuestRecipe): String? =
+                error("disabled projection")
             override fun cachedCanonicalShare(
                 record: ExpertGuestRecipe,
                 creator: ExpertSourceCreator
@@ -444,8 +483,15 @@ class ExpertCanonicalQuickShareGateUiTest {
 
     private fun exerciseFreshComposeShare(changeSnapshot: Boolean) {
         val record = syntheticQuickShareRecipe("a".repeat(64), "b".repeat(64))
-        val creator = ExpertSourceCreator(record.id, record.digest, "c".repeat(32), "@lunar_otter_1234")
-        val exact = CanonicalExpertShareProof(creator, "cursor-" + "d".repeat(64), "e".repeat(64), "f".repeat(32))
+        val creator =
+            ExpertSourceCreator(record.id, record.digest, "c".repeat(32), "@lunar_otter_1234")
+        val exact =
+            CanonicalExpertShareProof(
+                creator,
+                "cursor-" + "d".repeat(64),
+                "e".repeat(64),
+                "f".repeat(32)
+            )
         val currentRevision = mutableStateOf(1)
         val visible = mutableStateOf(true)
         val deferred = CompletableDeferred<CanonicalExpertShareProof>()
@@ -455,9 +501,12 @@ class ExpertCanonicalQuickShareGateUiTest {
         val source = object : ExpertGuestSource {
             override val canShare = false
             override val canonicalShareEnabled = true
-            override suspend fun recent(): List<ExpertGuestRecipe> = error("unexpected gallery read")
-            override suspend fun guest(record: ExpertGuestRecipe): ByteArray = error("unexpected media read")
-            override fun publicMediaLink(record: ExpertGuestRecipe): String = error("unexpected hosted share")
+            override suspend fun recent(): List<ExpertGuestRecipe> =
+                error("unexpected gallery read")
+            override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
+                error("unexpected media read")
+            override fun publicMediaLink(record: ExpertGuestRecipe): String =
+                error("unexpected hosted share")
             override fun canonicalShareProjection(record: ExpertGuestRecipe): String? =
                 canonicalShareSnapshotProjection("0".repeat(64), currentRevision.value)
 
@@ -481,10 +530,11 @@ class ExpertCanonicalQuickShareGateUiTest {
         val thumbnails = ExpertGuestThumbnails(source)
         var action: (() -> Unit)? = null
         compose.setContent {
-            val current = rememberCanonicalExpertShare(thumbnails, record, creator, visible.value) { _, url ->
-                assertEquals(exact.pageUrl, url)
-                dispatched.incrementAndGet()
-            }
+            val current =
+                rememberCanonicalExpertShare(thumbnails, record, creator, visible.value) { _, url ->
+                    assertEquals(exact.pageUrl, url)
+                    dispatched.incrementAndGet()
+                }
             SideEffect { action = current }
         }
         compose.runOnIdle { requireNotNull(action).invoke() }

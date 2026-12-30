@@ -1,0 +1,226 @@
+name: Pointify exact combined creator share and report receipt fixture fe490f4
+on:
+  push:
+    branches: [review/pointify-combined-receipt-fe490f4-once]
+    paths: [scripts/qa-creator-share-report-fe490f4-once.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-creator-share-report-fe490f4-once
+  cancel-in-progress: false
+jobs:
+  exact-creator-canonical-share:
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 6
+          ref: ${{ github.sha }}
+      - name: Require reviewed immutable source, workflow-only parent and one trigger
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/pointify-combined-receipt-fe490f4-once && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == '54d056f0d6e036f9d0f282c0fb9e899b4287b0e9' ]]
+          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 ]]
+          [[ "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 ]]
+          [[ "$(git rev-list --parents -n 1 HEAD~2 | wc -w)" == 2 ]]
+          git merge-base --is-ancestor fe490f4762128859517e8d8802f7831479b039dd HEAD~2
+          [[ "$(git diff --name-only fe490f4762128859517e8d8802f7831479b039dd HEAD~2)" == $'app/src/androidTest/java/com/alroy/pointify/PrivateCursorProfileReviewTest.kt\napp/src/communityTablet/java/com/alroy/pointify/PreviewCommunityConfig.kt' ]]
+          [[ "$(git diff --name-only HEAD~2 HEAD^)" == .github/workflows/review-creator-share-report-fe490f4.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-creator-share-report-fe490f4-once.trigger ]]
+          [[ "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-creator-share-report-fe490f4-once.trigger ]]
+          printf '%s\n' pointify-creator-share-report-fe490f4-once | cmp -s - scripts/qa-creator-share-report-fe490f4-once.trigger
+          sha256sum -c <<'SHA'
+          1d3fd78cf87e9228fab6f011daa2eacc0aae3ebe33721bd295104a96739f4976  app/src/androidTest/java/com/alroy/pointify/PrivateCursorProfileReviewTest.kt
+          39d03bd4f102b44bccdd6ce0935a7be00449e3132a23d76e6cc56629552c86d3  app/src/androidTest/java/com/alroy/pointify/StudioNavigationTest.kt
+          5411567f3fafa4b859bf8462ccf2defadf2784e58b5d95367626092bf8530c28  app/src/communityTablet/androidTest/com/alroy/pointify/ExpertCanonicalQuickShareTest.kt
+          0d06e395277f9e2941ab023b2d65d3e2024261f816f53c5e4635fa73a12587ce  app/src/communityTablet/androidTest/com/alroy/pointify/ExpertCreatorProofCacheTest.kt
+          c6db8c5260788abce132d121eb2909908210d7b22c79dc6ce7932e576c2f9f0c  app/src/communityTablet/androidTest/com/alroy/pointify/PreviewReportConfigTest.kt
+          8f5c238a093ec9a24a8f79201b30c182fe04860b36214a47ab4fd83553e14002  app/src/communityTablet/androidTest/com/alroy/pointify/PublicCreatorRegularShareTest.kt
+          4c9efc5874a93fe83433dc2ac2456d32a9f57115976be9291a447a4551c8dffb  app/src/communityTablet/java/com/alroy/pointify/CanonicalShareAssets.kt
+          90342f71359bcff86f75ccc25901d0dc245404943df42c513ca26396c0f82f01  app/src/communityTablet/java/com/alroy/pointify/ExpertCanonicalQuickShare.kt
+          6cb6732b6f269793fd7890f6712559e066e80d22b474b752ea8a0b1d32c320fa  app/src/communityTablet/java/com/alroy/pointify/ExpertCanonicalShareUi.kt
+          0db65517e81d4d09dffb45b053686017c9ded77eb42daef77edd7afdca98662a  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestDetail.kt
+          25b91fe50743de9a30e7043fb87e5e299fb6a8e4c085312bb71c5ca50add7e6a  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestGallery.kt
+          8cdacbd2972c2550105f85914187a9d6ce9b5de53201c1b18dc8e8e1bf146276  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestImageTile.kt
+          194fbe429886b623b4694d1b4e1805c91098d9b4854278f63cb6088f47d4bbd5  app/src/communityTablet/java/com/alroy/pointify/ExpertImagePager.kt
+          9181ef48876d771fe0a21bef401cc20a1e04c6f1174c258bdd97d43ea1183bba  app/src/communityTablet/java/com/alroy/pointify/NativeCommunityHost.kt
+          a628c39d943fd55a624eca5dbea19a954cf7e633c5a30acaaebd30ad192b183a  app/src/communityTablet/java/com/alroy/pointify/PreviewCommunityConfig.kt
+          670af5177ce30acfbff8a9c9c2485d6382eda9e8b21b324349d53841d0186020  app/src/communityTablet/java/com/alroy/pointify/PublicCreatorClient.kt
+          a45befd6712011d88da3c2440d457be90f753e0951b6b491309bd777635e1601  app/src/communityTablet/java/com/alroy/pointify/PublicCreatorLinkActivity.kt
+          c340a2623b8fca307553dd1e610869f012ea214ca43fcabcdecb99ff98a54a30  app/src/main/res/values-es/expert_creator_proof.xml
+          3ab856de062b78560c2eef694dd292ad654f95f5b282fb98d8925db47860e479  app/src/main/res/values-iw/expert_creator_proof.xml
+          c72dec7f0a034aa41dfbe8dbf000699fae81f1a0a69a048da820f14a77303a82  app/src/main/res/values/expert_creator_proof.xml
+          9df5ac8087d8e941c12229e8f9afac3d21784b856e91d1c32bc8cc4995855b5f  community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirebaseCommunityHostSession.kt
+          599fad985ac9c133f64543e8842449aa074b4f66c893ed8fc414197fa9a29b6a  community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirebaseCommunitySession.kt
+          f9446ce5a264228b43de1645f482865aa3bb66d8c2e5d185ccea8cc27fdcef26  community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt
+          2f5839c212de9ce53f7dfd44cc3de4c9f81fa5b0a399827fad77b5ea077c71ec  community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/PreviewReportClient.kt
+          e2988945c10e12bd12bdcf3978b59d2f683a630c1d453217c2e1ad6480c4c5a1  community-feature/firebase-adapter/src/test/java/com/alroy/pointify/community/firebase/PreviewReportClientTest.kt
+          7de6d36c2a9f8676fa295796b05fdbeb1ba354478d8c273b7038e76bfb8c4d76  community-feature/src/main/java/com/alroy/pointify/community/CommunityCatalog.kt
+          5695007ffc8d2f00814a45b280cf7911eee74b97ee0b1c9205f0b973a2c7e987  community-feature/src/main/java/com/alroy/pointify/community/CommunityModerationController.kt
+          3332632379bcaa8739122b9c5904878c9949da1a1683c641aa7b40f176b54622  community-feature/src/main/java/com/alroy/pointify/community/CommunityModerationDialogs.kt
+          a9f57ccc54ae059d856d1cd5223bd4c9f88ec28579b642213e057fc917ff21a0  community-feature/src/main/res/values-es/strings.xml
+          2591fde50a2413e3999e8e9d5fa00e709b63da4671ab18e4e47da98b5997c61f  community-feature/src/main/res/values-iw/strings.xml
+          e227bbe53f076dcdb28d9aea5115619c537070649a5ccaed79b777a62ec322dc  community-feature/src/main/res/values/strings.xml
+          37f4b30214067884b35c4b3d6e6b4b42b24ed6b74e39357dc19cbc832fd8a1de  community-feature/src/test/java/com/alroy/pointify/community/CommunityModerationControllerTest.kt
+          SHA
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Existing Kotlin, detekt and localization static quality
+        run: bash scripts/code-quality.sh
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile the debug Preview and instrumented test without live configuration
+        run: |
+          set -euo pipefail
+          [[ -z "${POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG:-}" && -z "${POINTIFY_PREVIEW_FIREBASE_DIR:-}" ]]
+          [[ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]
+          bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpointifyPreview=true
+      - name: Run exact six report transport and moderation unit fixtures
+        run: |
+          set -euo pipefail
+          [[ -z "${POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG:-}" && -z "${POINTIFY_PREVIEW_FIREBASE_DIR:-}" ]]
+          [[ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]
+          gradle :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true \
+            --tests com.alroy.pointify.community.firebase.PreviewReportClientTest
+          gradle :community-feature:testDebugUnitTest -PpointifyPreview=true \
+            --tests com.alroy.pointify.community.CommunityModerationControllerTest.reportRequiresCurrentTargetAndExplicitConfirmation \
+            --tests com.alroy.pointify.community.CommunityModerationControllerTest.receiptRecoveryKeepsExactReasonAndNeverUsesDirectWriter \
+            --tests com.alroy.pointify.community.CommunityModerationControllerTest.staleSelectionAndClosedControllerCannotWrite
+      - name: Require unstaged Firebase configuration in the exact debug APK pair
+        run: |
+          set -euo pipefail
+          python3 - <<'PYAPK'
+          from pathlib import Path
+          from zipfile import ZipFile
+          apks = (
+              Path("app/build/outputs/apk/debug/app-debug.apk"),
+              Path("app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"),
+          )
+          forbidden = {"pointify-community-preview.json", "google-services.json", "firebase-config.json"}
+          for apk in apks:
+              with ZipFile(apk) as archive:
+                  assert not any(Path(name).name.lower() in forbidden for name in archive.namelist()), (
+                      "Live Firebase configuration must not be packaged in this fixture"
+                  )
+          print("Exact debug APK pair contains no staged Firebase configuration.")
+          PYAPK
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > "$RUNNER_TEMP/pointify-creator-canonical-share-fixture.sha256"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: >-
+            bash -euc '
+            sha256sum -c "$RUNNER_TEMP/pointify-creator-canonical-share-fixture.sha256";
+            adb shell wm size 1920x1200;
+            adb shell wm density 240;
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertCanonicalQuickShareTest,com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest,com.alroy.pointify.ExpertCreatorProofCacheTest,com.alroy.pointify.PublicCreatorRegularShareTest,com.alroy.pointify.PreviewReportConfigTest";
+            sha256sum -c "$RUNNER_TEMP/pointify-creator-canonical-share-fixture.sha256"
+            '
+      - name: Require exactly thirty instrumented and six unit synthetic tests
+        run: |
+          python3 - <<'PYTEST'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          groups = {
+              "com.alroy.pointify.ExpertCanonicalQuickShareTest": (
+                  "quickShareRequiresSeparatePreviewMediaAndCreatorOptIn",
+                  "disabledDirectFirestoreSourceDoesNotResolveCanonicalShare",
+                  "shareProjectionChangesWhenCreatorSnapshotReprovesSameSource",
+                  "regularQuickShareRequiresItsOwnOptInAndTrustedPreviewOrigin",
+                  "exactVersionedProofDoesNotAcceptMixedOrArbitraryLink",
+                  "publicIndexRequiresBothExactAssetsAndNoDuplicateSelectedNames",
+                  "generatedMarkerPageMustNameExactCreatorAndExactPair",
+                  "absentPublicPairNeverWakesCreatorServiceAndIndexIsReusedAcrossTiles",
+                  "unchangedProofUsesSingleFlightCacheAndClickRefreshesEveryWitness",
+                  "releaseAssetMetadataMustProveExactUploadedPair",
+                  "metadata404OrRedirectRejectsTapWithoutTileMetadataTraffic",
+                  "failedIndexIsSharedAcrossTilesAndProofFailureIsCached",
+                  "cancellationIsNotCached",
+                  "staleVisibleRecordOrProjectionNeverDispatchesChooser",
+                  "missingOrChangedActiveRecordNeverProducesShareProof",
+              ),
+              "com.alroy.pointify.ExpertCanonicalQuickShareGateUiTest": (
+                  "disabledCapabilityDoesNotConsultProjectionCacheOrReader",
+                  "actualComposeShareRejectsTapWhenSnapshotChangesBeforeFreshProof",
+                  "actualComposeShareDispatchesOnlyExactUnchangedProof",
+              ),
+              "com.alroy.pointify.ExpertCreatorProofCacheTest": (
+                  "observedPublicPairsAcceptOnlyTheirExactProof",
+                  "tileAndDetailShareSingleLookup",
+                  "staleSnapshotAndNegativeProofNeverCache",
+                  "queuedStaleSnapshotCannotCancelCurrentProof",
+                  "onlyLastVisibleDemandCancelsFlightAndNextDemandStartsFresh",
+              ),
+              "com.alroy.pointify.PublicCreatorRegularShareTest": (
+                  "selectedWireDateIsRetainedWithoutNormalization",
+                  "acceptsOnlyExactSelectedPublishedIncarnation",
+                  "exactReleasePairAndPageRequiredEveryRead",
+                  "malformedProofFieldTypesFailClosedWithoutAssetOrPageReads",
+                  "freshSelectionAndExactRevisionRequiredBeforeDispatch",
+                  "missingDateOrPublishedPngCandidateDoesNotContactProof",
+              ),
+          }
+          groups["com.alroy.pointify.PreviewReportConfigTest"] = ("reportReceiptRequiresExplicitBooleanOptIn",)
+          expected = {(cls, name) for cls, names in groups.items() for name in names}
+          actual = Counter()
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  key = (case.get("classname"), case.get("name"))
+                  assert key in expected and not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), key
+                  actual[key] += 1
+          assert len(expected) == 30 and actual == Counter({key: 1 for key in expected}), actual
+          unit_groups = {
+              "com.alroy.pointify.community.firebase.PreviewReportClientTest": (
+                  "mismatchedCapturedIdentityAndSwitchedSessionNeverPost",
+                  "submitAndRecoverSendOnlyCanonicalWireAndSameExactReason",
+                  "statusAndCodeMustMatchExactlyAndUnknownDoesNotRetry",
+              ),
+              "com.alroy.pointify.community.CommunityModerationControllerTest": (
+                  "reportRequiresCurrentTargetAndExplicitConfirmation",
+                  "receiptRecoveryKeepsExactReasonAndNeverUsesDirectWriter",
+                  "staleSelectionAndClosedControllerCannotWrite",
+              ),
+          }
+          expected_unit = {(cls, name) for cls, names in unit_groups.items() for name in names}
+          unit_actual = Counter()
+          for directory in (
+              "community-feature/firebase-adapter/build/test-results/testDebugUnitTest",
+              "community-feature/build/test-results/testDebugUnitTest",
+          ):
+              for path in Path(directory).glob("TEST-*.xml"):
+                  for case in ET.parse(path).iter("testcase"):
+                      key = (case.get("classname"), case.get("name"))
+                      assert key in expected_unit and not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), key
+                      unit_actual[key] += 1
+          assert len(expected_unit) == 6 and unit_actual == Counter({key: 1 for key in expected_unit}), unit_actual
+          print("Exact integrated creator/share/report receipt fixture: 30/30 instrumentation, 6/6 unit passed.")
+          PYTEST

@@ -32,6 +32,7 @@ class FirebaseCommunitySession internal constructor(
     private val ownerExpertCatalog: CanonicalExpertPublication? = null,
     private val nativeOwnerExpertCatalog: ExpertRecipePublicationClient? = null,
     private val publicExpertAvatarEnabled: Boolean = false,
+    private val enableReportReceipt: Boolean = false,
 ) {
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
@@ -63,7 +64,8 @@ class FirebaseCommunitySession internal constructor(
         }
         val next = FirestoreCommunityRepository(
             app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment),
-            source, regularFinalizer, regularHandoff, ownerExpertCatalog, nativeOwnerExpertCatalog, publicExpertAvatarEnabled,
+            source, regularFinalizer, regularHandoff, ownerExpertCatalog,
+            nativeOwnerExpertCatalog, publicExpertAvatarEnabled, enableReportReceipt,
         )
         repository = next
         identity?.takeIf { it.verified }?.let { regularHandoff?.replayOnHostOpen(it.uid) }

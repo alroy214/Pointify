@@ -105,6 +105,9 @@ class _NativeReadBatch:
         self.db, self.tx, self.check = db, tx, check
         self.prefix = db.prefix
         self.cache, self.pending = {}, {}
+        self.creator_guest_dependencies = getattr(db, "creator_guest_dependencies", None)
+        self.witness_cache, self.witness_pending = {}, {}
+        self.witness_bytes = 0
         self.cache_bytes = 0
         if initial_reads is not None:
             if type(initial_reads) is not dict or len(initial_reads) > 8:
@@ -131,9 +134,65 @@ class _NativeReadBatch:
             raise _NeedNativeReads()
         return [deepcopy(self.cache[path]) for path in paths]
 
-    def flush(self):
-        if not self.pending:
+    def read_creator_guest_witnesses(self, tx, specs):
+        self.check()
+        from creator_guest_transport_scope import guest_dependencies
+        guest = guest_dependencies(self, tx)
+        if (guest is None or type(specs) is not tuple or not 1 <= len(specs) <= 2
+                or any(spec not in guest.witnesses for spec in specs)):
             raise Unavailable()
+        missing = [spec for spec in specs if spec not in self.witness_cache]
+        if missing:
+            self.witness_pending.update((spec, None) for spec in missing)
+            if len(self.witness_cache) + len(self.witness_pending) > 30:
+                raise Unavailable()
+            raise _NeedNativeReads()
+        return [deepcopy(self.witness_cache[spec]) for spec in specs]
+
+    def _flush_creator_guest_witnesses(self):
+        if not self.witness_pending:
+            return
+        pending = tuple(self.witness_pending)
+        self.witness_pending.clear()
+        masks = tuple(dict.fromkeys(mask for _, mask in pending))
+        groups = []
+        for mask in masks:
+            paths = tuple(path for path, item_mask in pending if item_mask == mask)
+            groups.extend((mask, paths[i:i+8]) for i in range(0, len(paths), 8))
+        staged, size = {}, self.witness_bytes
+        width = _catalog_wave_width(self.db)
+        for offset in range(0, len(groups), width):
+            chunks = tuple(groups[offset:offset+width])
+            for mask, paths in chunks:
+                self.check()
+                names = [self.prefix + "/" + "/".join(path) for path in paths]
+                request = {"transaction": self.tx, "documents": names, "mask": {"fieldPaths": list(mask)}}
+                if len(json.dumps(request, ensure_ascii=True).encode("ascii")) > _MAX_REQUEST_BYTES:
+                    raise Unavailable()
+            jobs = tuple(lambda database, transaction, _guard, mask=mask, paths=paths:
+                         database.read(transaction, *paths, mask=list(mask), require_complete=True)
+                         for mask, paths in chunks)
+            replies = _catalog_read_wave(self.db, self.tx, self.check, jobs)
+            for (mask, paths), rows in zip(chunks, replies, strict=True):
+                if type(rows) not in (list, tuple) or len(rows) != len(paths):
+                    raise Unavailable()
+                for path, row in zip(paths, rows, strict=True):
+                    encoded = _row_size(row)
+                    if encoded > 4096 or size + encoded > 128_000:
+                        raise Unavailable()
+                    size += encoded
+                    staged[(path, mask)] = deepcopy(row)
+            self.check()
+        self.check()
+        self.witness_cache.update(staged)
+        self.witness_bytes = size
+
+    def flush(self):
+        if not self.pending and not self.witness_pending:
+            raise Unavailable()
+        self._flush_creator_guest_witnesses()
+        if not self.pending:
+            return
         paths = tuple(self.pending)
         self.pending.clear()
         # Every pending read was already requested by the unchanged proof.
@@ -206,7 +265,9 @@ def read_native_proofs(db, tx, rows, check, prove, *, catalog_seed=None, catalog
         return {index: prove(db, tx, row)}
     batch = _NativeReadBatch(db, tx, check, initial_reads=initial_reads)
     results = {}
-    for round_index in range(batch.MAX_ROUNDS + 1):
+    # The guest-only masked identity witnesses add at most three dependency rounds.
+    max_rounds = batch.MAX_ROUNDS + (3 if batch.creator_guest_dependencies is not None else 0)
+    for round_index in range(max_rounds + 1):
         for index, row in rows.items():
             if index in results:
                 continue
@@ -218,7 +279,7 @@ def read_native_proofs(db, tx, rows, check, prove, *, catalog_seed=None, catalog
         if len(results) == len(rows):
             check()
             return results
-        if round_index == batch.MAX_ROUNDS:
+        if round_index == max_rounds:
             raise Unavailable()
         batch.flush()
     raise Unavailable()

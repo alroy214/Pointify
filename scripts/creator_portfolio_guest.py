@@ -18,7 +18,7 @@ from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_library_legacy_assets import read_legacy_assets
 from firebase_library_legacy_witness import read_legacy_public_regular_witness
-from firestore_server import Timestamp, decode_fields
+from firestore_server import Firestore, FirestoreError, Timestamp, decode_fields, gallery_deadline_scope
 from regular_firestore_contract import read_current_regular_catalog_assets
 from regular_native_read_batch import _NativeReadBatch, _NeedNativeReads, read_native_proofs
 
@@ -30,6 +30,7 @@ ROUTE_PREFIX = "/api/expert/v2/creator/"
 ROUTE = re.compile(ROUTE_PREFIX + r"([a-f0-9]{32})/(regular|expert)/(latest|[a-f0-9]{32})(\.png)?")
 SOURCE_ALIAS_ROUTE = re.compile(ROUTE_PREFIX + r"source/expert/([a-f0-9]{64})/([a-f0-9]{64})")
 SOURCE_SHARE_ROUTE = re.compile(ROUTE_PREFIX + r"source/expert/share-v1/([a-f0-9]{64})/([a-f0-9]{64})")
+REGULAR_SHARE_ROUTE = re.compile(ROUTE_PREFIX + r"([a-f0-9]{32})/regular/share-v1/([a-f0-9]{32})/([a-f0-9]{64})/([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z)")
 EXPERT_FIELDS = ("ownerKey", "status", "publicationVisibility", "publishedAt")
 
 
@@ -62,6 +63,8 @@ def _regular_rows(db, tx, scope, check, note=lambda _: None):
         if (data.get("status") != "published" or type(created) is not Timestamp or type(date) is not Timestamp
                 or timestamp(created.value) < _born(scope) or timestamp(date.value) < timestamp(created.value)):
             raise Unavailable()
+        if type(db) is Firestore and db.creator_guest_alias is not None:
+            db.creator_guest_dependencies.slot(scope.uid, ident, row.version, date.value)
         yield ident, row.version, date.value
 
 
@@ -214,6 +217,8 @@ def _experts(db, tx, scope, check):
         if (status != "published" or visibility != "visible" or timestamp(created) < _born(scope)
                 or timestamp(version) < timestamp(created)):
             raise Unavailable()
+        if type(db) is Firestore and db.creator_guest_alias is not None:
+            db.bind_creator_guest_expert(ident, owner_key, tx)
         if resolve_expert_owner(db, tx, ident, owner_key, require_complete=True) != scope.uid:
             raise Unavailable()
         date = data.get("publishedAt")
@@ -262,6 +267,8 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, 
     def read(tx):
         note("enrollment")
         scope = resolve_creator_enrollment(db, tx, alias)
+        if type(db) is Firestore and db.creator_guest_alias is not None:
+            db.bind_creator_guest_owner(scope.alias, scope.uid, tx)
         if image and kind == "regular":
             note("regular")
             return _regular_image(db, tx, scope, cursor, check, note), []
@@ -415,7 +422,68 @@ def read_expert_creator_source_alias(db, publication, image_digest, *, clock=mon
     return result
 
 
-def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
+def read_regular_creator_share(db, alias, item, image_digest, published_at, *, clock=monotonic, note=lambda _: None):
+    """Share proof for one already selected public portfolio row; never expose a private slot ID."""
+    if (type(alias) is not str or ALIAS.fullmatch(alias) is None or type(item) is not str
+            or ALIAS.fullmatch(item) is None or type(image_digest) is not str
+            or HEX.fullmatch(image_digest) is None or type(published_at) is not str):
+        raise Unavailable()
+    expected_date = timestamp(published_at)
+    deadline = clock() + 20
+
+    def check():
+        if clock() >= deadline:
+            raise _CreatorDeadlineExceeded()
+
+    def read(tx):
+        note("enrollment")
+        scope = resolve_creator_enrollment(db, tx, alias)
+        matches = [(slot, scope.uid + "_" + str(slot)) for slot in range(1, 11)
+                   if _opaque(scope, "regular", scope.uid + "_" + str(slot)) == item]
+        if len(matches) != 1:
+            raise Unavailable()
+        slot, ident = matches[0]
+        check()
+        note("regular-selected-slot")
+        row, = db.read(tx, ("designs", ident), mask=["ownerUid", "slot", "status", "publishedAt", "createdAt"],
+                       require_complete=True)
+        if row is None:
+            raise Unavailable()
+        data = row.fields
+        created, date = data.get("createdAt"), data.get("publishedAt")
+        if (data.get("ownerUid") != scope.uid or data.get("slot") != str(slot)
+                or data.get("status") != "published" or type(created) is not Timestamp or type(date) is not Timestamp
+                or timestamp(created.value) < _born(scope) or timestamp(date.value) < timestamp(created.value)):
+            raise Unavailable()
+        version, published = row.version, date.value
+        if timestamp(published) != expected_date:
+            raise Unavailable()
+        check()
+        asset = _read_creator_regular_assets(db, tx, ident, version, published, note=note)
+        descriptor = asset["descriptor"]
+        stem, profile = descriptor.get("stem"), asset.get("profileSha256")
+        if (asset.get("visibility") != "current" or descriptor.get("kind") != "vector"
+                or type(stem) is not str or re.fullmatch(r"cursor-[a-f0-9]{64}", stem) is None
+                or asset.get("pngSha256") != image_digest or type(profile) is not str
+                or HEX.fullmatch(profile) is None or type(asset.get("profile")) is not bytes
+                or sha256(asset["profile"]).hexdigest() != profile):
+            raise Unavailable()
+        row, _ = _safe_row(scope, "regular", (ident, descriptor["caption"], published, image_digest, asset["png"]))
+        if row["id"] != item:
+            raise Unavailable()
+        check()
+        return {"schema": 1, "alias": scope.alias, "name": scope.public_name,
+                "creatorItemId": item, "publishedAt": published, "sha256": image_digest,
+                "profileSha256": profile, "stem": stem,
+                "revision": _opaque(scope, "regular-share-v1", ident, version, published, image_digest, profile)}, []
+
+    result = db.transact(read, read_only=True)
+    check()
+    return result
+
+
+def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False, enable_regular_share=False,
+                            portfolio_db_factory=None):
     def respond(start, status, data):
         body = json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")
         start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -427,7 +495,8 @@ def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
         match = ROUTE.fullmatch(path)
         source_match = SOURCE_ALIAS_ROUTE.fullmatch(path) if enable_source_alias is True else None
         share_match = SOURCE_SHARE_ROUTE.fullmatch(path) if enable_source_alias is True else None
-        if ((match is None and source_match is None and share_match is None)
+        regular_share = REGULAR_SHARE_ROUTE.fullmatch(path) if enable_regular_share is True else None
+        if ((match is None and source_match is None and share_match is None and regular_share is None)
                 or env.get("REQUEST_METHOD") != "GET" or env.get("QUERY_STRING")
                 or env.get("CONTENT_LENGTH") not in (None, "", "0") or env.get("HTTP_TRANSFER_ENCODING")):
             return respond(start, "404 Not Found", {"status": "not_found"})
@@ -440,10 +509,17 @@ def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
             phase = value
 
         try:
-            if source_match is not None or share_match is not None:
+            if regular_share is not None:
+                data = read_regular_creator_share(db_factory(), *regular_share.groups(), note=note)
+            elif source_match is not None or share_match is not None:
                 publication, image_digest = (source_match or share_match).groups()
                 data = read_expert_creator_source_alias(
                     db_factory(), publication, image_digest, note=note, share_proof=share_match is not None)
+            elif image is None and portfolio_db_factory is not None:
+                deadline = started + 20
+                with gallery_deadline_scope(deadline):
+                    data = read_creator_page(portfolio_db_factory(alias, deadline), alias, kind,
+                                             None if cursor == "latest" else cursor, note=note)
             else:
                 data = read_creator_page(db_factory(), alias, kind, None if cursor == "latest" else cursor,
                                          image=image is not None, note=note)
@@ -451,7 +527,9 @@ def make_creator_guest_wsgi(db_factory, *, enable_source_alias=False):
             return respond(start, "404 Not Found", {"status": "not_found"})
         except Exception as error:
             # No alias, IDs, URLs, credentials or exception text are logged.
-            cause = ("local-deadline" if isinstance(error, _CreatorDeadlineExceeded)
+            cause = ("local-deadline" if (isinstance(error, _CreatorDeadlineExceeded)
+                      or isinstance(error, FirestoreError) and error.code == "DEADLINE_EXCEEDED"
+                      and error.deadline_origin == "local-budget")
                      else "upstream-timeout" if isinstance(error, TimeoutError) else "other")
             elapsed = min(120, max(0, int((monotonic() - started) // 5) * 5))
             logging.getLogger(__name__).warning(

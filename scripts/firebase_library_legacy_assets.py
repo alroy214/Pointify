@@ -83,6 +83,10 @@ def _record(witness, png):
 
 def read_legacy_assets(db, tx, witness):
     """Use only from the same read transaction as the trusted current guest witness."""
+    if getattr(db, "creator_guest_dependencies", None) is not None:
+        from creator_guest_transport_scope import guest_dependencies
+        guest = guest_dependencies(db, tx)
+        guest.legacy(witness)
     saved, = read_legacy_asset_batch(db, tx, (witness,))
     return saved
 

@@ -13,6 +13,11 @@ CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
 SELECTED_LIBRARY = "/api/expert/v2/gallery/library-selected-regular"
 CREATOR_REGULAR_INVENTORY = "/api/expert/v2/gallery/library-creator-regular-inventory"
 NATIVE_OWNER_ALLOCATION_PREFLIGHT = "/api/expert/v2/gallery/native-owner-allocation-preflight"
+TRIANGLE_MASKED_DIAGNOSTIC = "/api/expert/v2/gallery/library-triangle-masked-diagnostic"
+_TRIANGLE_DIAGNOSTIC_RUNTIME = "POINTIFY_RENDER_TRIANGLE_MASKED_READ_ONCE_V1"
+_TRIANGLE_DIAGNOSTIC_RUN_ID = "POINTIFY_RENDER_TRIANGLE_MASKED_READ_RUN_ID"
+_TRIANGLE_DIAGNOSTIC_RUN_SHA = "POINTIFY_RENDER_TRIANGLE_MASKED_READ_RUN_SHA"
+_TRIANGLE_DIAGNOSTIC_EXPIRES = "POINTIFY_RENDER_TRIANGLE_MASKED_READ_EXPIRES_EPOCH"
 CURRENT_REGULAR_EVENT = "/api/expert/v2/gallery/library-current-regular-event"
 CURRENT_REGULAR_REVIEW = "/api/expert/v2/gallery/current-regular-review"
 _CURRENT_REGULAR_REVIEW_RUNTIME = "POINTIFY_RENDER_GALLERY_CURRENT_REGULAR_REVIEW_V1"
@@ -146,7 +151,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
                        regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
                        creator_guest=None, legacy_owner_repair=None, selected_library=None, creator_regular_inventory=None,
                        current_regular_event=None, current_regular_review=None,
-                       creator_regular_recovery_asset=None, native_owner_allocation=None):
+                       creator_regular_recovery_asset=None, native_owner_allocation=None, triangle_diagnostic=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
@@ -189,6 +194,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if creator_regular_recovery_asset is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
             return bounded(creator_regular_recovery_asset, environ, start_response, limit=library_active)
+        if path == TRIANGLE_MASKED_DIAGNOSTIC:
+            if triangle_diagnostic is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(triangle_diagnostic, environ, start_response, limit=library_active)
         if path == NATIVE_OWNER_ALLOCATION_PREFLIGHT:
             if native_owner_allocation is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -316,6 +325,11 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                                 and re.fullmatch(r"[a-f0-9]{64}", owner_candidate_sha) is not None
                                 and re.fullmatch(r"[a-f0-9]{40}", owner_review_sha) is not None
                                 and re.fullmatch(r"[1-9][0-9]{0,18}", owner_run_id) is not None)
+    # Distinct default-off exact owner read. No writer/dispatch/mutation control.
+    # Read no pins or import the diagnostic unless explicitly enabled.
+    triangle_enabled = (creator_inventory_enabled and creator_inventory_alias == _REVIEWED_RECOVERY_ALIAS
+                        and os.getenv(_TRIANGLE_DIAGNOSTIC_RUNTIME) == "1")
+    triangle_diagnostic = None
     creator_recovery_enabled = (creator_inventory_enabled and selected_library_enabled
                                 and creator_inventory_alias == _REVIEWED_RECOVERY_ALIAS
                                 and os.getenv(_CREATOR_REGULAR_RECOVERY_RUNTIME) == "1")
@@ -572,6 +586,31 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         except Exception:
             return reply_library_unavailable(start)
 
+    if triangle_enabled:
+        from time import time as _epoch
+        run_id = os.getenv(_TRIANGLE_DIAGNOSTIC_RUN_ID, "")
+        run_sha = os.getenv(_TRIANGLE_DIAGNOSTIC_RUN_SHA, "")
+        expiry = os.getenv(_TRIANGLE_DIAGNOSTIC_EXPIRES, "")
+        if (re.fullmatch(r"[1-9][0-9]{0,18}", run_id)
+                and re.fullmatch(r"[a-f0-9]{40}", run_sha)
+                and re.fullmatch(r"[0-9]{10}", expiry)
+                and 0 < int(expiry)-_epoch() <= 900):
+            from firestore_server import Firestore, gallery_read_deadline
+            from regular_gallery_github_read import _FixedGithubKeys
+            from triangle_masked_diagnostic import make_triangle_diagnostic
+
+            def db_for_triangle_diagnostic():
+                shared = gallery_read_deadline()
+                if shared is None:
+                    raise ValueError("missing exact read deadline")
+                # Existing non-catalog read-only Preview project transport. Never
+                # passes downstream_outcome_key or a mutation credential.
+                return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
+            triangle_diagnostic = make_triangle_diagnostic(
+                db_for_triangle_diagnostic, _FixedGithubKeys(), enabled=True,
+                reviewed_alias=creator_inventory_alias, reviewed_run_id=run_id,
+                reviewed_run_sha=run_sha, expires_epoch=int(expiry))
+
     @lru_cache(maxsize=1)
     def current_regular_event_gateway():
         from firestore_server import Firestore, gallery_read_deadline
@@ -718,6 +757,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             creator_guest=creator_guest,
             creator_regular_inventory=creator_inventory if creator_inventory_enabled else None,
             native_owner_allocation=native_owner_allocation if owner_allocation_enabled else None,
+            triangle_diagnostic=triangle_diagnostic,
             current_regular_event=current_regular_event if exact_regular_receiver_enabled else None,
             current_regular_review=current_regular_review if current_review_enabled else None,
             creator_regular_recovery_asset=creator_recovery_asset if creator_recovery_enabled else None,

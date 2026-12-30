@@ -32,6 +32,16 @@ def post_fork(server, worker):
 def post_worker_init(worker):
     import logging
 
+    # Observe the real post-fork configuration even with the diagnostic off.
+    # Never alter Gunicorn flags, worker topology or existing visibility scope.
+    logger = logging.getLogger("gunicorn.error")
+    try:
+        from triangle_fork_readiness import record_initialized
+        phase, commit = record_initialized(worker)
+        logger.info("[pointify-triangle-fork] %s commit=%s", phase, commit)
+    except Exception:
+        logger.info("[pointify-triangle-fork] not_ready commit=unavailable")
+
     if os.environ.get("POINTIFY_RENDER_NATIVE_VISIBILITY") != "1":
         return
     logger = logging.getLogger("gunicorn.error")

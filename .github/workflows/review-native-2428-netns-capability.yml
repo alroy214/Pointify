@@ -1,0 +1,126 @@
+name: Pointify isolated disposable emulator networking capability only
+on:
+  push:
+    branches: [review/native-2428-netns-capability]
+    paths: [scripts/qa-native-2428-netns-capability-once.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-native-2428-netns-capability-only
+  cancel-in-progress: false
+env:
+  BASE_HEAD: a01b238450c810f1eddf19c0dc8146d44b0a68b4
+  SOURCE_HEAD: 412529c838ce0abb41ac92a69dc905a585726bd9
+  BEFORE_SHA: ${{ github.event.before }}
+jobs:
+  capability-only:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/review/native-2428-netns-capability' &&
+      github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact isolated source and one-time trigger; no protected context
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY_ID" == 1485379041 ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-2428-netns-capability.yml@refs/heads/review/native-2428-netns-capability ]]
+          [[ "$SOURCE_HEAD" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" && "$(git rev-parse HEAD~3)" == "$BASE_HEAD" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" ]]
+          [[ "$(git rev-list --parents -n 1 HEAD | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD^ | wc -w)" == 2 && "$(git rev-list --parents -n 1 HEAD~2 | wc -w)" == 2 ]]
+          files=$'scripts/isolated-infra-witness.py\nscripts/launch-isolated-infra-witness.py'
+          [[ "$(git diff --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" && "$(git diff --diff-filter=A --name-only "$BASE_HEAD" "$SOURCE_HEAD")" == "$files" ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-2428-netns-capability.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-2428-netns-capability-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-2428-netns-capability-once.trigger ]]
+          printf '%s\n' pointify-2428-netns-infrastructure-capability-only-v1 | cmp -s - scripts/qa-native-2428-netns-capability-once.trigger
+          printf '%s  %s\n' d9d6d47cbc8125982f71401280686a26bc92229e1835f3d61eea4643a60c7e99 scripts/isolated-infra-witness.py | sha256sum -c
+          printf '%s  %s\n' 3cd8162734220ee0e48cc9f83aedfebecd294291a173d3727abd165c6d59893c scripts/launch-isolated-infra-witness.py | sha256sum -c
+          [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && -z "${POINTIFY_PIXEL_OTTER_EMAIL:-}" && -z "${POINTIFY_PIXEL_OTTER_PASSWORD:-}" ]]
+      - name: Verify ordinary hosted runner and runtime prerequisites before prefetch
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $(id -u) != 0 && "$ANDROID_HOME" == /usr/local/lib/android/sdk && "$(realpath -e "$ANDROID_HOME")" == "$ANDROID_HOME" ]]
+          [[ -d /usr/lib64 && -d /usr/libexec && -x /usr/bin/bwrap && -x /usr/bin/python3 && -c /dev/kvm ]]
+          test -r /dev/kvm && test -w /dev/kvm
+          for flag in --unshare-user --unshare-net --unshare-pid --disable-userns --assert-userns-disabled --ro-bind-data --cap-drop; do /usr/bin/bwrap --help | grep -Fq -- "$flag"; done
+          java=$(realpath -e "$JAVA_HOME_17_X64")
+          [[ "$java" == /usr/lib/jvm/temurin-17-jdk-amd64 || "$java" =~ ^/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17\.[0-9]+\.[0-9]+(-[0-9]+)?/x64$ ]]
+          test -x "$java/bin/java"; grep -Eq '^JAVA_VERSION="17\.' "$java/release"; grep -Fxq 'IMPLEMENTOR="Eclipse Adoptium"' "$java/release"
+          test ! -e /opt/pointify-netns-pinned
+          printf '%s\n' 'infra-preflight=standard-host-sdk-and-temurin17'
+      - name: Prefetch exact tooling from runner and Google only; no emulator boot or app
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=$ANDROID_HOME
+          java=$(realpath -e "$JAVA_HOME_17_X64")
+          sdkmanager=$(realpath -e "$sdk/cmdline-tools/latest/bin/sdkmanager")
+          [[ "$sdkmanager" == "$sdk"/cmdline-tools/*/bin/sdkmanager && -x "$sdkmanager" ]]
+          JAVA_HOME="$java" "$sdkmanager" --sdk_root="$sdk" --install 'platform-tools' 'system-images;android-35;google_apis;x86_64' --channel=0 >/dev/null
+          # The prior successful boot used exactly this official repository build URL.
+          tmp=$(mktemp -d "$RUNNER_TEMP/pointify-netns-prefetch.XXXXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          curl -fSs --connect-timeout 15 --max-time 120 --proto '=https' --max-filesize 25000000 https://dl.google.com/android/repository/repository2-1.xml -o "$tmp/repository.xml"
+          /usr/bin/python3 - "$tmp/repository.xml" <<'PY'
+          import sys,xml.etree.ElementTree as E
+          root=E.parse(sys.argv[1]).getroot()
+          def tag(n): return n.tag.rsplit('}',1)[-1]
+          def child(n,k): return next((x for x in n if tag(x)==k),None)
+          matches=[]
+          for node in root.iter():
+              if tag(node)!='archive': continue
+              complete=child(node,'complete'); host=child(node,'host-os')
+              if complete is None or host is None or host.text!='linux': continue
+              url=child(complete,'url'); size=child(complete,'size'); checksum=child(complete,'checksum')
+              if url is not None and url.text=='emulator-linux_x64-16970787.zip':
+                  assert size is not None and checksum is not None
+                  matches.append((size.text,checksum.text))
+          assert matches==[('350068887','5f7314368fc6c05c937f6991bb4106214dc389e7')], 'official exact archive checksum absent or ambiguous'
+          print('infra-prefetch=official-exact-emulator-metadata')
+          PY
+          curl -fSs --connect-timeout 15 --max-time 240 --proto '=https' --max-filesize 350068887 https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip -o "$tmp/emulator.zip"
+          [[ "$(stat -c %s "$tmp/emulator.zip")" == 350068887 ]]
+          printf '%s  %s\n' 5f7314368fc6c05c937f6991bb4106214dc389e7 "$tmp/emulator.zip" | sha1sum -c --status
+          /usr/bin/python3 - "$tmp/emulator.zip" <<'PY'
+          import pathlib,stat,sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              rows=z.infolist(); assert 0<len(rows)<30000
+              names=set()
+              for v in rows:
+                  p=pathlib.PurePosixPath(v.filename); assert p.parts and p.parts[0]=='emulator' and not p.is_absolute() and '..' not in p.parts and '\\' not in v.filename and v.filename not in names
+                  names.add(v.filename)
+                  mode=v.external_attr>>16
+                  assert not mode or stat.S_IFMT(mode) in {0,stat.S_IFDIR,stat.S_IFREG},'archive special entry'
+          PY
+          unzip -q "$tmp/emulator.zip" -d "$tmp/unpacked"
+          test -x "$tmp/unpacked/emulator/emulator"
+          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*37\.3\.10$' "$tmp/unpacked/emulator/source.properties"
+          # Only a new disposable root-owned directory is modified; existing runner SDK/JDK are not chmod/chowned.
+          sudo -n install -d -m 0755 /opt/pointify-netns-pinned /opt/pointify-netns-pinned/sdk /opt/pointify-netns-pinned/sdk/cmdline-tools /opt/pointify-netns-pinned/sdk/system-images/android-35/google_apis /opt/pointify-netns-pinned/jdk
+          tools=$(dirname "$(dirname "$sdkmanager")")
+          sudo -n cp -a -- "$tools/." /opt/pointify-netns-pinned/sdk/cmdline-tools/latest
+          sudo -n cp -a -- "$sdk/platform-tools" /opt/pointify-netns-pinned/sdk/platform-tools
+          sudo -n cp -a -- "$sdk/system-images/android-35/google_apis/x86_64" /opt/pointify-netns-pinned/sdk/system-images/android-35/google_apis/x86_64
+          sudo -n cp -a -- "$tmp/unpacked/emulator" /opt/pointify-netns-pinned/sdk/emulator
+          sudo -n cp -a -- "$java/." /opt/pointify-netns-pinned/jdk/
+          sudo -n chown -hR root:root /opt/pointify-netns-pinned
+          sudo -n chmod -R go-w /opt/pointify-netns-pinned
+          [[ $(stat -c '%u:%g:%a' /opt/pointify-netns-pinned) == 0:0:755 ]]
+          [[ ! -w /opt/pointify-netns-pinned/sdk && ! -w /opt/pointify-netns-pinned/jdk ]]
+          printf '%s\n' 'infra-prefetch=immutable-root-owned-sdk-jdk-ready'
+      - name: One isolated namespace capability probe; no network, no APK or account
+        shell: bash
+        env:
+          ANDROID_HOME: /opt/pointify-netns-pinned/sdk
+          JAVA_HOME_17_X64: /opt/pointify-netns-pinned/jdk
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 scripts/launch-isolated-infra-witness.py /opt/pointify-netns-pinned/sdk /opt/pointify-netns-pinned/jdk

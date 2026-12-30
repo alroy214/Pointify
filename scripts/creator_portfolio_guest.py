@@ -13,7 +13,7 @@ from creator_portfolio_enrollment import (
     resolve_existing_creator_enrollment_for_owner,
 )
 from firebase_gallery_artifacts import _expert_png, profile_artifact
-from firebase_gallery_attribution import resolve_expert_owner
+from firebase_gallery_attribution import ATTRIBUTION_BATCH, resolve_expert_owner, resolve_expert_owners_exact
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_library_legacy_assets import read_legacy_assets
@@ -161,7 +161,7 @@ def _read_creator_regular_assets(db, tx, ident, version, published, note=lambda 
     return read_legacy_assets(db, tx, witness)
 
 
-def _scan_expert(db, tx, owner_key, check):
+def _scan_expert(db, tx, owner_key, check, note=lambda _: None):
     query = {
         "from": [{"collectionId": "expertV2PublicMedia"}],
         "select": {"fields": [{"fieldPath": key} for key in EXPERT_FIELDS]},
@@ -174,6 +174,7 @@ def _scan_expert(db, tx, owner_key, check):
     result = []
     for _ in range(EXPERT_SCAN_MAX_PAGES):
         check()
+        note("expert-scan")
         rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
         if type(rows) is not list or not rows or len(rows) > EXPERT_SCAN_PAGE + 1:
             raise Unavailable()
@@ -204,12 +205,14 @@ def _scan_expert(db, tx, owner_key, check):
     raise Unavailable()  # Never turn a bounded partial scan into a complete creator revision.
 
 
-def _experts(db, tx, scope, check):
+def _experts(db, tx, scope, check, note=lambda _: None):
+    note("expert-policy")
     policy, = db.read(tx, ("config", "expertRecipeQueue"), mask=["enabled"], require_complete=True)
     if policy is None or policy.fields.get("enabled") is not True:
         raise Unavailable()
     owner_key = sha256(scope.uid.encode("ascii")).hexdigest()
-    for ident, created, version, data in _scan_expert(db, tx, owner_key, check):
+    eligible = []
+    for ident, created, version, data in _scan_expert(db, tx, owner_key, check, note):
         check()
         status, visibility = data.get("status"), data.get("publicationVisibility", "visible")
         if status in ("hidden", "withdrawn", "deleted") or visibility == "hidden":
@@ -217,24 +220,43 @@ def _experts(db, tx, scope, check):
         if (status != "published" or visibility != "visible" or timestamp(created) < _born(scope)
                 or timestamp(version) < timestamp(created)):
             raise Unavailable()
-        if type(db) is Firestore and db.creator_guest_alias is not None:
-            db.bind_creator_guest_expert(ident, owner_key, tx)
-        if resolve_expert_owner(db, tx, ident, owner_key, require_complete=True) != scope.uid:
-            raise Unavailable()
         date = data.get("publishedAt")
         if "publishedAt" in data and (type(date) is not Timestamp
                                       or timestamp(date.value) < _born(scope)
                                       or timestamp(date.value) > timestamp(version)):
             raise Unavailable()
-        (row,) = db.read(tx, ("expertV2PublicMedia", ident),
-                         mask=[*EXPERT_FIELDS, "mime", "payload", "sha256", "hotspotX", "hotspotY"],
-                         require_complete=True)
-        if (row is None or row.version != version
-                or {key: row.fields[key] for key in EXPERT_FIELDS if key in row.fields} != data):
-            raise Unavailable()
-        png = _expert_png(row.fields)
-        profile_artifact("expert", row.fields, owner_visible=True)
-        yield ident, "Expert", date.value if date else None, sha256(png).hexdigest(), png
+        eligible.append((ident, created, version, data))
+    pinned_guest = type(db) is Firestore and db.creator_guest_alias is not None
+    for offset in range(0, len(eligible), ATTRIBUTION_BATCH):
+        check()
+        group = eligible[offset:offset + ATTRIBUTION_BATCH]
+        if pinned_guest:
+            # The transport admits only exact published current-generation records
+            # observed in this same pinned owner scan. Use the existing canonical
+            # attribution helper; absence/ambiguity still fails the whole snapshot.
+            db.bind_creator_guest_expert_batch(group, owner_key, tx)
+            resolved = resolve_expert_owners_exact(db, tx,
+                [(ident, owner_key) for ident, _, _, _ in group], check, note=note)
+            if any(resolved.get(ident) != scope.uid for ident, _, _, _ in group):
+                raise Unavailable()
+        for ident, _, version, data in group:
+            check()
+            if pinned_guest:
+                db.bind_creator_guest_expert(ident, owner_key, tx)
+            elif resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, note=note) != scope.uid:
+                raise Unavailable()
+            # Keep payload reads single; no change to the existing byte cap or media scope.
+            note("expert-selected-assets")
+            (row,) = db.read(tx, ("expertV2PublicMedia", ident),
+                             mask=[*EXPERT_FIELDS, "mime", "payload", "sha256", "hotspotX", "hotspotY"],
+                             require_complete=True)
+            if (row is None or row.version != version
+                    or {key: row.fields[key] for key in EXPERT_FIELDS if key in row.fields} != data):
+                raise Unavailable()
+            png = _expert_png(row.fields)
+            profile_artifact("expert", row.fields, owner_visible=True)
+            date = data.get("publishedAt")
+            yield ident, "Expert", date.value if date else None, sha256(png).hexdigest(), png
 
 
 def _opaque(scope, *parts):
@@ -276,7 +298,7 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, 
         for label, loader in (("regular", _regular), ("expert", _experts)):
             note(label)
             proofs = (loader(db, tx, scope, check, note=note) if label == "regular"
-                      else loader(db, tx, scope, check))
+                      else loader(db, tx, scope, check, note=note))
             pairs = [_safe_row(scope, label, proof) for proof in proofs]
             section = [row for row, _ in pairs]
             payloads[label] = {row["id"]: png for row, png in pairs}

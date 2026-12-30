@@ -109,7 +109,18 @@ def _masked(paths, mask, owner, publication, enrollment_uid, deps):
     if mask == ("enabled",):
         return paths == (("config", "expertRecipeQueue"),)
     if mask == ("ownerUid",):
-        return _single(paths, {"expertV2PrivateReviews"}) and _matches(JOB, paths[0][1]) and paths[0][1].startswith(sha256(owner.encode("ascii")).hexdigest()+"-") and sha256(paths[0][1].encode("ascii")).hexdigest() == publication
+        owner_prefix = sha256(owner.encode("ascii")).hexdigest()+"-"
+        if (publication is None and deps is not None and deps.owner == owner
+                and type(deps.generation) is int and deps.generation > 0 and 2 <= len(deps.expert_batch) <= 8):
+            # Require precisely one deterministic private-review path per already
+            # admitted same-owner publication; a missing/duplicate subset fails.
+            return (len(paths) == len(deps.expert_batch)
+                    and all(len(p) == 2 and p[0] == "expertV2PrivateReviews" and _matches(JOB, p[1])
+                            and p[1].startswith(owner_prefix) for p in paths)
+                    and {sha256(p[1].encode("ascii")).hexdigest() for p in paths} == set(deps.expert_batch))
+        return (_single(paths, {"expertV2PrivateReviews"}) and _matches(JOB, paths[0][1])
+                and paths[0][1].startswith(owner_prefix)
+                and sha256(paths[0][1].encode("ascii")).hexdigest() == publication)
     if mask == EXPERT_MEDIA:
         return _single(paths, {"expertV2PublicMedia"}) and _matches(HEX, paths[0][1]) and paths[0][1] == publication
     return False
@@ -147,12 +158,24 @@ def _unmasked(paths, alias, owner, enrollment_uid, enrollment_generation, canoni
                or (p[0] in NATIVE - {"regularGalleryStableSlots"} and p in deps.full) for p in paths)
 
 
-def _query(body, owner, publication):
+def _query(body, owner, publication, deps):
     if owner is None or set(body) != {"transaction", "structuredQuery"}:
         return False
     query = body["structuredQuery"]
     if type(query) is not dict:
         return False
+    # Only a request-local, already scanned and current-generation group can
+    # select the identical existing bounded trusted-job IN attribution query.
+    if (publication is None and deps is not None and deps.owner == owner
+            and type(deps.generation) is int and deps.generation > 0 and 2 <= len(deps.expert_batch) <= 8):
+        ids = list(deps.expert_batch)
+        exact_batch = {"from": [{"collectionId": "expertV2TrustedJobs"}],
+                       "select": {"fields": [{"fieldPath": k} for k in ("status", "owner", "publicationId")]},
+                       "where": {"fieldFilter": {"field": {"fieldPath": "publicationId"}, "op": "IN",
+                                 "value": {"arrayValue": {"values": [{"stringValue": p} for p in ids]}}}},
+                       "limit": 2 * len(ids)}
+        if type(query.get("limit")) is int and query == exact_batch:
+            return True
     try:
         value = query["where"]["fieldFilter"]["value"]["stringValue"]
     except (KeyError, TypeError):
@@ -190,7 +213,7 @@ def allows_creator_guest_operation(method, suffix, body, *, alias, owner, public
     if type(tx) is not str or not 1 <= len(tx) <= 2048 or not tx.isascii() or not all(c.isalnum() or c in "+/_-=" for c in tx):
         return False
     if suffix == ":runQuery":
-        return _query(body, owner, publication)
+        return _query(body, owner, publication, deps)
     if suffix != ":batchGet" or set(body) not in ({"transaction", "documents"}, {"transaction", "documents", "mask"}):
         return False
     docs = body["documents"]
@@ -224,6 +247,7 @@ class CreatorGuestDependencies:
         self.replacements = {}
         self.legacy_items = None
         self.legacy_alias_sources = set()
+        self.expert_batch = ()
 
     @staticmethod
     def _put(table, key, value):

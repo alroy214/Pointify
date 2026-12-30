@@ -4,18 +4,6 @@
   "releases": [
     {
       "version": "0.2.58",
-      "versionName": "0.2.58-preview-2376",
-      "versionCode": 102376,
-      "title": "Pointify Preview 2376",
-      "notes": "Adds a reliable animation icon and label touch target to cycle animation modes, and a bounded retry for verified Expert creator attribution after a transient wake. Retains the previously integrated UI fixes. Android API 29/31/35/37 and Community UI validation passed. Live gallery publication, quick-share completion, report notifications and physical-device checks remain pending. Preview only.",
-      "published": "2026-12-28T16:18:07Z",
-      "bytes": 6408382,
-      "sha256": "86d7d562783df067dde580e7e13bcecf25b1f6c7825b470570e67347c1a1e5ff",
-      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-848-52330368365-1/Pointify.0.2.58.Preview.2376.apk",
-      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-848-52330368365-1"
-    },
-    {
-      "version": "0.2.58",
       "versionName": "0.2.58-preview-2372",
       "versionCode": 102372,
       "title": "Pointify Preview 2372",

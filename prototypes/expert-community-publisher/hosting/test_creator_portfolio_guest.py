@@ -617,6 +617,38 @@ class GuestCreatorReaderTest(unittest.TestCase):
         self.assertNotIn(alias, logs.output[0])
         self.assertNotIn(UID, logs.output[0])
 
+    def test_regular_share_requires_exact_current_selected_portfolio_incarnation(self):
+        db, alias, default_app = self.fixture()
+        _, data = self.json(default_app, alias, "regular/latest")
+        item, = data["items"]
+        prefix = "regular/share-v1/" + item["id"] + "/"
+        suffix = prefix + item["imageSha256"] + "/" + item["publishedAt"]
+        self.assertEqual(self.get(default_app, alias, suffix)[0], "404 Not Found")
+        app = create_render_wsgi(lambda *_: [], creator_guest=make_creator_guest_wsgi(lambda: db, enable_source_alias=True))
+        rows = dict(db.rows)
+        with patch.object(db, "request", side_effect=AssertionError("unrelated Expert query")):
+            code, headers, raw = self.get(app, alias, suffix)
+        self.assertEqual(code, "200 OK")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        proof = json.loads(raw)
+        self.assertEqual(set(proof), {"schema", "alias", "name", "creatorItemId", "publishedAt", "sha256", "profileSha256", "stem", "revision"})
+        self.assertEqual((proof["schema"], proof["alias"], proof["creatorItemId"], proof["publishedAt"], proof["sha256"]),
+                         (1, alias, item["id"], item["publishedAt"], item["imageSha256"]))
+        self.assertRegex(proof["stem"], r"^cursor-[a-f0-9]{64}$")
+        self.assertRegex(proof["profileSha256"], r"^[a-f0-9]{64}$")
+        self.assertNotIn(UID.encode(), raw)
+        self.assertEqual(rows, db.rows)
+        for bad in (prefix + "f" * 64 + "/" + item["publishedAt"],
+                    prefix + item["imageSha256"] + "/2025-01-01T00:00:00Z",
+                    suffix.replace(item["id"], "f" * 32)):
+            self.assertEqual(self.get(app, alias, bad)[0], "404 Not Found")
+        self.assertEqual(self.get(app, alias, suffix, method="POST")[0], "404 Not Found")
+        self.assertEqual(self.get(app, alias, suffix, query="extra=y")[0], "404 Not Found")
+        target = ("designs", UID + "_1")
+        row = db.rows[target]
+        db.rows[target] = Document(row.version, row.fields | {"status": "hidden"})
+        self.assertEqual(self.get(app, alias, suffix)[0], "404 Not Found")
+
     def test_regular_image_reads_only_exact_target_even_with_unrelated_expert_or_sibling_failure(self):
         db, alias, app = self.fixture()
         status, data = self.json(app, alias, "regular/latest")

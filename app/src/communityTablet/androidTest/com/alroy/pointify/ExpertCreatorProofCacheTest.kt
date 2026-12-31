@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -44,24 +45,42 @@ class ExpertCreatorProofCacheTest {
         record.digest
     )
 
-    private class Fake : ExpertGuestSource {
-        override val canShare = false
-        override var creatorSnapshot = 0
-        override suspend fun recent(): List<ExpertGuestRecipe> = error("not requested")
-        override suspend fun guest(record: ExpertGuestRecipe): ByteArray = error("not requested")
-        override fun publicMediaLink(record: ExpertGuestRecipe): String = error("not requested")
+    private class Fake {
+        var creatorSnapshot = 0L
         var count = 0
         var lookup: suspend (ExpertGuestRecipe) -> ExpertSourceCreator? = { null }
-        override suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? {
+        suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? {
             count++
             return lookup(record)
+        }
+    }
+
+    // These existing observed-public-pair fixtures now exercise the sole
+    // production memo rather than the replaced, unbounded-by-time cache.
+    private class FixtureCache(scope: CoroutineScope, private val fake: Fake) {
+        private val memo = ExpertCreatorProofMemo(scope)
+        private var admitted = 0L
+        private val projection = "d".repeat(64)
+
+        suspend fun get(record: ExpertGuestRecipe): ExpertSourceCreator? =
+            getForSnapshot(record, fake.creatorSnapshot)
+
+        suspend fun getForSnapshot(record: ExpertGuestRecipe, revision: Long): ExpertSourceCreator? {
+            if (revision != fake.creatorSnapshot) return null
+            if (revision != admitted) {
+                memo.invalidate(revision)
+                admitted = revision
+            }
+            return memo.resolve(record, projection, revision, { fake.creatorSnapshot == revision }) {
+                fake.creatorProof(record)
+            }?.proof
         }
     }
 
     @Test
     fun observedPublicPairsAcceptOnlyTheirExactProof() = runBlocking {
         val fake = Fake().apply { lookup = { proof(it) } }
-        val cache = ExpertCreatorProofCache(this, fake)
+        val cache = FixtureCache(this, fake)
         records.forEach { assertEquals(name, cache.get(it)?.name) }
         records.forEach { assertEquals(name, cache.get(it)?.name) }
         assertEquals(3, fake.count)
@@ -84,7 +103,7 @@ class ExpertCreatorProofCacheTest {
                 proof(it)
             }
         }
-        val cache = ExpertCreatorProofCache(this, fake)
+        val cache = FixtureCache(this, fake)
         val tile = async { cache.get(records[0]) }
         start.await()
         val detail = async(start = CoroutineStart.UNDISPATCHED) { cache.get(records[0]) }
@@ -97,7 +116,7 @@ class ExpertCreatorProofCacheTest {
     @Test
     fun staleSnapshotAndNegativeProofNeverCache() = runBlocking {
         val fake = Fake()
-        val cache = ExpertCreatorProofCache(this, fake)
+        val cache = FixtureCache(this, fake)
         assertNull(cache.get(records[0]))
         assertNull(cache.get(records[0]))
         assertEquals(2, fake.count)
@@ -114,7 +133,7 @@ class ExpertCreatorProofCacheTest {
     @Test
     fun queuedStaleSnapshotCannotCancelCurrentProof() = runBlocking {
         val fake = Fake()
-        val cache = ExpertCreatorProofCache(this, fake)
+        val cache = FixtureCache(this, fake)
         val staleRevision = fake.creatorSnapshot
         fake.creatorSnapshot++
         val started = CompletableDeferred<Unit>()
@@ -139,7 +158,7 @@ class ExpertCreatorProofCacheTest {
     @Test
     fun onlyLastVisibleDemandCancelsFlightAndNextDemandStartsFresh() = runBlocking {
         val fake = Fake()
-        val cache = ExpertCreatorProofCache(this, fake)
+        val cache = FixtureCache(this, fake)
         val started = CompletableDeferred<Unit>()
         val stopped = CompletableDeferred<Unit>()
         fake.lookup = {

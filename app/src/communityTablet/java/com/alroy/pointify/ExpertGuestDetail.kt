@@ -11,21 +11,20 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import java.util.concurrent.atomic.AtomicBoolean
 import com.alroy.pointify.community.CommunityCursorActions
 import com.alroy.pointify.community.CommunityDetailCreatorLine
 import com.alroy.pointify.community.CommunityDetailPage
@@ -33,6 +32,7 @@ import com.alroy.pointify.community.CommunityPreviewFrame
 import com.alroy.pointify.community.firebase.ExpertGuestCredit
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -75,19 +75,8 @@ private fun ExpertGuestDetail(
     BackHandler(onBack = close)
     val result = rememberExpertDetailMedia(client, thumbnails, record, invalidAnimation)
     val mediaVerified = result?.isSuccess == true
-    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
-        value = null
-        if (mediaVerified && record.mime == "image/png") {
-            value = guestRead { thumbnails.credit(record) }.getOrNull()
-        }
-    }
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val detailActive = remember(record, thumbnails) { AtomicBoolean(false) }
-    DisposableEffect(detailActive) {
-        detailActive.set(true)
-        onDispose { detailActive.set(false) }
-    }
+    val credit = rememberExpertDetailCredit(thumbnails, record, mediaVerified)
+    val detailActive = rememberExpertDetailActive(record, thumbnails)
     val creator = rememberExpertCreatorPresentation(thumbnails, record, mediaVerified, true)
     val canonicalShare = capabilities.share ?: rememberCanonicalExpertShare(
         thumbnails,
@@ -113,21 +102,7 @@ private fun ExpertGuestDetail(
         onBack = close,
         artwork = { ExpertDetailArtwork(record, label, result) },
         creator = if (mediaVerified) {
-            {
-                CommunityDetailCreatorLine(
-                    verifiedExpertCreatorLabel(creator.proof?.name ?: credit?.creator, true, creator.availability),
-                    onOpen = creator.proof?.let { proof ->
-                        {
-                            if (canOpenExpertCreator(thumbnails, record, creator, detailActive.get(),
-                                    lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) {
-                                context.startActivity(
-                                    expertSourceCreatorIntent(context, proof, record.id, record.digest)
-                                )
-                            }
-                        }
-                    }
-                )
-            }
+            { ExpertDetailCreatorLine(thumbnails, record, creator, credit, detailActive) }
         } else {
             null
         },
@@ -140,6 +115,69 @@ private fun ExpertGuestDetail(
                     capabilities.copy(share = canonicalShare),
                     thumbnails.starSnapshots
                 )
+            }
+        }
+    )
+}
+
+@Composable
+private fun rememberExpertDetailCredit(
+    thumbnails: ExpertGuestThumbnails,
+    record: ExpertGuestRecipe,
+    mediaVerified: Boolean
+): ExpertGuestCredit? {
+    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, record, mediaVerified) {
+        value = null
+        if (mediaVerified && record.mime == "image/png") {
+            value = guestRead { thumbnails.credit(record) }.getOrNull()
+        }
+    }
+    return credit
+}
+
+@Composable
+private fun rememberExpertDetailActive(
+    record: ExpertGuestRecipe,
+    thumbnails: ExpertGuestThumbnails
+): AtomicBoolean {
+    val detailActive = remember(record, thumbnails) { AtomicBoolean(false) }
+    DisposableEffect(detailActive) {
+        detailActive.set(true)
+        onDispose { detailActive.set(false) }
+    }
+    return detailActive
+}
+
+@Composable
+private fun ExpertDetailCreatorLine(
+    thumbnails: ExpertGuestThumbnails,
+    record: ExpertGuestRecipe,
+    creator: ExpertCreatorPresentation,
+    credit: ExpertGuestCredit?,
+    detailActive: AtomicBoolean
+) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    CommunityDetailCreatorLine(
+        verifiedExpertCreatorLabel(
+            creator.proof?.name ?: credit?.creator,
+            true,
+            creator.availability
+        ),
+        onOpen = creator.proof?.let { proof ->
+            {
+                if (canOpenExpertCreator(
+                        thumbnails,
+                        record,
+                        creator,
+                        detailActive.get(),
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    )
+                ) {
+                    context.startActivity(
+                        expertSourceCreatorIntent(context, proof, record.id, record.digest)
+                    )
+                }
             }
         }
     )
@@ -181,7 +219,12 @@ internal fun rememberExpertCreatorPresentation(
     val currentSnapshot = eligible && thumbnails.creatorProofCurrent(record, expected)
     var attempt by remember(thumbnails, record, expected) { mutableStateOf(0L) }
     val result by produceState<Pair<Long, Result<ExpertCreatorReceipt?>>?>(
-        null, thumbnails, record, expected, currentSnapshot, attempt
+        null,
+        thumbnails,
+        record,
+        expected,
+        currentSnapshot,
+        attempt
     ) {
         value = null
         if (currentSnapshot) {
@@ -190,8 +233,10 @@ internal fun rememberExpertCreatorPresentation(
     }
     // An equal media refresh never renews proof. Only the existing successful
     // quiet pass may re-prove a still-visible expired positive receipt.
-    val previous = result?.takeIf { currentSnapshot && it.first == expected
-        && thumbnails.creatorProofCurrent(record, expected) }?.second
+    val previous = result?.takeIf {
+        currentSnapshot && it.first == expected &&
+            thumbnails.creatorProofCurrent(record, expected)
+    }?.second
     val received = previous?.getOrNull()
     LaunchedEffect(thumbnails, record, expected, thumbnails.creatorReconciliationEpoch) {
         if (currentSnapshot && received?.isFresh() == false) attempt++
@@ -203,18 +248,7 @@ internal fun rememberExpertCreatorPresentation(
             expired = true
         }
     }
-    // A one-shot local UI expiry never launches network work. Check the actual
-    // monotonic deadline synchronously too, including old click closures.
-    val current = previous?.takeUnless { expired || received?.isFresh() == false }
-    val receipt = current?.getOrNull()?.takeIf { it.proof.matches(record.id, record.digest) }
-    val proof = receipt?.proof
-    val availability = when {
-        !eligible || proof != null -> ExpertCreatorAvailability.Unknown
-        current == null -> ExpertCreatorAvailability.Loading
-        current.isFailure -> ExpertCreatorAvailability.Unavailable
-        else -> ExpertCreatorAvailability.Unknown
-    }
-    return ExpertCreatorPresentation(receipt, availability, expected)
+    return expertCreatorPresentation(previous, received, expired, eligible, record, expected)
 }
 
 internal fun expertSourceCreatorIntent(

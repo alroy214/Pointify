@@ -38,6 +38,7 @@ internal fun canonicalShareSnapshotProjection(source: String?, revision: Int): S
         .digest(("pointify-quick-share-v1:" + revision + ":" + source).encodeToByteArray())
         .joinToString("") { "%02x".format(it.toInt() and SHARE_UNSIGNED_BYTE_MASK) }
 }
+
 // The receipt-specific projection cannot reuse a canonical link witness
 // from an expired creator lease or a prior visible session.
 internal fun canonicalShareSnapshotProjection(
@@ -45,7 +46,8 @@ internal fun canonicalShareSnapshotProjection(
     revision: Long,
     proofExpiry: Long
 ): String? {
-    if (source == null || !shareDigest.matches(source) || revision < 0 || proofExpiry <= 0) return null
+    val validLease = revision >= 0 && proofExpiry > 0
+    if (!validLease || source == null || !shareDigest.matches(source)) return null
     val witness = "pointify-quick-share-v1-creator-lease:$revision:$proofExpiry:$source"
     return MessageDigest.getInstance("SHA-256")
         .digest(witness.encodeToByteArray())
@@ -178,7 +180,9 @@ internal class CanonicalExpertShareReader(
         if (force) proofs.remove(key)
         if (!currentBoundary(current)) return@withLock null
         val publicIndex = currentIndex(force)
-        val result = publicIndex?.let { shareReadOrNull { readExactPair(it, creator, force, current) } }
+        val result = publicIndex?.let {
+            shareReadOrNull { readExactPair(it, creator, force, current) }
+        }
         if (!currentBoundary(current)) return@withLock null
         proofs.put(key, TimedShare(clock(), result))
         result
@@ -188,6 +192,19 @@ internal class CanonicalExpertShareReader(
         publicIndex: JSONObject,
         creator: ExpertSourceCreator,
         force: Boolean,
+        current: suspend () -> Boolean
+    ): CanonicalExpertShareProof? {
+        val proof = readRenderProof(publicIndex, creator, current) ?: return null
+        val assets = verifiedPublicShareAssets(publicIndex, proof)
+        return proof.takeIf {
+            assets != null && proof.creator == creator &&
+                exactCurrentPageAndAssets(proof, assets, force, current)
+        }
+    }
+
+    private suspend fun readRenderProof(
+        publicIndex: JSONObject,
+        creator: ExpertSourceCreator,
         current: suspend () -> Boolean
     ): CanonicalExpertShareProof? {
         val id = creator.publicationId
@@ -207,21 +224,32 @@ internal class CanonicalExpertShareReader(
                 setOf("application/json")
             )
         }
-        if (!currentBoundary(current)) return null
-        val proof = decodeCanonicalExpertShareProof(JSONObject(raw), id, digest)
-        val assets = verifiedPublicShareAssets(publicIndex, proof) ?: return null
-        if (proof.creator != creator || !currentBoundary(current)) return null
-        if (!exactPageExists(proof) || !currentBoundary(current)) return null
-        // On a tap only, prove both named assets remain uploaded to this canonical release.
-        // A hidden/expired witness must not start the next HTTP request even
-        // when the preceding response was valid.
-        if (force) {
-            for (asset in assets) {
-                if (!currentBoundary(current)) return null
-                if (!releaseAssetExists(asset) || !currentBoundary(current)) return null
-            }
+        return if (currentBoundary(current)) {
+            decodeCanonicalExpertShareProof(JSONObject(raw), id, digest)
+        } else {
+            null
         }
-        return proof
+    }
+
+    private suspend fun exactCurrentPageAndAssets(
+        proof: CanonicalExpertShareProof,
+        assets: List<CanonicalShareAsset>,
+        force: Boolean,
+        current: suspend () -> Boolean
+    ): Boolean {
+        val pageCurrent = currentBoundary(current) && exactPageExists(proof) &&
+            currentBoundary(current)
+        return pageCurrent && (!force || allReleaseAssetsCurrent(assets, current))
+    }
+
+    // On a tap only, prove both named assets remain uploaded to this canonical release.
+    // A hidden/expired witness must not start the next HTTP request even
+    // when the preceding response was valid.
+    private suspend fun allReleaseAssetsCurrent(
+        assets: List<CanonicalShareAsset>,
+        current: suspend () -> Boolean
+    ): Boolean = assets.all { asset ->
+        currentBoundary(current) && releaseAssetExists(asset) && currentBoundary(current)
     }
 
     private suspend fun currentBoundary(current: suspend () -> Boolean): Boolean {

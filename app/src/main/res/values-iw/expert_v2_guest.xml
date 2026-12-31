@@ -16,4 +16,6 @@
     <string name="expert_v2_older_images">יצירות ישנות יותר</string>
     <string name="expert_v2_older_unavailable">לא ניתן לטעון יצירות ישנות יותר. נסה שוב.</string>
     <string name="expert_v2_images_end">אין יצירות ישנות יותר.</string>
+    <string name="expert_v2_creator_loading">טוען יוצר…</string>
+    <string name="expert_v2_creator_unavailable">יוצר לא זמין</string>
 </resources>

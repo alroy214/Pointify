@@ -122,6 +122,15 @@ def _masked(paths, mask, owner, publication, enrollment_uid, deps):
                 and paths[0][1].startswith(owner_prefix)
                 and sha256(paths[0][1].encode("ascii")).hexdigest() == publication)
     if mask == EXPERT_MEDIA:
+        # Full payloads may travel together only for the exact pair admitted
+        # after the canonical owner proof in the active pinned read.
+        if (publication is None and deps is not None and deps.owner == owner
+                and type(deps.generation) is int and deps.generation > 0
+                and len(deps.expert_media_pair) == 2):
+            pair = deps.expert_media_pair
+            return (paths == tuple(("expertV2PublicMedia", ident) for ident in pair)
+                    and len(set(pair)) == 2
+                    and all(_matches(HEX, ident) and ident in deps.expert_batch for ident in pair))
         return _single(paths, {"expertV2PublicMedia"}) and _matches(HEX, paths[0][1]) and paths[0][1] == publication
     return False
 
@@ -248,6 +257,7 @@ class CreatorGuestDependencies:
         self.legacy_items = None
         self.legacy_alias_sources = set()
         self.expert_batch = ()
+        self.expert_media_pair = ()
 
     @staticmethod
     def _put(table, key, value):

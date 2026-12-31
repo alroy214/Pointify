@@ -1,4 +1,5 @@
 """Existing Render guest projection for one enrolled, current creator generation."""
+from contextlib import closing
 from datetime import datetime, timezone
 from hashlib import sha256
 from hmac import digest
@@ -13,7 +14,7 @@ from creator_portfolio_enrollment import (
     resolve_existing_creator_enrollment_for_owner,
 )
 from firebase_gallery_artifacts import _expert_png, profile_artifact
-from firebase_gallery_attribution import ATTRIBUTION_BATCH, resolve_expert_owner, resolve_expert_owners_exact
+from firebase_gallery_attribution import ATTRIBUTION_BATCH, resolve_expert_owner
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_library_legacy_assets import read_legacy_assets
@@ -230,33 +231,31 @@ def _experts(db, tx, scope, check, note=lambda _: None):
     for offset in range(0, len(eligible), ATTRIBUTION_BATCH):
         check()
         group = eligible[offset:offset + ATTRIBUTION_BATCH]
-        if pinned_guest:
-            # The transport admits only exact published current-generation records
-            # observed in this same pinned owner scan. Use the existing canonical
-            # attribution helper; absence/ambiguity still fails the whole snapshot.
-            db.bind_creator_guest_expert_batch(group, owner_key, tx)
-            resolved = resolve_expert_owners_exact(db, tx,
-                [(ident, owner_key) for ident, _, _, _ in group], check, note=note)
-            if any(resolved.get(ident) != scope.uid for ident, _, _, _ in group):
-                raise Unavailable()
-        for ident, _, version, data in group:
-            check()
-            if pinned_guest:
-                db.bind_creator_guest_expert(ident, owner_key, tx)
-            elif resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, note=note) != scope.uid:
-                raise Unavailable()
-            # Keep payload reads single; no change to the existing byte cap or media scope.
-            note("expert-selected-assets")
-            (row,) = db.read(tx, ("expertV2PublicMedia", ident),
-                             mask=[*EXPERT_FIELDS, "mime", "payload", "sha256", "hotspotX", "hotspotY"],
-                             require_complete=True)
-            if (row is None or row.version != version
-                    or {key: row.fields[key] for key in EXPERT_FIELDS if key in row.fields} != data):
-                raise Unavailable()
-            png = _expert_png(row.fields)
-            profile_artifact("expert", row.fields, owner_visible=True)
-            date = data.get("publishedAt")
-            yield ident, "Expert", date.value if date else None, sha256(png).hexdigest(), png
+        def individual_assets():
+            for ident, _, _, _ in group:
+                check()
+                if resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, note=note) != scope.uid:
+                    raise Unavailable()
+                note("expert-selected-assets")
+                (row,) = db.read(tx, ("expertV2PublicMedia", ident),
+                                 mask=[*EXPERT_FIELDS, "mime", "payload", "sha256", "hotspotX", "hotspotY"],
+                                 require_complete=True)
+                yield row
+
+        # The pinned transport proves the original complete attribution group
+        # itself, then reads its unchanged full media mask in exact pairs.
+        assets = (db.read_creator_guest_expert_media(tx, group, owner_key, check, note=note)
+                  if pinned_guest else individual_assets())
+        with closing(assets):
+            for (ident, _, version, data), row in zip(group, assets, strict=True):
+                check()
+                if (row is None or row.version != version
+                        or {key: row.fields[key] for key in EXPERT_FIELDS if key in row.fields} != data):
+                    raise Unavailable()
+                png = _expert_png(row.fields)
+                profile_artifact("expert", row.fields, owner_visible=True)
+                date = data.get("publishedAt")
+                yield ident, "Expert", date.value if date else None, sha256(png).hexdigest(), png
 
 
 def _opaque(scope, *parts):

@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.58",
+      "versionName": "0.2.58-preview-2433",
+      "versionCode": 102433,
+      "title": "Pointify Preview 2433",
+      "notes": "Improves verified Expert creator and canonical sharing proof handling, fixes serial admission and stale cache behavior, and retains the verified Firebase Community configuration and sprite assets. Full Android API 29/31/35/37 validation and Community UI passed. Live end-to-end gallery publication and physical device acceptance are still separate. Preview only.",
+      "published": "2026-12-31T23:18:00Z",
+      "bytes": 6470385,
+      "sha256": "18c69c679c8d13b6f8e2bc0584a8f968f9d1795a379493184af3591085135f7d",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-53051705859-1/Pointify.0.2.58.Preview.2433.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-53051705859-1"
+    },
+    {
+      "version": "0.2.58",
       "versionName": "0.2.58-preview-2428",
       "versionCode": 102428,
       "title": "Pointify Preview 2428",

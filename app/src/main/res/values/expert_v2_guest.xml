@@ -16,4 +16,6 @@
     <string name="expert_v2_older_images">Older creations</string>
     <string name="expert_v2_older_unavailable">Older creations couldn’t be loaded. Try again.</string>
     <string name="expert_v2_images_end">No older creations.</string>
+    <string name="expert_v2_creator_loading">Loading creator…</string>
+    <string name="expert_v2_creator_unavailable">Creator unavailable</string>
 </resources>

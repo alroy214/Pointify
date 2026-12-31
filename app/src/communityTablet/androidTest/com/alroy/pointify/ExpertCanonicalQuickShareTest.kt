@@ -10,6 +10,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -137,6 +141,14 @@ class ExpertCanonicalQuickShareTest {
         assertFalse(first == second)
         assertNull(canonicalShareSnapshotProjection(null, 2))
         assertNull(canonicalShareSnapshotProjection("invalid", 2))
+        val lease = requireNotNull(canonicalShareSnapshotProjection(active, 1L, 120_000L))
+        assertTrue(shareDigest.matches(lease))
+        assertEquals(lease, canonicalShareSnapshotProjection(active, 1L, 120_000L))
+        assertFalse(lease == canonicalShareSnapshotProjection(active, 1L, 120_001L))
+        assertFalse(lease == canonicalShareSnapshotProjection(active, 2L, 120_000L))
+        assertFalse(lease == first)
+        assertNull(canonicalShareSnapshotProjection(null, 1L, 120_000L))
+        assertNull(canonicalShareSnapshotProjection(active, 1L, 0L))
     }
 
     @Test
@@ -243,6 +255,190 @@ class ExpertCanonicalQuickShareTest {
         assertNull(reader.read("9".repeat(64), proof().creator, false))
         assertEquals(1, requests.size)
         assertTrue(requests.single().endsWith("asset-index.json"))
+    }
+
+    @Test
+    fun creatorAliasAndExpertShareRouteShareOneAdmissionWithoutBlockingGithubIndex() = runBlocking {
+        withTimeout(5_000L) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var indexCalls = 0
+            var renderCalls = 0
+            var pageCalls = 0
+            val reader = CanonicalExpertShareReader({ 100L }) { url, _, _ ->
+                when {
+                    url.endsWith("asset-index.json") -> {
+                        indexCalls++
+                        index().toString()
+                    }
+                    url.contains("/source/expert/share-v1/") -> {
+                        renderCalls++
+                        wire().toString()
+                    }
+                    url.endsWith(".md") -> {
+                        pageCalls++
+                        page()
+                    }
+                    else -> error("Unexpected fixture URL")
+                }
+            }
+            val author = async {
+                serializedExpertCreatorRequest({ true }) {
+                    entered.complete(Unit)
+                    release.await()
+                    proof().creator
+                }
+            }
+            entered.await()
+            val shared = async(start = CoroutineStart.UNDISPATCHED) {
+                reader.read(active, proof().creator, false)
+            }
+            assertEquals(1, indexCalls)
+            assertEquals(0, renderCalls)
+            assertEquals(0, pageCalls)
+            release.complete(Unit)
+            assertEquals(proof().creator, author.await())
+            assertEquals(proof(), shared.await())
+            assertEquals(1, renderCalls)
+            assertEquals(1, pageCalls)
+        }
+    }
+
+    @Test
+    fun shareAdmissionReleasesBeforeGithubPageAndAliasCanProceed() = runBlocking {
+        withTimeout(5_000L) {
+            val renderEntered = CompletableDeferred<Unit>()
+            val renderRelease = CompletableDeferred<Unit>()
+            val pageEntered = CompletableDeferred<Unit>()
+            val pageRelease = CompletableDeferred<Unit>()
+            val authorEntered = CompletableDeferred<Unit>()
+            val reader = CanonicalExpertShareReader({ 100L }) { url, _, _ ->
+                when {
+                    url.endsWith("asset-index.json") -> index().toString()
+                    url.contains("/source/expert/share-v1/") -> {
+                        renderEntered.complete(Unit)
+                        runBlocking { withTimeout(4_000L) { renderRelease.await() } }
+                        wire().toString()
+                    }
+                    url.endsWith(".md") -> {
+                        pageEntered.complete(Unit)
+                        runBlocking { withTimeout(4_000L) { pageRelease.await() } }
+                        page()
+                    }
+                    else -> error("Unexpected fixture URL")
+                }
+            }
+            val shared = async(Dispatchers.IO) { reader.read(active, proof().creator, false) }
+            renderEntered.await()
+            val author = async(start = CoroutineStart.UNDISPATCHED) {
+                serializedExpertCreatorRequest({ true }) {
+                    authorEntered.complete(Unit)
+                    proof().creator
+                }
+            }
+            assertFalse(authorEntered.isCompleted)
+            renderRelease.complete(Unit)
+            pageEntered.await()
+            // The share request is still doing its GitHub page check, but
+            // there is no reason to hold the creator service slot now.
+            assertEquals(proof().creator, author.await())
+            pageRelease.complete(Unit)
+            assertEquals(proof(), shared.await())
+        }
+    }
+
+    @Test
+    fun queuedExpertShareExpiredBeforeAdmissionNeverReadsRenderOrCachesFailure() = runBlocking {
+        withTimeout(5_000L) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var now = 100L
+            val receipt = ExpertCreatorReceipt(proof().creator, 101L)
+            var indexCalls = 0
+            var renderCalls = 0
+            val reader = CanonicalExpertShareReader({ 100L }) { url, _, _ ->
+                when {
+                    url.endsWith("asset-index.json") -> {
+                        indexCalls++
+                        index().toString()
+                    }
+                    url.contains("/source/expert/share-v1/") -> {
+                        renderCalls++
+                        wire().toString()
+                    }
+                    url.endsWith(".md") -> page()
+                    else -> error("Unexpected fixture URL")
+                }
+            }
+            val author = async {
+                serializedExpertCreatorRequest({ true }) {
+                    entered.complete(Unit)
+                    release.await()
+                    proof().creator
+                }
+            }
+            entered.await()
+            val shared = async(start = CoroutineStart.UNDISPATCHED) {
+                reader.read(active, proof().creator, false) { receipt.isFresh(now) }
+            }
+            assertEquals(1, indexCalls)
+            assertEquals(0, renderCalls)
+            now = 101L
+            release.complete(Unit)
+            author.await()
+            assertNull(shared.await())
+            assertEquals(0, renderCalls)
+            assertNull(reader.cached(active, proof().creator))
+            val renewed = ExpertCreatorReceipt(proof().creator, 102L)
+            assertEquals(proof(), reader.read(active, proof().creator, false) { renewed.isFresh(now) })
+            assertEquals(1, renderCalls)
+        }
+    }
+
+    @Test
+    fun expertShareExpiryDuringPublicPageOrFirstMetadataStopsEveryRemainingRequest() = runBlocking {
+        for (expireAtPage in listOf(true, false)) {
+            var now = 100L
+            val receipt = ExpertCreatorReceipt(proof().creator, 101L)
+            var indexCalls = 0
+            var renderCalls = 0
+            var pageCalls = 0
+            var metadataCalls = 0
+            val reader = CanonicalExpertShareReader({ 100L }) { url, _, _ ->
+                when {
+                    url.endsWith("asset-index.json") -> {
+                        indexCalls++
+                        index().toString()
+                    }
+                    url.contains("/source/expert/share-v1/") -> {
+                        renderCalls++
+                        wire().toString()
+                    }
+                    url.endsWith(".md") -> {
+                        pageCalls++
+                        if (expireAtPage) now = 101L
+                        page()
+                    }
+                    url.contains("/releases/assets/") -> {
+                        metadataCalls++
+                        val asset = verifiedPublicShareAssets(index(), proof())!!.single {
+                            url.endsWith("/" + it.id)
+                        }
+                        if (!expireAtPage && metadataCalls == 1) now = 101L
+                        metadata(asset).toString()
+                    }
+                    else -> error("Unexpected fixture URL")
+                }
+            }
+            assertNull(reader.read(active, proof().creator, true) { receipt.isFresh(now) })
+            assertEquals(1, indexCalls)
+            assertEquals(1, renderCalls)
+            assertEquals(1, pageCalls)
+            // Page expiry admits no metadata; first-metadata expiry never
+            // reads the second exact asset, even though the first was valid.
+            assertEquals(if (expireAtPage) 0 else 1, metadataCalls)
+            assertNull(reader.cached(active, proof().creator))
+        }
     }
 
     @Test

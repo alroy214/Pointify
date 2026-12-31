@@ -99,12 +99,12 @@ internal class FirestoreExpertGuestSource(scope: CoroutineScope? = null) : Exper
     private var snapshotRequest = 0L
     override var creatorReconciliationEpoch by mutableStateOf(0L)
         private set
-    private var creatorForeground by mutableStateOf(true)
+    private var creatorForegroundActive by mutableStateOf(true)
 
     // Foreground proof lifetime is separate from the cached public media.
     fun setCreatorForeground(foreground: Boolean) {
-        if (creatorForeground == foreground) return
-        creatorForeground = foreground
+        if (creatorForegroundActive == foreground) return
+        creatorForegroundActive = foreground
         if (!foreground) {
             creatorProofRevision++
             creatorMemo?.invalidate(creatorProofRevision)
@@ -137,7 +137,7 @@ internal class FirestoreExpertGuestSource(scope: CoroutineScope? = null) : Exper
     }
 
     override fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
-        creatorForeground && creatorSnapshotValid && creatorProofRevision == revision && record in active
+        creatorForegroundActive && creatorSnapshotValid && creatorProofRevision == revision && record in active
 
     override suspend fun recent(): List<ExpertGuestRecipe> = recentIf(accept = { true })
 

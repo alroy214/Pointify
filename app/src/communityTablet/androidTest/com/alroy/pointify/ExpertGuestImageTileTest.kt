@@ -171,7 +171,8 @@ class ExpertGuestImageTileTest {
     fun openingSameExpertDetailTwiceKeepsArtworkAndDoesNotReadAgain() {
         val first = syntheticGuestRecipe("a".repeat(64), "b".repeat(64))
         val reads = AtomicInteger()
-        val source = fixtureGuestSource(reads, fixturePng())
+        // The production Expert detail decoder accepts exact 18 × 18 public PNGs.
+        val source = fixtureGuestSource(reads, fixturePng(edge = 18))
         val thumbnails = ExpertGuestThumbnails(source)
         val open = mutableStateOf(true)
         compose.setContent {
@@ -209,8 +210,8 @@ class ExpertGuestImageTileTest {
         compose.runOnIdle { assertEquals(1, reads.get()) }
     }
 
-    private fun fixturePng(): ByteArray = ByteArrayOutputStream().use { output ->
-        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+    private fun fixturePng(edge: Int = 16): ByteArray = ByteArrayOutputStream().use { output ->
+        val bitmap = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
         output.toByteArray()
     }

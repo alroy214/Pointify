@@ -16,4 +16,6 @@
     <string name="expert_v2_older_images">Creaciones anteriores</string>
     <string name="expert_v2_older_unavailable">No se pudieron cargar. Inténtalo de nuevo.</string>
     <string name="expert_v2_images_end">No hay creaciones anteriores.</string>
+    <string name="expert_v2_creator_loading">Cargando autor…</string>
+    <string name="expert_v2_creator_unavailable">Autor no disponible</string>
 </resources>

@@ -197,8 +197,10 @@ internal fun verifiedExpertCreatorLabel(
     availability: ExpertCreatorAvailability = ExpertCreatorAvailability.Unknown
 ): String = creator?.takeIf { mediaVerified && it.isNotBlank() } ?: stringResource(
     when {
-        mediaVerified && availability == ExpertCreatorAvailability.Loading -> R.string.expert_v2_creator_loading
-        mediaVerified && availability == ExpertCreatorAvailability.Unavailable -> R.string.expert_v2_creator_unavailable
+        mediaVerified && availability == ExpertCreatorAvailability.Loading ->
+            R.string.expert_v2_creator_loading
+        mediaVerified && availability == ExpertCreatorAvailability.Unavailable ->
+            R.string.expert_v2_creator_unavailable
         else -> com.alroy.pointify.community.R.string.community_creator_unknown
     }
 )

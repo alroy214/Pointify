@@ -18,12 +18,20 @@ class ExpertCreatorProofMemoTest {
     private val projection = "f".repeat(64)
 
     @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
-    private fun item(id: Char, digest: Char = 'd') =
-        ExpertGuestRecipe(id.toString().repeat(64), "image/png", digest.toString().repeat(64), .5, .5)
+    private fun item(id: Char, digest: Char = 'd') = ExpertGuestRecipe(
+        id.toString().repeat(64),
+        "image/png",
+        digest.toString().repeat(64),
+        .5,
+        .5
+    )
 
     private suspend fun ExpertCreatorProofMemo.resolveProof(
-        row: ExpertGuestRecipe, projection: String, revision: Long,
-        current: () -> Boolean, lookup: suspend () -> ExpertSourceCreator?
+        row: ExpertGuestRecipe,
+        projection: String,
+        revision: Long,
+        current: () -> Boolean,
+        lookup: suspend () -> ExpertSourceCreator?
     ) = resolve(row, projection, revision, current, lookup)?.proof
 
     private fun proof(row: ExpertGuestRecipe) =
@@ -87,7 +95,9 @@ class ExpertCreatorProofMemoTest {
             var calls = 0
             suspend fun load(proj: String, record: ExpertGuestRecipe = row): ExpertSourceCreator? {
                 val expected = revision
-                return cache.resolveProof(record, proj, expected, { visible && revision == expected }) {
+                return cache.resolveProof(record, proj, expected, {
+                    visible && revision == expected
+                }) {
                     calls++
                     proof(record)
                 }
@@ -102,7 +112,7 @@ class ExpertCreatorProofMemoTest {
             cache.invalidate(revision)
             assertEquals(proof(row), load(projection)) // same record, fresh snapshot
             assertEquals(proof(row), load("e".repeat(64))) // different opaque projection
-            assertEquals(proof(item('1','c')), load(projection, item('1','c')))
+            assertEquals(proof(item('1', 'c')), load(projection, item('1', 'c')))
             assertEquals(4, calls)
             val entered = CompletableDeferred<Unit>()
             val blocked = async {
@@ -126,10 +136,17 @@ class ExpertCreatorProofMemoTest {
         val row = item('1')
         var calls = 0
         suspend fun resolve(lookup: suspend () -> ExpertSourceCreator?) =
-            cache.resolveProof(row, projection, 0L, { true }) { calls++; lookup() }
-        assertTrue(runCatching { resolve { throw ExpertCreatorTemporarilyUnavailable() } }.isFailure)
+            cache.resolveProof(row, projection, 0L, { true }) {
+                calls++
+                lookup()
+            }
+        assertTrue(
+            runCatching {
+                resolve { throw ExpertCreatorTemporarilyUnavailable() }
+            }.isFailure
+        )
         assertNull(resolve { null })
-        assertNull(resolve { proof(item('1','c')) })
+        assertNull(resolve { proof(item('1', 'c')) })
         assertEquals(proof(row), resolve { proof(row) })
         assertEquals(proof(row), resolve { error("must not read again") })
         assertEquals(4, calls)
@@ -144,7 +161,12 @@ class ExpertCreatorProofMemoTest {
                 cache.resolveProof(row, projection, 0L, { true }) { awaitCancellation() }
             }
             assertTrue(timed.exceptionOrNull() is ExpertCreatorTemporarilyUnavailable)
-            assertEquals(proof(row), cache.resolveProof(row, projection, 0L, { true }) { proof(row) })
+            assertEquals(
+                proof(row),
+                cache.resolveProof(row, projection, 0L, {
+                    true
+                }) { proof(row) }
+            )
         }
     }
 
@@ -156,15 +178,24 @@ class ExpertCreatorProofMemoTest {
             val entered = CompletableDeferred<Unit>()
             val cancelled = CompletableDeferred<Unit>()
             val card = async {
-                cache.resolveProof(row,projection,0L,{ true }) {
+                cache.resolveProof(row, projection, 0L, { true }) {
                     entered.complete(Unit)
-                    try { awaitCancellation() } finally { cancelled.complete(Unit) }
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
                 }
             }
             entered.await()
             card.cancelAndJoin()
             cancelled.await()
-            assertEquals(proof(row),cache.resolveProof(row,projection,0L,{ true }) { proof(row) })
+            assertEquals(
+                proof(row),
+                cache.resolveProof(row, projection, 0L, {
+                    true
+                }) { proof(row) }
+            )
         }
     }
 
@@ -174,35 +205,47 @@ class ExpertCreatorProofMemoTest {
         val row = item('1')
         // Private state methods are invoked only in this offline fixture; no
         // production test setter, source read, or provider call is added.
-        val begin = source.javaClass.getDeclaredMethod("beginProofRefresh", Boolean::class.javaPrimitiveType)
+        val begin = source.javaClass.getDeclaredMethod(
+            "beginProofRefresh",
+            Boolean::class.javaPrimitiveType
+        )
             .apply { isAccessible = true }
-        val commit = source.javaClass.getDeclaredMethod("replaceSnapshot", Map::class.java, Long::class.javaPrimitiveType)
+        val commit = source.javaClass.getDeclaredMethod(
+            "replaceSnapshot",
+            Map::class.java,
+            Long::class.javaPrimitiveType
+        )
             .apply { isAccessible = true }
-        val fail = source.javaClass.getDeclaredMethod("failProofRefresh", Long::class.javaPrimitiveType)
+        val fail = source.javaClass.getDeclaredMethod(
+            "failProofRefresh",
+            Long::class.javaPrimitiveType
+        )
             .apply { isAccessible = true }
         fun start(explicit: Boolean) = begin.invoke(source, explicit) as Long
-        fun finish(ticket: Long, opaque: String) { commit.invoke(source,mapOf(row to opaque),ticket) }
-        finish(start(true),projection)
-        val first=source.creatorProofRevision
-        assertTrue(source.creatorProofCurrent(row,first))
-        val quiet=start(false)
-        assertEquals(first,source.creatorProofRevision)
-        finish(quiet,projection)
-        assertEquals(first,source.creatorProofRevision)
-        assertTrue(source.creatorProofCurrent(row,first))
-        finish(start(false),"e".repeat(64))
-        val changed=source.creatorProofRevision
-        assertTrue(changed>first)
-        assertTrue(!source.creatorProofCurrent(row,first))
-        fail.invoke(source,start(false))
+        fun finish(ticket: Long, opaque: String) {
+            commit.invoke(source, mapOf(row to opaque), ticket)
+        }
+        finish(start(true), projection)
+        val first = source.creatorProofRevision
+        assertTrue(source.creatorProofCurrent(row, first))
+        val quiet = start(false)
+        assertEquals(first, source.creatorProofRevision)
+        finish(quiet, projection)
+        assertEquals(first, source.creatorProofRevision)
+        assertTrue(source.creatorProofCurrent(row, first))
+        finish(start(false), "e".repeat(64))
+        val changed = source.creatorProofRevision
+        assertTrue(changed > first)
+        assertTrue(!source.creatorProofCurrent(row, first))
+        fail.invoke(source, start(false))
         assertTrue(!source.creatorProofReady)
-        assertTrue(!source.creatorProofCurrent(row,changed))
-        val interrupted=start(true)
-        fail.invoke(source,interrupted)
+        assertTrue(!source.creatorProofCurrent(row, changed))
+        val interrupted = start(true)
+        fail.invoke(source, interrupted)
         assertTrue(!source.creatorProofReady)
-        finish(start(true),projection)
+        finish(start(true), projection)
         assertTrue(source.creatorProofReady)
-        assertTrue(!source.creatorProofCurrent(row,changed))
+        assertTrue(!source.creatorProofCurrent(row, changed))
     }
 
     @Test
@@ -219,7 +262,8 @@ class ExpertCreatorProofMemoTest {
         now++
         assertTrue(!receipt.isFresh(now))
         assertNull(cache.freshReceipt(row, projection, 0L))
-        assertNull(cache.resolve(row, projection, 0L, { true }) { null }) // same row, creator revoked/404
+        // Same row, creator revoked/404.
+        assertNull(cache.resolve(row, projection, 0L, { true }) { null })
         assertNull(cache.resolve(row, projection, 0L, { true }) { null })
     }
 
@@ -227,9 +271,16 @@ class ExpertCreatorProofMemoTest {
     fun foregroundStopRevokesProofDespiteUnchangedMediaAndResume() {
         val source = FirestoreExpertGuestSource()
         val row = item('1')
-        val begin = source.javaClass.getDeclaredMethod("beginProofRefresh", Boolean::class.javaPrimitiveType)
+        val begin = source.javaClass.getDeclaredMethod(
+            "beginProofRefresh",
+            Boolean::class.javaPrimitiveType
+        )
             .apply { isAccessible = true }
-        val commit = source.javaClass.getDeclaredMethod("replaceSnapshot", Map::class.java, Long::class.javaPrimitiveType)
+        val commit = source.javaClass.getDeclaredMethod(
+            "replaceSnapshot",
+            Map::class.java,
+            Long::class.javaPrimitiveType
+        )
             .apply { isAccessible = true }
         commit.invoke(source, mapOf(row to projection), begin.invoke(source, true))
         val old = source.creatorProofRevision
@@ -246,18 +297,30 @@ class ExpertCreatorProofMemoTest {
     fun canonicalShareProjectionRequiresCurrentExactCreatorReceiptAndForeground() = runBlocking {
         val source = FirestoreExpertGuestSource(canonicalShareEnabled = true, scope = this)
         val row = item('1')
-        val begin = source.javaClass.getDeclaredMethod("beginProofRefresh", Boolean::class.javaPrimitiveType)
+        val begin = source.javaClass.getDeclaredMethod(
+            "beginProofRefresh",
+            Boolean::class.javaPrimitiveType
+        )
             .apply { isAccessible = true }
-        val commit = source.javaClass.getDeclaredMethod("replaceSnapshot", Map::class.java, Long::class.javaPrimitiveType)
+        val commit = source.javaClass.getDeclaredMethod(
+            "replaceSnapshot",
+            Map::class.java,
+            Long::class.javaPrimitiveType
+        )
             .apply { isAccessible = true }
         val memo = source.javaClass.getDeclaredField("creatorMemo").apply { isAccessible = true }
             .get(source) as ExpertCreatorProofMemo
         commit.invoke(source, mapOf(row to projection), begin.invoke(source, true))
         val revision = source.creatorProofRevision
         assertNull(source.canonicalShareProjection(row))
-        assertEquals(proof(row), memo.resolve(row, projection, revision, { source.creatorProofCurrent(row, revision) }) {
-            proof(row)
-        }?.proof)
+        assertEquals(
+            proof(row),
+            memo.resolve(row, projection, revision, {
+                source.creatorProofCurrent(row, revision)
+            }) {
+                proof(row)
+            }?.proof
+        )
         val first = requireNotNull(source.canonicalShareProjection(row))
         assertNull(source.canonicalShareProjection(item('1', 'c')))
         source.setCreatorForeground(false)
@@ -265,37 +328,47 @@ class ExpertCreatorProofMemoTest {
         source.setCreatorForeground(true)
         assertNull(source.canonicalShareProjection(row))
         val next = source.creatorProofRevision
-        assertEquals(proof(row), memo.resolve(row, projection, next, { source.creatorProofCurrent(row, next) }) {
-            proof(row)
-        }?.proof)
+        assertEquals(
+            proof(row),
+            memo.resolve(row, projection, next, {
+                source.creatorProofCurrent(row, next)
+            }) {
+                proof(row)
+            }?.proof
+        )
         assertTrue(first != source.canonicalShareProjection(row))
     }
 
     @Test
     fun oldCreatorClickRejectedByVisibilityForegroundAndSnapshot() {
-        val row=item('1')
-        var revision=1L
-        var current=true
-        val source=object:ExpertGuestSource {
-            override val canShare=false
-            override val creatorProofRevision get()=revision
-            override fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long)=
-                current && record==row && revision==this.creatorProofRevision
-            override suspend fun recent()=listOf(row)
-            override suspend fun guest(record: ExpertGuestRecipe)=error("no provider")
-            override fun publicMediaLink(record: ExpertGuestRecipe)=error("no link")
+        val row = item('1')
+        var revision = 1L
+        var current = true
+        val source = object : ExpertGuestSource {
+            override val canShare = false
+            override val creatorProofRevision get() = revision
+            override fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long) =
+                current && record == row && revision == this.creatorProofRevision
+            override suspend fun recent() = listOf(row)
+            override suspend fun guest(record: ExpertGuestRecipe) = error("no provider")
+            override fun publicMediaLink(record: ExpertGuestRecipe) = error("no link")
         }
-        val thumbnails=ExpertGuestThumbnails(source)
-        val old=ExpertCreatorPresentation(ExpertCreatorReceipt(proof(row), Long.MAX_VALUE),ExpertCreatorAvailability.Unknown,revision)
-        assertTrue(canOpenExpertCreator(thumbnails,row,old,true,true))
+        val thumbnails = ExpertGuestThumbnails(source)
+        val old =
+            ExpertCreatorPresentation(
+                ExpertCreatorReceipt(proof(row), Long.MAX_VALUE),
+                ExpertCreatorAvailability.Unknown,
+                revision
+            )
+        assertTrue(canOpenExpertCreator(thumbnails, row, old, true, true))
         val expired = old.copy(receipt = ExpertCreatorReceipt(proof(row), 0L))
-        assertTrue(!canOpenExpertCreator(thumbnails,row,expired,true,true))
-        assertTrue(!canOpenExpertCreator(thumbnails,row,old,false,true))
-        assertTrue(!canOpenExpertCreator(thumbnails,row,old,true,false))
-        current=false
-        assertTrue(!canOpenExpertCreator(thumbnails,row,old,true,true))
-        current=true
+        assertTrue(!canOpenExpertCreator(thumbnails, row, expired, true, true))
+        assertTrue(!canOpenExpertCreator(thumbnails, row, old, false, true))
+        assertTrue(!canOpenExpertCreator(thumbnails, row, old, true, false))
+        current = false
+        assertTrue(!canOpenExpertCreator(thumbnails, row, old, true, true))
+        current = true
         revision++
-        assertTrue(!canOpenExpertCreator(thumbnails,row,old,true,true))
+        assertTrue(!canOpenExpertCreator(thumbnails, row, old, true, true))
     }
 }

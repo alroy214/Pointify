@@ -59,7 +59,10 @@ internal class ExpertImagePager(
         if (!readyForQuietRead() || !visible()) return
         val expected = generation
         val accept = { expected == generation && !refreshing && !olderLoading && visible() }
-        val result = guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept, invalidateBefore = false) }
+        val result =
+            guestRead {
+                source.refreshPages(loadedPages.coerceAtLeast(1), accept, invalidateBefore = false)
+            }
         if (accept()) applyQuietResult(result)
     }
 
@@ -88,7 +91,8 @@ internal class ExpertImagePager(
     }
 
     fun refresh(wantedRevision: Int, force: Boolean = false) {
-        if (loadedRevision == wantedRevision && (refreshing || (!force && source.creatorProofReady))) return
+        val reusable = refreshing || (!force && source.creatorProofReady)
+        if (loadedRevision == wantedRevision && reusable) return
         request?.cancel()
         val requestGeneration = ++generation
         loadedRevision = wantedRevision

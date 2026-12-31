@@ -13,8 +13,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -390,7 +390,12 @@ class ExpertCanonicalQuickShareTest {
             assertEquals(0, renderCalls)
             assertNull(reader.cached(active, proof().creator))
             val renewed = ExpertCreatorReceipt(proof().creator, 102L)
-            assertEquals(proof(), reader.read(active, proof().creator, false) { renewed.isFresh(now) })
+            assertEquals(
+                proof(),
+                reader.read(active, proof().creator, false) {
+                    renewed.isFresh(now)
+                }
+            )
             assertEquals(1, renderCalls)
         }
     }

@@ -3,8 +3,8 @@ package com.alroy.pointify
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -65,13 +65,18 @@ class ExpertCreatorProofCacheTest {
         suspend fun get(record: ExpertGuestRecipe): ExpertSourceCreator? =
             getForSnapshot(record, fake.creatorSnapshot)
 
-        suspend fun getForSnapshot(record: ExpertGuestRecipe, revision: Long): ExpertSourceCreator? {
+        suspend fun getForSnapshot(
+            record: ExpertGuestRecipe,
+            revision: Long
+        ): ExpertSourceCreator? {
             if (revision != fake.creatorSnapshot) return null
             if (revision != admitted) {
                 memo.invalidate(revision)
                 admitted = revision
             }
-            return memo.resolve(record, projection, revision, { fake.creatorSnapshot == revision }) {
+            return memo.resolve(record, projection, revision, {
+                fake.creatorSnapshot == revision
+            }) {
                 fake.creatorProof(record)
             }?.proof
         }

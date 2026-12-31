@@ -541,6 +541,53 @@ class Firestore:
             raise FirestoreError("READ_SCOPE")
         self.creator_guest_publication = publication
 
+    def read_creator_guest_expert_media(self, tx, rows, owner_key, check, *, note):
+        """Sequential exact pairs after same-snapshot canonical owner attribution.
+
+        Each pair contains at most two PNGs (256 KiB each, base64 JSON),
+        well within the existing 1 MiB response cap for valid media. No
+        parallel mutable selector, excess capacity, split, replay or fallback.
+        """
+        from creator_guest_transport_scope import EXPERT_MEDIA
+        from firebase_gallery_attribution import resolve_expert_owners_exact
+        from firebase_gallery_catalog import Unavailable
+
+        deps = self.creator_guest_dependencies
+        if deps is None or deps.expert_media_pair:
+            raise FirestoreError("READ_SCOPE")
+        self.bind_creator_guest_expert_batch(rows, owner_key, tx)
+        admitted = deps.expert_batch  # immutable exact selectors, not caller-mutated rows
+        try:
+            pairs = [(ident, owner_key) for ident in admitted]
+            resolved = resolve_expert_owners_exact(self, tx, pairs, check, note=note)
+            if (set(resolved) != {ident for ident, _ in pairs}
+                    or any(uid != self.creator_guest_owner for uid in resolved.values())):
+                raise Unavailable()
+            for offset in range(0, len(admitted), 2):
+                check()
+                ids = admitted[offset:offset + 2]
+                if len(ids) == 1:
+                    self.bind_creator_guest_expert(ids[0], owner_key, tx)
+                else:
+                    self.creator_guest_publication = None
+                    deps.expert_media_pair = ids
+                try:
+                    note("expert-selected-assets")
+                    assets = self.read(tx, *(("expertV2PublicMedia", ident) for ident in ids),
+                                       mask=list(EXPERT_MEDIA), require_complete=True)
+                finally:
+                    deps.expert_media_pair = ()
+                    self.creator_guest_publication = None
+                if len(assets) != len(ids) or any(row is not None and
+                        not row.fields.keys() <= set(EXPERT_MEDIA) for row in assets):
+                    raise Unavailable()
+                check()
+                yield from assets
+        finally:
+            deps.expert_media_pair = ()
+            deps.expert_batch = ()
+            self.creator_guest_publication = None
+
     def _transact_catalog_read_time(self, callback, *, read_only):
         if (read_only is not True or gallery_read_deadline() is None
                 or (self.creator_guest_alias is not None and self.creator_guest_enrollment_uid is not None)

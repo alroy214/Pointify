@@ -144,11 +144,167 @@ class PinnedGuestTransportTest(unittest.TestCase):
         proofs, = reviews
         self.assertEqual(len(proofs["documents"]), 3)
         self.assertEqual(proofs["mask"], {"fieldPaths":["ownerUid"]})
+        from creator_guest_transport_scope import EXPERT_MEDIA
+        media = [body for _, body in state["calls"]
+                 if body.get("mask") == {"fieldPaths": list(EXPERT_MEDIA)}]
+        self.assertEqual([len(body["documents"]) for body in media], [2, 1])
+        self.assertEqual([name.rsplit("/", 1)[1] for body in media for name in body["documents"]], ids)
+        self.assertGreater(state["calls"].index(next(c for c in state["calls"] if c[1] == media[0])),
+                           state["calls"].index(next(c for c in state["calls"] if c[1] == proofs)))
         self.assertTrue(all("readTime" in body for _, body in state["calls"][1:]))
         self.assertEqual(db.rows, before)
         wire, state = self._wire(db)
         with patch("firestore_server.urlopen", side_effect=wire):
             self.assertEqual(self.get(self._app(db), alias, "expert/latest"), baseline[1])
+
+    def test_six_media_fit_original_budget_with_three_exact_pairs(self):
+        from creator_portfolio_guest import read_creator_page
+        from creator_guest_transport_scope import EXPERT_MEDIA
+        from expert_media_ingest import MAX_BYTES
+
+        db, alias, original = self.fixture()
+        for i in range(5):
+            self._add_expert(db, "fixture-latency-" + str(i))
+        baseline = json.loads(self.get(original, alias, "regular/latest")[2])
+        elapsed = [0.]
+        base_wire, state = self._wire(db)
+        media = []
+
+        # Model a fixed per-call cost and a 3-second asset exchange. These
+        # synthetic timing values intentionally make the old singleton path
+        # exceed 20s but are not assertions about actual live latency.
+        def wire(request, *, timeout):
+            body = json.loads(request.data)
+            elapsed[0] += .15
+            if body.get("mask") == {"fieldPaths": list(EXPERT_MEDIA)}:
+                elapsed[0] += 3.0
+                media.append(body)
+            data = base_wire(request, timeout=timeout)
+            if body.get("mask") == {"fieldPaths": list(EXPERT_MEDIA)}:
+                # Firestore batchGet can return records out of request order.
+                return BytesIO(json.dumps(json.loads(data.read())[::-1]).encode())
+            return data
+
+        deadline = monotonic() + 10
+        client = Firestore("pointify-community-preview", oauth_token=lambda: "synthetic-bearer",
+                           read_deadline=deadline, catalog_read_time=True, creator_guest_alias=alias)
+        with gallery_deadline_scope(deadline), patch("firestore_server.urlopen", side_effect=wire):
+            actual = read_creator_page(client, alias, "regular", None, clock=lambda: elapsed[0])
+        self.assertEqual(actual, baseline)
+        self.assertEqual([len(body["documents"]) for body in media], [2, 2, 2])
+        self.assertLess(elapsed[0], 20)
+        self.assertGreater(elapsed[0] + 3 * 3.15, 20)  # old 6 single-request path
+        self.assertLess(2 * (4 * ((MAX_BYTES + 2) // 3) + 4_096), 1_048_576)
+        self.assertTrue(all(body["readTime"] == PIN for body in media))
+        self.assertLessEqual(state["max"], 2)  # no new concurrency
+
+    def test_media_pair_denied_before_attribution_and_cleared_after(self):
+        from creator_portfolio_guest import _scan_expert
+        from creator_guest_transport_scope import EXPERT_MEDIA, allows_creator_guest_operation
+
+        db, alias, _ = self.fixture()
+        self._add_expert(db, "fixture-other")
+        hidden, _ = self._add_expert(db, "fixture-hidden", hidden=True)
+        deadline = monotonic() + 10
+        client = Firestore("pointify-community-preview", oauth_token=lambda: "synthetic-bearer",
+                           read_deadline=deadline, catalog_read_time=True, creator_guest_alias=alias)
+        owner_key = sha256(UID.encode("ascii")).hexdigest()
+        base_wire, state = self._wire(db)
+        inspected = []
+        def wire(request, *, timeout):
+            body = json.loads(request.data)
+            if body.get("mask") == {"fieldPaths": list(EXPERT_MEDIA)}:
+                docs = body["documents"]
+                deps = client.creator_guest_dependencies
+                self.assertEqual(len(deps.expert_media_pair), 2)
+                self.assertEqual(tuple(name.rsplit("/", 1)[1] for name in docs), deps.expert_media_pair)
+                # During the admitted pair, the only permitted exact media
+                # selector is that complete pair, never subset/foreign/mask.
+                def allows(names, mask=EXPERT_MEDIA):
+                    return allows_creator_guest_operation("POST", ":batchGet",
+                        {"transaction": "fixture", "documents": names, "mask": {"fieldPaths": list(mask)}},
+                        alias=alias, owner=UID, deps=deps)
+                self.assertTrue(allows(docs))
+                self.assertFalse(allows(docs[:1]))
+                self.assertFalse(allows(docs[::-1]))
+                self.assertFalse(allows([docs[0], docs[0]]))
+                self.assertFalse(allows([docs[0], db.path(("expertV2PublicMedia", "f"*64))]))
+                self.assertFalse(allows([docs[0], db.path(("expertV2PublicMedia", hidden))]))
+                self.assertFalse(allows(docs, (*EXPERT_MEDIA, "foreignField")))
+                inspected.append(docs)
+            return base_wire(request, timeout=timeout)
+
+        def test(tx):
+            client.bind_creator_guest_enrollment_uid(UID, tx)
+            client.bind_creator_guest_enrollment_generation(UID, 1740000000000, tx)
+            client.bind_creator_guest_owner(alias, UID, tx)
+            rows = [r for r in _scan_expert(client, tx, owner_key, lambda: None) if r[0] != hidden]
+            paths = [("expertV2PublicMedia", r[0]) for r in rows]
+            client.bind_creator_guest_expert_batch(rows, owner_key, tx)
+            n = len(state["calls"])
+            with self.assertRaises(FirestoreError):
+                client.read(tx, *paths, mask=list(EXPERT_MEDIA), require_complete=True)
+            self.assertEqual(len(state["calls"]), n)
+            self.assertEqual(len(list(client.read_creator_guest_expert_media(
+                tx, rows, owner_key, lambda: None, note=lambda _: None))), 2)
+            n = len(state["calls"])
+            with self.assertRaises(FirestoreError):
+                client.read(tx, *paths, mask=list(EXPERT_MEDIA), require_complete=True)
+            self.assertEqual(len(state["calls"]), n)
+            self.assertEqual(client.creator_guest_dependencies.expert_media_pair, ())
+            self.assertEqual(client.creator_guest_dependencies.expert_batch, ())
+            return None, []
+        with gallery_deadline_scope(deadline), patch("firestore_server.urlopen", side_effect=wire):
+            client.transact(test, read_only=True)
+        self.assertEqual(len(inspected), 1)
+
+    def test_media_pair_faults_fail_closed_without_split_or_replay(self):
+        from urllib.error import HTTPError
+        from creator_guest_transport_scope import EXPERT_MEDIA
+        for fault in ("timeout", "typed-upstream-timeout", "cap", "partial", "duplicate",
+                      "foreign", "wrong-pin", "changed-version", "bad-digest", "missing", "extra-field"):
+            with self.subTest(fault=fault):
+                db, alias, _ = self.fixture()
+                self._add_expert(db, "fixture-next")
+                self._add_expert(db, "fixture-third")
+                base_wire, state = self._wire(db)
+                attempts = []
+                def wire(request, *, timeout):
+                    body = json.loads(request.data)
+                    if body.get("mask") != {"fieldPaths": list(EXPERT_MEDIA)}:
+                        return base_wire(request, timeout=timeout)
+                    attempts.append(body)
+                    self.assertEqual(len(body["documents"]), 2)
+                    if fault == "timeout":
+                        raise TimeoutError("synthetic unavailable")
+                    if fault == "typed-upstream-timeout":
+                        raise HTTPError(request.full_url, 504, "synthetic", {},
+                                        BytesIO(b'{"error":{"status":"DEADLINE_EXCEEDED"}}'))
+                    if fault == "cap":
+                        return BytesIO(b"x" * 1_048_577)
+                    result = json.loads(base_wire(request, timeout=timeout).read())
+                    if fault == "partial":
+                        result.pop()
+                    elif fault == "duplicate":
+                        result[1] = result[0]
+                    elif fault == "foreign":
+                        result[1]["found"]["name"] = db.path(("expertV2PublicMedia", "f"*64))
+                    elif fault == "wrong-pin":
+                        result[1]["readTime"] = "2026-12-20T00:02:00.000000Z"
+                    elif fault == "changed-version":
+                        result[1]["found"]["updateTime"] = "2026-12-20T00:00:00.000000Z"
+                    elif fault == "bad-digest":
+                        result[1]["found"]["fields"]["sha256"] = {"stringValue": "f"*64}
+                    elif fault == "missing":
+                        result[1] = {"readTime": PIN, "missing": result[1]["found"]["name"]}
+                    elif fault == "extra-field":
+                        result[1]["found"]["fields"]["unrequested"] = {"stringValue": "synthetic"}
+                    return BytesIO(json.dumps(result).encode())
+                with patch("firestore_server.urlopen", side_effect=wire):
+                    status, body = self.json(self._app(db), alias, "regular/latest")
+                self.assertIn(status, ("503 Service Unavailable", "404 Not Found"))
+                self.assertIn(body, ({"status":"unavailable"}, {"status":"not_found"}))
+                self.assertEqual(len(attempts), 1)
 
     def test_expert_batch_denies_forged_hidden_unscanned_duplicate_wrong_owner_and_pin(self):
         from creator_portfolio_guest import _scan_expert

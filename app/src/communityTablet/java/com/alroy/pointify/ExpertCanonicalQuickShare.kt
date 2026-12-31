@@ -38,6 +38,19 @@ internal fun canonicalShareSnapshotProjection(source: String?, revision: Int): S
         .digest(("pointify-quick-share-v1:" + revision + ":" + source).encodeToByteArray())
         .joinToString("") { "%02x".format(it.toInt() and SHARE_UNSIGNED_BYTE_MASK) }
 }
+// The receipt-specific projection cannot reuse a canonical link witness
+// from an expired creator lease or a prior visible session.
+internal fun canonicalShareSnapshotProjection(
+    source: String?,
+    revision: Long,
+    proofExpiry: Long
+): String? {
+    if (source == null || !shareDigest.matches(source) || revision < 0 || proofExpiry <= 0) return null
+    val witness = "pointify-quick-share-v1-creator-lease:$revision:$proofExpiry:$source"
+    return MessageDigest.getInstance("SHA-256")
+        .digest(witness.encodeToByteArray())
+        .joinToString("") { "%02x".format(it.toInt() and SHARE_UNSIGNED_BYTE_MASK) }
+}
 private val canonicalStem = Regex("cursor-[a-f0-9]{64}")
 
 internal data class CanonicalExpertShareProof(
@@ -156,23 +169,26 @@ internal class CanonicalExpertShareReader(
     suspend fun read(
         projection: String,
         creator: ExpertSourceCreator,
-        force: Boolean
+        force: Boolean,
+        current: suspend () -> Boolean = { true }
     ): CanonicalExpertShareProof? = serialized.withLock {
+        if (!currentBoundary(current)) return@withLock null
         val key = ShareCacheKey(projection, creator)
         if (!force) proofs.get(key)?.takeIf { fresh(it.at) }?.let { return@withLock it.proof }
         if (force) proofs.remove(key)
-        currentCoroutineContext().ensureActive()
+        if (!currentBoundary(current)) return@withLock null
         val publicIndex = currentIndex(force)
-        val result = publicIndex?.let { shareReadOrNull { readExactPair(it, creator, force) } }
-        currentCoroutineContext().ensureActive()
+        val result = publicIndex?.let { shareReadOrNull { readExactPair(it, creator, force, current) } }
+        if (!currentBoundary(current)) return@withLock null
         proofs.put(key, TimedShare(clock(), result))
         result
     }
 
-    private fun readExactPair(
+    private suspend fun readExactPair(
         publicIndex: JSONObject,
         creator: ExpertSourceCreator,
-        force: Boolean
+        force: Boolean,
+        current: suspend () -> Boolean
     ): CanonicalExpertShareProof? {
         val id = creator.publicationId
         val digest = creator.digest
@@ -181,18 +197,38 @@ internal class CanonicalExpertShareReader(
         )
         // This only skips obvious absences. A digest match is NOT an identity proof.
         if (!hasPublicPngCandidate(publicIndex, digest)) return null
-        val raw =
+        // Render admits this route and the selected creator alias route
+        // through the same one-slot backend gate. Hold the process-wide
+        // client gate only for this HTTP invocation, never GitHub reads.
+        val raw = serializedExpertCreatorRequest({ current() }) {
             readText(
                 SHARE_ORIGIN + SHARE_PROOF + id + "/" + digest,
                 MAX_PROOF_BYTES,
                 setOf("application/json")
             )
+        }
+        if (!currentBoundary(current)) return null
         val proof = decodeCanonicalExpertShareProof(JSONObject(raw), id, digest)
-        val assets = verifiedPublicShareAssets(publicIndex, proof)
-        val verified = proof.creator == creator && assets != null && exactPageExists(proof)
+        val assets = verifiedPublicShareAssets(publicIndex, proof) ?: return null
+        if (proof.creator != creator || !currentBoundary(current)) return null
+        if (!exactPageExists(proof) || !currentBoundary(current)) return null
         // On a tap only, prove both named assets remain uploaded to this canonical release.
-        val present = verified && (!force || assets.orEmpty().all(::releaseAssetExists))
-        return proof.takeIf { present }
+        // A hidden/expired witness must not start the next HTTP request even
+        // when the preceding response was valid.
+        if (force) {
+            for (asset in assets) {
+                if (!currentBoundary(current)) return null
+                if (!releaseAssetExists(asset) || !currentBoundary(current)) return null
+            }
+        }
+        return proof
+    }
+
+    private suspend fun currentBoundary(current: suspend () -> Boolean): Boolean {
+        currentCoroutineContext().ensureActive()
+        val authorized = current()
+        currentCoroutineContext().ensureActive()
+        return authorized
     }
 
     private fun exactPageExists(proof: CanonicalExpertShareProof): Boolean {

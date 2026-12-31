@@ -13,11 +13,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -31,31 +26,18 @@ import com.alroy.pointify.community.CommunityCursorActions
 import com.alroy.pointify.community.CommunityGalleryTile
 import com.alroy.pointify.community.firebase.ExpertGuestCredit
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-private const val CREATOR_PROOF_CACHE_SIZE = 64
 private const val THUMBNAIL_CACHE_SIZE = 8
 private const val DETAIL_CACHE_SIZE = 4
 private const val THUMBNAIL_MAX_SOURCE_SIDE = 512
 private const val THUMBNAIL_TARGET_SIDE = 128
 
 /** Per visible catalog snapshot; no disk cache or fetch for offscreen catalog entries. */
-internal class ExpertGuestThumbnails(
-    private val client: ExpertGuestSource,
-    scope: CoroutineScope? = null
-) {
-    private val creatorProofs = ExpertCreatorProofCache(scope, client)
-    val creatorSnapshot: Int get() = client.creatorSnapshot
+internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     private val cache = LruCache<ExpertGuestRecipe, Bitmap>(THUMBNAIL_CACHE_SIZE)
     private val active = Semaphore(2)
     private val shareChecks = Semaphore(2)
@@ -78,11 +60,14 @@ internal class ExpertGuestThumbnails(
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? =
         active.withPermit { client.credit(record) }
 
-    // Independent bounded proof work; never stalls image decoding on a waking server.
-    suspend fun creatorProof(
-        record: ExpertGuestRecipe,
-        snapshot: Int = creatorSnapshot
-    ): ExpertSourceCreator? = creatorProofs.getForSnapshot(record, snapshot)
+    // Creator requests have their own single-flight snapshot cache and
+    // serialization. Never hold the artwork decoder/download permits.
+    val creatorProofRevision: Long get() = client.creatorProofRevision
+    val creatorReconciliationEpoch: Long get() = client.creatorReconciliationEpoch
+    fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
+        client.creatorProofCurrent(record, revision)
+    suspend fun creatorProof(record: ExpertGuestRecipe): ExpertCreatorReceipt? =
+        client.creatorProof(record)
 
     val canonicalShareEnabled: Boolean get() = client.canonicalShareEnabled
 
@@ -138,97 +123,6 @@ internal fun decodeGuestThumbnail(bytes: ByteArray): Bitmap {
     return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
 }
 
-/** Positive proof is scoped to the exact current catalog revision, never persisted. */
-internal class ExpertCreatorProofCache(
-    private val scope: CoroutineScope?,
-    private val client: ExpertGuestSource
-) {
-    private data class Key(val revision: Int, val record: ExpertGuestRecipe)
-    private class Flight(val work: Deferred<Result<ExpertSourceCreator?>>, var waiters: Int = 0)
-
-    private val gate = Mutex()
-    private val demand = Semaphore(8)
-    private val permits = Semaphore(2)
-    private val positive = LinkedHashMap<Key, ExpertSourceCreator>()
-    private val inFlight = mutableMapOf<Key, Flight>()
-
-    suspend fun get(record: ExpertGuestRecipe): ExpertSourceCreator? =
-        getForSnapshot(record, client.creatorSnapshot)
-
-    // Capture before queueing so delayed callers cannot invalidate newer snapshots.
-    internal suspend fun getForSnapshot(
-        record: ExpertGuestRecipe,
-        revision: Int
-    ): ExpertSourceCreator? = demand.withPermit {
-        val key = Key(revision, record)
-        if (scope == null) return@withPermit lookup(key)
-        val flight = gate.withLock {
-            if (client.creatorSnapshot != key.revision) return@withPermit null
-            positive.keys.removeAll { it.revision != key.revision }
-            val stale = inFlight.filterKeys { it.revision != key.revision }
-            stale.values.forEach { it.work.cancel() }
-            inFlight.keys.removeAll(stale.keys)
-            positive[key]?.let { return@withPermit it }
-            val shared = inFlight[key] ?: Flight(
-                scope.async(start = CoroutineStart.LAZY) { guestRead { lookup(key) } }
-            ).also { inFlight[key] = it }
-            shared.waiters++
-            shared.work.start()
-            shared
-        }
-        try {
-            val proof = flight.work.await().getOrThrow()
-            gate.withLock {
-                if (client.creatorSnapshot != key.revision) return@withLock null
-                if (proof != null) {
-                    positive[key] = proof
-                    if (positive.size >
-                        CREATOR_PROOF_CACHE_SIZE
-                    ) {
-                        positive.remove(positive.keys.first())
-                    }
-                }
-                proof
-            }
-        } finally {
-            withContext(NonCancellable) {
-                gate.withLock {
-                    flight.waiters--
-                    // An older cancelled request must not remove its replacement.
-                    if (flight.waiters == 0 && inFlight[key] === flight) {
-                        inFlight.remove(key)
-                        flight.work.cancel()
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun lookup(key: Key): ExpertSourceCreator? = permits.withPermit {
-        if (client.creatorSnapshot != key.revision) return@withPermit null
-        client.creatorProof(key.record)?.takeIf {
-            client.creatorSnapshot == key.revision && it.matches(key.record.id, key.record.digest)
-        }
-    }
-}
-
-/** A changed record or catalog revision synchronously clears stale UI proof. */
-@Composable
-internal fun rememberExpertCreatorProof(
-    thumbnails: ExpertGuestThumbnails,
-    record: ExpertGuestRecipe,
-    snapshot: Int,
-    requested: Boolean
-): Result<ExpertSourceCreator?>? {
-    var proof by remember(thumbnails, record, snapshot, requested) {
-        mutableStateOf<Result<ExpertSourceCreator?>?>(null)
-    }
-    LaunchedEffect(thumbnails, record, snapshot, requested) {
-        if (requested) proof = guestRead { thumbnails.creatorProof(record, snapshot) }
-    }
-    return proof
-}
-
 @Composable
 internal fun ExpertGuestImageTile(
     label: String,
@@ -237,18 +131,14 @@ internal fun ExpertGuestImageTile(
     share: (() -> Unit)?,
     favorite: ExpertImageFavoriteAction? = null,
     creator: String? = null,
-    creatorPending: Boolean = false,
+    creatorAvailability: ExpertCreatorAvailability = ExpertCreatorAvailability.Unknown,
     showAiBadge: Boolean = true,
     star: (@Composable () -> Unit)? = null
 ) {
     val verified = thumbnail?.isSuccess == true
     CommunityGalleryTile(
         title = label,
-        creator = if (creatorPending && verified) {
-            stringResource(R.string.expert_creator_verifying)
-        } else {
-            verifiedExpertCreatorLabel(creator, verified)
-        },
+        creator = verifiedExpertCreatorLabel(creator, verified, creatorAvailability),
         onClick = open,
         clickModifier = Modifier.semantics {
             contentDescription = label
@@ -298,10 +188,20 @@ internal fun ExpertGuestImageTile(
     )
 }
 
+internal enum class ExpertCreatorAvailability { Unknown, Loading, Unavailable }
+
 @Composable
-internal fun verifiedExpertCreatorLabel(creator: String?, mediaVerified: Boolean): String =
-    creator?.takeIf { mediaVerified && it.isNotBlank() }
-        ?: stringResource(com.alroy.pointify.community.R.string.community_creator_unknown)
+internal fun verifiedExpertCreatorLabel(
+    creator: String?,
+    mediaVerified: Boolean,
+    availability: ExpertCreatorAvailability = ExpertCreatorAvailability.Unknown
+): String = creator?.takeIf { mediaVerified && it.isNotBlank() } ?: stringResource(
+    when {
+        mediaVerified && availability == ExpertCreatorAvailability.Loading -> R.string.expert_v2_creator_loading
+        mediaVerified && availability == ExpertCreatorAvailability.Unavailable -> R.string.expert_v2_creator_unavailable
+        else -> com.alroy.pointify.community.R.string.community_creator_unknown
+    }
+)
 
 @Composable
 private fun ExpertThumbnail(thumbnail: Result<Bitmap>?) {

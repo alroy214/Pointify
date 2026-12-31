@@ -70,11 +70,14 @@ internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (th
 internal interface ExpertGuestSource {
     val canShare: Boolean
     val canonicalShareEnabled: Boolean get() = false
+    val creatorProofRevision: Long get() = 0L
+    val creatorReconciliationEpoch: Long get() = 0L
+    fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
+        creatorProofRevision == revision
     suspend fun recent(): List<ExpertGuestRecipe>
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
-    val creatorSnapshot: Int get() = 0
-    suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? = null
+    suspend fun creatorProof(record: ExpertGuestRecipe): ExpertCreatorReceipt? = null
     fun canonicalShareProjection(record: ExpertGuestRecipe): String? = null
     fun cachedCanonicalShare(
         record: ExpertGuestRecipe,
@@ -96,25 +99,67 @@ private class HostedExpertGuestSource(private val client: ExpertRecipePublicatio
     override fun publicMediaLink(record: ExpertGuestRecipe) = client.publicMediaLink(record)
 }
 
-internal class FirestoreExpertGuestSource(override val canonicalShareEnabled: Boolean = false) :
-    ExpertGuestSource {
+internal class FirestoreExpertGuestSource(
+    override val canonicalShareEnabled: Boolean = false,
+    scope: CoroutineScope? = null
+) : ExpertGuestSource {
     override val canShare = false
     private var active: Map<ExpertGuestRecipe, String> = emptyMap()
-    private var proofRevision by mutableStateOf(0)
+    override var creatorProofRevision by mutableStateOf(0L)
+        private set
+    private val creatorMemo = scope?.let { ExpertCreatorProofMemo(it) }
     private val shareReader by lazy { CanonicalExpertShareReader() }
-    override val creatorSnapshot: Int get() = proofRevision
+    private var creatorSnapshotValid by mutableStateOf(false)
+    val creatorProofReady: Boolean get() = creatorSnapshotValid
+    private var snapshotRequest = 0L
+    override var creatorReconciliationEpoch by mutableStateOf(0L)
+        private set
+    private var creatorForegroundActive by mutableStateOf(true)
 
-    private fun replaceActive(next: Map<ExpertGuestRecipe, String>, reprove: Boolean = false) {
-        if (reprove || active != next) {
-            active = next
-            proofRevision++
+    // Foreground proof lifetime is separate from the cached public media.
+    fun setCreatorForeground(foreground: Boolean) {
+        if (creatorForegroundActive == foreground) return
+        creatorForegroundActive = foreground
+        if (!foreground) {
+            creatorProofRevision++
+            creatorMemo?.invalidate(creatorProofRevision)
         }
     }
 
-    override suspend fun recent(): List<ExpertGuestRecipe> = recentIf { true }
+    private fun invalidateProofSnapshot() {
+        creatorSnapshotValid = false
+        creatorProofRevision++
+        creatorMemo?.invalidate(creatorProofRevision)
+    }
 
-    suspend fun recentIf(reprove: Boolean = false, accept: () -> Boolean): List<ExpertGuestRecipe> =
-        coroutineScope {
+    private fun beginProofRefresh(invalidateBefore: Boolean): Long {
+        if (invalidateBefore) invalidateProofSnapshot()
+        return ++snapshotRequest
+    }
+
+    private fun replaceSnapshot(records: Map<ExpertGuestRecipe, String>, expected: Long) {
+        check(expected == snapshotRequest)
+        // An equal quiet revalidation preserves a still-valid exact opaque
+        // map; changed identities, prior failure, or explicit refresh cannot.
+        if (creatorSnapshotValid && active != records) invalidateProofSnapshot()
+        active = records
+        creatorSnapshotValid = true
+        creatorReconciliationEpoch++
+    }
+
+    private fun failProofRefresh(expected: Long) {
+        if (expected == snapshotRequest && creatorSnapshotValid) invalidateProofSnapshot()
+    }
+
+    override fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
+        creatorForegroundActive && creatorSnapshotValid && creatorProofRevision == revision && record in active
+
+    override suspend fun recent(): List<ExpertGuestRecipe> = recentIf(accept = { true })
+
+    suspend fun recentIf(accept: () -> Boolean, invalidateBefore: Boolean = true): List<ExpertGuestRecipe> = coroutineScope {
+        val request = beginProofRefresh(invalidateBefore)
+        var complete = false
+        try {
             val candidates = readExpertGuestCandidates()
             val visible = candidates.chunked(4).flatMap { group ->
                 group.map { opaqueId ->
@@ -132,74 +177,111 @@ internal class FirestoreExpertGuestSource(override val canonicalShareEnabled: Bo
             check(records.map { it.first.id }.toSet().size == records.size)
             currentCoroutineContext().ensureActive()
             check(accept())
-            replaceActive(records.toMap(), reprove)
+            replaceSnapshot(records.toMap(), request)
+            complete = true
             records.map { it.first }
+        } finally {
+            if (!complete) failProofRefresh(request)
         }
+    }
 
     suspend fun page(cursor: String?, acceptNext: (String) -> Boolean = { true }): ExpertImagePage =
         coroutineScope {
+            val request = if (cursor == null) beginProofRefresh(true) else snapshotRequest
+            check(cursor == null || creatorSnapshotValid)
             val page = readExpertGuestImagePage(cursor)
             require(page.next?.let(acceptNext) != false)
             val records = resolveExpertGuestPageAssets(page.ids)
             val prior = if (cursor == null) emptyMap() else active
             require(records.none { (recipe, _) -> prior.keys.any { it.id == recipe.id } })
             currentCoroutineContext().ensureActive()
-            replaceActive(prior + records)
+            check(request == snapshotRequest)
+            if (cursor == null) replaceSnapshot(prior + records, request)
+            else {
+                check(creatorSnapshotValid)
+                active = prior + records
+            }
             ExpertImagePage(records.map { it.first }, page.next)
         }
 
     /** Stage the complete previously loaded window before replacing the active exact records. */
     suspend fun refreshPages(
         count: Int,
-        reprove: Boolean = false,
-        accept: () -> Boolean = { true }
+        accept: () -> Boolean = { true },
+        invalidateBefore: Boolean = true
     ): ExpertImageWindow {
-        val staged = FirestoreExpertGuestSource()
-        val usedCursors = mutableSetOf<String>()
-        val records = mutableListOf<ExpertGuestRecipe>()
-        var cursor: String? = null
-        var pages = 0
-        do {
-            cursor?.let { require(usedCursors.add(it)) }
-            val page = staged.page(cursor) { it !in usedCursors }
-            records += page.records
-            cursor = page.next
-            pages++
-        } while (cursor != null && pages < count)
-        currentCoroutineContext().ensureActive()
-        check(accept())
-        replaceActive(staged.active, reprove)
-        return ExpertImageWindow(records, cursor, pages, usedCursors)
+        val request = beginProofRefresh(invalidateBefore)
+        var complete = false
+        try {
+            val staged = FirestoreExpertGuestSource()
+            val usedCursors = mutableSetOf<String>()
+            val records = mutableListOf<ExpertGuestRecipe>()
+            var cursor: String? = null
+            var pages = 0
+            do {
+                cursor?.let { require(usedCursors.add(it)) }
+                val page = staged.page(cursor) { it !in usedCursors }
+                records += page.records
+                cursor = page.next
+                pages++
+            } while (cursor != null && pages < count)
+            currentCoroutineContext().ensureActive()
+            check(accept())
+            replaceSnapshot(staged.active, request)
+            complete = true
+            return ExpertImageWindow(records, cursor, pages, usedCursors)
+        } finally {
+            if (!complete) failProofRefresh(request)
+        }
     }
 
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
 
-    override suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
-        exactActiveExpertCreator(
-            record.mime,
-            record.id,
-            record.digest,
-            { active[record] }
-        ) { id, digest ->
-            withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
+    override suspend fun creatorProof(record: ExpertGuestRecipe): ExpertCreatorReceipt? {
+        val expected = creatorProofRevision
+        val projection = active[record] ?: return null
+        val current = { creatorProofCurrent(record, expected) && active[record] == projection }
+        val lookup: suspend () -> ExpertSourceCreator? = {
+            exactActiveExpertCreator(
+                record.mime,
+                record.id,
+                record.digest,
+                { active[record].takeIf { current() } }
+            ) { id, digest ->
+                serializedExpertCreatorRequest({ current() }) {
+                    withContext(Dispatchers.IO) { PublicCreatorClient().expertSourceCreator(id, digest) }
+                }
+            }
         }
+        val memo = creatorMemo
+        return if (memo != null) memo.resolve(record, projection, expected, current, lookup)
+        else if (current()) {
+            val proofStarted = android.os.SystemClock.elapsedRealtime()
+            lookup()?.takeIf { current() }?.let {
+                ExpertCreatorReceipt(it, proofStarted + CREATOR_PROOF_FRESH_MS)
+            }
+        } else null
+    }
+
+    // The existing canonical-link action remains opt-in and must be bound
+    // to an exact, unexpired creator witness, including on a stale click.
+    private fun freshShareCreator(record: ExpertGuestRecipe): ExpertCreatorReceipt? {
+        if (!canonicalShareEnabled || !creatorProofCurrent(record, creatorProofRevision)) return null
+        val projection = active[record] ?: return null
+        return creatorMemo?.freshReceipt(record, projection, creatorProofRevision)
+    }
 
     override fun canonicalShareProjection(record: ExpertGuestRecipe): String? =
-        if (canonicalShareEnabled) {
-            canonicalShareSnapshotProjection(
-                active[record],
-                creatorSnapshot
-            )
-        } else {
-            null
+        freshShareCreator(record)?.let { receipt ->
+            canonicalShareSnapshotProjection(active[record], creatorProofRevision, receipt.expiresAt)
         }
 
     override fun cachedCanonicalShare(
         record: ExpertGuestRecipe,
         creator: ExpertSourceCreator
     ): CanonicalExpertShareProof? = canonicalShareProjection(record)?.takeIf {
-        creator.matches(record.id, record.digest)
+        freshShareCreator(record)?.proof == creator && creator.matches(record.id, record.digest)
     }?.let { shareReader.cached(it, creator) }
 
     override suspend fun canonicalShare(
@@ -208,10 +290,19 @@ internal class FirestoreExpertGuestSource(override val canonicalShareEnabled: Bo
         refresh: Boolean
     ): CanonicalExpertShareProof? {
         val projection = canonicalShareProjection(record)?.takeIf {
-            creator.matches(record.id, record.digest)
+            freshShareCreator(record)?.proof == creator && creator.matches(record.id, record.digest)
         } ?: return null
         return exactActiveCanonicalExpertShare(record, { canonicalShareProjection(record) }) {
-            withContext(Dispatchers.IO) { shareReader.read(projection, creator, refresh) }
+            withContext(Dispatchers.IO) {
+                shareReader.read(projection, creator, refresh) {
+                    // The reader runs on IO, but its admission predicate must
+                    // observe the current visible session on the source's UI thread.
+                    withContext(Dispatchers.Main.immediate) {
+                        canonicalShareProjection(record) == projection &&
+                            freshShareCreator(record)?.proof == creator
+                    }
+                }
+            }
         }
     }
 
@@ -225,7 +316,7 @@ internal class ExpertGuestFeed(
     private val scope: CoroutineScope,
     val images: ExpertImagePager? = null
 ) {
-    val thumbnails = client?.let { ExpertGuestThumbnails(it, scope) }
+    val thumbnails = client?.let(::ExpertGuestThumbnails)
     var refreshing by mutableStateOf(false)
         private set
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
@@ -243,6 +334,11 @@ internal class ExpertGuestFeed(
         visibleMotion = motion
     }
 
+    fun setCreatorForeground(foreground: Boolean) {
+        (client as? FirestoreExpertGuestSource)?.setCreatorForeground(foreground)
+        images?.source?.setCreatorForeground(foreground)
+    }
+
     suspend fun reconcileVisible() {
         val motion = visibleMotion ?: return
         if (motion == CommunityMotion.IMAGES && images != null) {
@@ -258,13 +354,8 @@ internal class ExpertGuestFeed(
         val expected = generation
         val accept = { visibleMotion == motion && generation == expected && !refreshing }
         val result = guestRead {
-            if (active is FirestoreExpertGuestSource) {
-                active.recentIf(
-                    accept = accept
-                )
-            } else {
-                active.recent()
-            }
+            if (active is FirestoreExpertGuestSource) active.recentIf(accept, invalidateBefore = false)
+            else active.recent()
         }
         if (accept() && result != recent) {
             invalidAnimations = emptySet()
@@ -274,7 +365,8 @@ internal class ExpertGuestFeed(
 
     fun load(wantedRevision: Int, force: Boolean = false) {
         val active = client ?: return
-        if (revision == wantedRevision && (!force || refreshing)) return
+        val proofReady = (active as? FirestoreExpertGuestSource)?.creatorProofReady != false
+        if (revision == wantedRevision && (refreshing || (!force && proofReady))) return
         pending?.cancel()
         revision = wantedRevision
         val requestGeneration = ++generation
@@ -283,7 +375,7 @@ internal class ExpertGuestFeed(
             try {
                 val loaded = guestRead {
                     if (active is FirestoreExpertGuestSource) {
-                        active.recentIf(reprove = force) { generation == requestGeneration }
+                        active.recentIf(accept = { generation == requestGeneration })
                     } else {
                         active.recent()
                     }
@@ -317,7 +409,7 @@ internal fun rememberExpertGuestFeed(
     }
     return remember(origin, firestoreEnabled, imagePagingEnabled, canonicalShareEnabled, scope) {
         val source = if (firestoreEnabled) {
-            FirestoreExpertGuestSource(canonicalShareEnabled)
+            FirestoreExpertGuestSource(canonicalShareEnabled, scope)
         } else {
             origin?.let { candidate ->
                 runCatching {
@@ -554,15 +646,7 @@ private fun GuestPngCard(
             value = guestRead { thumbnails.credit(item) }.getOrNull()
         }
     }
-    val context = LocalContext.current
-    val proofEnabled = remember(context) {
-        loadPreviewCommunityConfig(context)?.expertCreatorSourceAliasEnabled == true
-    }
-    val creatorSnapshot = thumbnails.creatorSnapshot
-    val proofRequested = proofEnabled && visible && thumbnail?.isSuccess == true
-    val creatorProof = rememberExpertCreatorProof(thumbnails, item, creatorSnapshot, proofRequested)
-    val verifiedCreator = creatorProof?.getOrNull()?.takeIf { it.matches(item.id, item.digest) }
-    val creatorName = verifiedCreator?.name
+    val creator = rememberExpertCreatorPresentation(thumbnails, item, thumbnail?.isSuccess == true, visible)
     ExpertGuestImageTile(
         label = verifiedExpertPngTitle(
             item.mime,
@@ -570,14 +654,14 @@ private fun GuestPngCard(
             thumbnail?.isSuccess == true,
             credit?.title ?: item.publicTitle
         ) ?: stringResource(R.string.expert_v2_card_png, index + 1),
-        creator = creatorName ?: credit?.creator,
-        creatorPending = proofRequested && creatorProof == null && credit?.creator == null,
+        creator = creator.proof?.name ?: credit?.creator,
+        creatorAvailability = creator.availability,
         thumbnail = thumbnail,
         open = open,
         share = share ?: rememberCanonicalExpertShare(
             thumbnails,
             item,
-            verifiedCreator,
+            creator.proof,
             visible && thumbnail?.isSuccess == true
         ),
         favorite = favorites.action(item, thumbnails),

@@ -50,7 +50,7 @@ internal fun rememberCommunitySessionFeed(state: NativeHostState): ExpertGuestFe
     }
 }
 
-private const val COMMUNITY_RECONCILE_INTERVAL_MS = 120_000L
+private const val COMMUNITY_RECONCILE_INTERVAL_MS = CREATOR_PROOF_FRESH_MS
 private const val COMMUNITY_RECONCILE_TIMEOUT_MS = 25_000L
 
 @Composable
@@ -59,6 +59,21 @@ internal fun MountCommunityForegroundReconciliation(
     expertFeed: ExpertGuestFeed
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, expertFeed) {
+        expertFeed.setCreatorForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> expertFeed.setCreatorForeground(true)
+                Lifecycle.Event.ON_STOP -> expertFeed.setCreatorForeground(false)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            expertFeed.setCreatorForeground(false)
+        }
+    }
     // Only one delayed, bounded foreground pass. Resume never triggers an immediate reload.
     val networkValidated = rememberValidatedNetwork(LocalContext.current)
     LaunchedEffect(lifecycle, state, expertFeed, networkValidated) {

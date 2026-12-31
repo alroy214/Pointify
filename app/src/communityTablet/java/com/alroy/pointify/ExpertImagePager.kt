@@ -35,8 +35,8 @@ internal class ExpertImagePager(
     private val scope: CoroutineScope,
     canonicalShareEnabled: Boolean = false
 ) {
-    val source = FirestoreExpertGuestSource(canonicalShareEnabled)
-    val thumbnails = ExpertGuestThumbnails(source, scope)
+    val source = FirestoreExpertGuestSource(canonicalShareEnabled, scope)
+    val thumbnails = ExpertGuestThumbnails(source)
     var refreshing by mutableStateOf(false)
         private set
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
@@ -59,8 +59,7 @@ internal class ExpertImagePager(
         if (!readyForQuietRead() || !visible()) return
         val expected = generation
         val accept = { expected == generation && !refreshing && !olderLoading && visible() }
-        val result =
-            guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept = accept) }
+        val result = guestRead { source.refreshPages(loadedPages.coerceAtLeast(1), accept, invalidateBefore = false) }
         if (accept()) applyQuietResult(result)
     }
 
@@ -89,7 +88,7 @@ internal class ExpertImagePager(
     }
 
     fun refresh(wantedRevision: Int, force: Boolean = false) {
-        if (loadedRevision == wantedRevision && (!force || refreshing)) return
+        if (loadedRevision == wantedRevision && (refreshing || (!force && source.creatorProofReady))) return
         request?.cancel()
         val requestGeneration = ++generation
         loadedRevision = wantedRevision
@@ -99,9 +98,9 @@ internal class ExpertImagePager(
         request = scope.launch {
             try {
                 val result = guestRead {
-                    source.refreshPages(loadedPages.coerceAtLeast(1), reprove = force) {
+                    source.refreshPages(loadedPages.coerceAtLeast(1), accept = {
                         requestGeneration == generation
-                    }
+                    })
                 }
                 if (requestGeneration != generation) return@launch
                 val loaded = result.map { window ->

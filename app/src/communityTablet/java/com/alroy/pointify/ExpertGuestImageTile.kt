@@ -59,9 +59,14 @@ internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? =
         active.withPermit { client.credit(record) }
 
-    // No persistent creator cache: each visible composition, and the detail view, re-proves source identity.
-    suspend fun creatorProof(record: ExpertGuestRecipe): ExpertSourceCreator? =
-        active.withPermit { client.creatorProof(record) }
+    // Creator requests have their own single-flight snapshot cache and
+    // serialization. Never hold the artwork decoder/download permits.
+    val creatorProofRevision: Long get() = client.creatorProofRevision
+    val creatorReconciliationEpoch: Long get() = client.creatorReconciliationEpoch
+    fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
+        client.creatorProofCurrent(record, revision)
+    suspend fun creatorProof(record: ExpertGuestRecipe): ExpertCreatorReceipt? =
+        client.creatorProof(record)
 
     suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {
         require(record.mime == "image/png")
@@ -105,13 +110,14 @@ internal fun ExpertGuestImageTile(
     share: (() -> Unit)?,
     favorite: ExpertImageFavoriteAction? = null,
     creator: String? = null,
+    creatorAvailability: ExpertCreatorAvailability = ExpertCreatorAvailability.Unknown,
     showAiBadge: Boolean = true,
     star: (@Composable () -> Unit)? = null
 ) {
     val verified = thumbnail?.isSuccess == true
     CommunityGalleryTile(
         title = label,
-        creator = verifiedExpertCreatorLabel(creator, verified),
+        creator = verifiedExpertCreatorLabel(creator, verified, creatorAvailability),
         onClick = open,
         clickModifier = Modifier.semantics {
             contentDescription = label
@@ -161,10 +167,20 @@ internal fun ExpertGuestImageTile(
     )
 }
 
+internal enum class ExpertCreatorAvailability { Unknown, Loading, Unavailable }
+
 @Composable
-internal fun verifiedExpertCreatorLabel(creator: String?, mediaVerified: Boolean): String =
-    creator?.takeIf { mediaVerified && it.isNotBlank() }
-        ?: stringResource(com.alroy.pointify.community.R.string.community_creator_unknown)
+internal fun verifiedExpertCreatorLabel(
+    creator: String?,
+    mediaVerified: Boolean,
+    availability: ExpertCreatorAvailability = ExpertCreatorAvailability.Unknown
+): String = creator?.takeIf { mediaVerified && it.isNotBlank() } ?: stringResource(
+    when {
+        mediaVerified && availability == ExpertCreatorAvailability.Loading -> R.string.expert_v2_creator_loading
+        mediaVerified && availability == ExpertCreatorAvailability.Unavailable -> R.string.expert_v2_creator_unavailable
+        else -> com.alroy.pointify.community.R.string.community_creator_unknown
+    }
+)
 
 @Composable
 private fun ExpertThumbnail(thumbnail: Result<Bitmap>?) {

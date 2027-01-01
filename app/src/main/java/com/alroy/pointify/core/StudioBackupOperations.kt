@@ -73,6 +73,10 @@ internal class StudioBackupOperations(context: Context) {
         }
     }
 
+    /** Read-only comparison using the same bounded decoder as backup restore. */
+    internal fun accountContentComparator(archive: StudioBackupArchive): AccountContentComparator =
+        AccountContentComparator(archive.images, images::exportBytes, images::normalizedPng)
+
     suspend fun copyAccountDesign(
         archive: StudioBackupArchive,
         key: String,
@@ -80,10 +84,17 @@ internal class StudioBackupOperations(context: Context) {
     ): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         check(authorized())
         val state = store.states.first()
-        val linked = state.linkedAccountCopy(key)
-        if (linked != null) return@withContext true
         val source = archive.metadata.saved.single()
-        if (state.hasUnlinkedAccountCandidate(source)) return@withContext false
+        val comparator = accountContentComparator(archive)
+        if (state.linkedAccountCopy(key) != null) {
+            return@withContext comparator.linkedCopyAlreadyPresent(state, key, source)
+        }
+        if (comparator.presence(state, key, source) !=
+            AccountContentPresence.Missing ||
+            state.hasUnlinkedAccountCandidate(source)
+        ) {
+            return@withContext false
+        }
         restoreLinkedCopy(archive, key, authorized)
         true
     }
@@ -103,7 +114,12 @@ internal class StudioBackupOperations(context: Context) {
                 store.change { current ->
                     check(
                         authorized() && current.linkedAccountCopy(key) == null &&
-                            !current.hasUnlinkedAccountCandidate(archive.metadata.saved.single())
+                            !current.hasUnlinkedAccountCandidate(archive.metadata.saved.single()) &&
+                            accountContentComparator(archive).presence(
+                                current,
+                                key,
+                                archive.metadata.saved.single()
+                            ) == AccountContentPresence.Missing
                     )
                     val next = transform(current)
                     val saved = next.saved.drop(current.saved.size).single()

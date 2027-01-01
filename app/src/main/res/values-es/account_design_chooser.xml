@@ -15,4 +15,6 @@
     <string name="account_design_remove_account_confirm">¿Quitar los diseños seleccionados de tu cuenta? Los diseños del dispositivo se conservarán.</string>
     <string name="account_design_remove_unavailable">No se puede quitar hasta verificar la cuenta y el dispositivo.</string>
     <string name="account_design_remove_failed">La cuenta cambió o no se pudo verificar la eliminación. Actualiza e inténtalo de nuevo.</string>
+    <string name="account_design_equivalent">Mismo diseño en el dispositivo</string>
+    <string name="account_design_similar_changed">Diseño similar distinto; revisar en el dispositivo</string>
 </resources>

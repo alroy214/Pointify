@@ -15,4 +15,6 @@
     <string name="account_design_remove_account_confirm">להסיר את העיצובים שנבחרו מהחשבון? העיצובים שבמכשיר יישארו.</string>
     <string name="account_design_remove_unavailable">לא ניתן להסיר לפני אימות מצב החשבון והמכשיר.</string>
     <string name="account_design_remove_failed">החשבון השתנה או שההסרה לא אומתה. יש לרענן ולנסות שוב.</string>
+    <string name="account_design_equivalent">אותו עיצוב במכשיר</string>
+    <string name="account_design_similar_changed">עיצוב דומה שונה; לבדוק במכשיר</string>
 </resources>

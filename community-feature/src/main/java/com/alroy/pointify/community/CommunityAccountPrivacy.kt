@@ -1,6 +1,7 @@
 package com.alroy.pointify.community
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +31,7 @@ private sealed interface PrivacyReview {
 }
 
 @Composable
-internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGateway) {
+internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGateway, compact: Boolean = false) {
     val state by gateway.state.collectAsState()
     var review by remember(gateway) { mutableStateOf<PrivacyReview?>(null) }
     var running by remember(gateway) { mutableStateOf(false) }
@@ -59,16 +60,23 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
                     }
                 },
                 enabled = !running,
-                modifier = Modifier.testTag("account-privacy-check"),
-            ) { Text(stringResource(R.string.account_privacy_check)) }
+                modifier = Modifier.testTag("account-privacy-check").accountRowWidth(compact),
+            ) { Text(stringResource(R.string.account_privacy_check), Modifier.accountRowWidth(compact)) }
         }
         state.visibility?.let { current ->
             val action = visibilityLabel(current.hidden, gateway.shapeVisibilityOnly)
-            OutlinedButton(
-                onClick = { begin(PrivacyReview.Visibility(current)) },
-                enabled = !running && state.erasure != CommunityErasureState.Received,
-                modifier = Modifier.testTag("account-privacy-visibility"),
-            ) { Text(stringResource(action)) }
+            val enabled = !running && state.erasure != CommunityErasureState.Received
+            val onClick = { begin(PrivacyReview.Visibility(current)) }
+            if (compact) {
+                AccountActionRow(
+                    stringResource(action), onClick, Modifier.testTag("account-privacy-visibility"), enabled,
+                )
+            } else {
+                OutlinedButton(
+                    onClick = onClick, enabled = enabled,
+                    modifier = Modifier.testTag("account-privacy-visibility"),
+                ) { Text(stringResource(action)) }
+            }
         }
         when (state.erasure) {
             CommunityErasureState.Unavailable, CommunityErasureState.Ready -> {
@@ -93,10 +101,11 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
                             }
                         },
                         enabled = !running,
-                        modifier = Modifier.testTag("account-privacy-delete"),
+                        modifier = Modifier.testTag("account-privacy-delete").accountRowWidth(compact),
                     ) {
                         Text(
                             stringResource(R.string.account_privacy_delete),
+                            modifier = Modifier.accountRowWidth(compact),
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -137,6 +146,8 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
         )
     }
 }
+
+private fun Modifier.accountRowWidth(compact: Boolean): Modifier = if (compact) fillMaxWidth() else this
 
 private fun PrivacyReview.isCurrent(state: CommunityAccountPrivacyState): Boolean =
     when (this) {

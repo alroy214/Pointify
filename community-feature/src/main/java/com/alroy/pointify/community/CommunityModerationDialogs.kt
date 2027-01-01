@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
+val LocalCommunityModerationDialogsEnabled = compositionLocalOf { true }
+
 @Composable
 fun CommunityModerationDialogs(
     controller: CommunityModerationController,
@@ -32,6 +35,7 @@ fun CommunityModerationDialogs(
     detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
     detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
+    if (!LocalCommunityModerationDialogsEnabled.current) return
     val state by controller.state.collectAsState()
     when {
         state.busy -> AlertDialog(

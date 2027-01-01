@@ -309,7 +309,6 @@ private fun ExpertDetailArtwork(
             appliesToCursor = false,
             hotspotX = record.hotspotX.toFloat(),
             hotspotY = record.hotspotY.toFloat(),
-            compactCard = true,
             cycleLabel = true
         ) { motion ->
             CommunityPreviewFrame(Modifier) {

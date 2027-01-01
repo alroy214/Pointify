@@ -63,7 +63,6 @@ internal fun Hero(
     tryAction: (@Composable () -> Unit)? = null,
     verifiedGenerated: Boolean = false,
     cardModifier: Modifier = Modifier,
-    compactMotionCard: Boolean = false,
     footer: @Composable () -> Unit = {}
 ) {
     Card(
@@ -91,7 +90,7 @@ internal fun Hero(
                 headerActions()
                 tryAction?.invoke()
             }
-            PointerImagePreviews(d, images, wide, compactMotionCard)
+            PointerImagePreviews(d, images, wide)
             Text(
                 pointerSizeSummary(d, images, verifiedGenerated),
                 Modifier.padding(horizontal = 6.dp).then(
@@ -132,12 +131,7 @@ private fun pointerSizeSummary(
 }
 
 @Composable
-private fun PointerImagePreviews(
-    d: PointerDesign,
-    images: LocalImages,
-    wide: Boolean,
-    compactMotionCard: Boolean
-) {
+private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Boolean) {
     val showPreviews: @Composable (Modifier) -> Unit = { motion ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
@@ -156,7 +150,6 @@ private fun PointerImagePreviews(
         appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
         hotspotX = design.clickX,
         hotspotY = design.clickY,
-        compactCard = compactMotionCard,
         content = showPreviews
     )
 }

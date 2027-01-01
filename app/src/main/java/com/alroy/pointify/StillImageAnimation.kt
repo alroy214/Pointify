@@ -163,7 +163,6 @@ internal fun StudioCursorMotionPreviews(
     @Suppress("UNUSED_PARAMETER") appliesToCursor: Boolean,
     hotspotX: Float,
     hotspotY: Float,
-    compactCard: Boolean = false,
     cycleLabel: Boolean = true,
     content: @Composable (Modifier) -> Unit
 ) {
@@ -217,40 +216,35 @@ internal fun StudioCursorMotionPreviews(
                             contentDescription = null
                         )
                     }
-                    CursorMotionLabels(mode, compactCard, Modifier.weight(1f))
+                    CursorMotionLabels(mode, Modifier.weight(1f))
                 }
-                CursorMotionModeSlider(mode, change, compactCard)
+                CursorMotionModeSlider(mode, change)
             }
         }
     }
 }
 
 @Composable
-private fun CursorMotionLabels(mode: CursorMotionMode, compactCard: Boolean, modifier: Modifier) {
+private fun CursorMotionLabels(mode: CursorMotionMode, modifier: Modifier) {
     Column(modifier) {
         Text(
-            stringResource(cursorMotionTitle(compactCard)),
+            stringResource(R.string.cursor_motion_control_title),
             modifier = Modifier.testTag("studio-cursor-motion-title"),
             style = MaterialTheme.typography.labelLarge
         )
-        if (compactCard) {
-            Text(
-                stringResource(cursorMotionModeLabel(mode)),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
+        Text(
+            stringResource(cursorMotionModeLabel(mode)),
+            modifier = Modifier.testTag("studio-cursor-motion-state"),
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 
 @Composable
-private fun CursorMotionModeSlider(
-    mode: CursorMotionMode,
-    change: (CursorMotionMode) -> Unit,
-    compactCard: Boolean
-) {
+private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotionMode) -> Unit) {
     val options = CursorMotionMode.entries
     val currentLabel = stringResource(cursorMotionModeLabel(mode))
-    val controlLabel = stringResource(cursorMotionTitle(compactCard))
+    val controlLabel = stringResource(R.string.cursor_motion_control_title)
     val direction = LocalLayoutDirection.current
     var focused by remember { mutableStateOf(false) }
     Box(
@@ -324,9 +318,6 @@ private fun CursorMotionPill(mode: CursorMotionMode, focused: Boolean) {
         }
     }
 }
-
-private fun cursorMotionTitle(compactCard: Boolean): Int =
-    if (compactCard) R.string.cursor_motion_control_title else R.string.still_image_animate_locally
 
 private fun cursorMotionModeLabel(mode: CursorMotionMode): Int = when (mode) {
     CursorMotionMode.Off -> R.string.cursor_motion_slider_off

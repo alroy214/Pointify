@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -142,7 +146,7 @@ private fun StudioAccountBackupCard(
     val executor = BackupActionRunner(scope, canStart, onBusy) { feedback.message = it }
     PreviewCloudBackup {
         LocalCloudBackupGateway.current?.let { gateway ->
-            Panel(stringResource(R.string.backup_account_title)) {
+            CompactAccountBackupPanel {
                 StudioCloudBackupActions(gateway, executor, canStart, operations, {
                     current
                 }, feedback)
@@ -154,6 +158,28 @@ private fun StudioAccountBackupCard(
                     NamedCursorProfileControls(named, operations, executor, canStart, feedback)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactAccountBackupPanel(content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("account-backup-card"),
+        shape = panelShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                stringResource(R.string.backup_account_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            content()
         }
     }
 }

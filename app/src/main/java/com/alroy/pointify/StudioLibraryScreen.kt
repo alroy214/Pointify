@@ -1,20 +1,29 @@
 package com.alroy.pointify
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PresetStyle
@@ -47,42 +56,96 @@ internal fun StudioLibraryScreen(
         modifier = Modifier.testTag("library-title")
     )
     LibraryImportAndEditActions(actions.enabled, importImage, importDesign, canEditNew, editNew)
+    LibraryFilterTabs(filter, onFilter)
+    Column(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp)
+            .testTag("library-filter-content").libraryFilterSwipe(filter, onFilter),
+        verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+    ) {
+        if (filter == LibraryFilter.Suggested) {
+            LibrarySuggestedFilters(suggestedFilter, onSuggestedFilter)
+        }
+        val columns = if (wide) 4 else 2
+        val entries = libraryEntries(state, filter, suggestedFilter)
+        if (entries.isEmpty()) {
+            LibraryEmptyState(filter) {
+                onSuggestedFilter(null)
+                onFilter(LibraryFilter.Suggested)
+            }
+        } else {
+            LibraryResults(
+                state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LibraryFilterTabs(filter: LibraryFilter, onFilter: (LibraryFilter) -> Unit) {
     val tabs = LibraryFilter.entries
-    ScrollableTabRow(
-        selectedTabIndex = tabs.indexOf(filter).coerceAtLeast(0),
-        edgePadding = 0.dp,
-        modifier = Modifier.testTag("library-filter-tabs")
+    TabRow(
+        selectedTabIndex = filter.ordinal,
+        modifier = Modifier.fillMaxWidth().testTag("library-filter-tabs")
     ) {
         tabs.forEach { tab ->
             Tab(
                 selected = filter == tab,
-                onClick = { onFilter(tab) },
-                modifier = Modifier.testTag("library-filter-${tab.name}"),
-                text = { Text(tab.displayLabel(), maxLines = 1) }
-            )
-        }
-    }
-    if (filter == LibraryFilter.Suggested) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (listOf<PresetStyle?>(null) + PresetStyle.entries).forEach { style ->
-                FilterChip(selected = suggestedFilter == style, onClick = {
-                    onSuggestedFilter(style)
-                }, label = {
-                    Text(style?.displayLabel() ?: stringResource(R.string.ui_all_styles))
-                })
+                onClick = { if (tab != filter) onFilter(tab) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("library-filter-${tab.name}")
+            ) {
+                Text(
+                    tab.displayLabel(),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
-    val columns = if (wide) 4 else 2
-    val entries = libraryEntries(state, filter, suggestedFilter)
-    if (entries.isEmpty()) {
-        LibraryEmptyState(filter) {
-            onSuggestedFilter(null)
-            onFilter(LibraryFilter.Suggested)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibrarySuggestedFilters(
+    suggestedFilter: PresetStyle?,
+    onSuggestedFilter: (PresetStyle?) -> Unit
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (listOf<PresetStyle?>(null) + PresetStyle.entries).forEach { style ->
+            FilterChip(selected = suggestedFilter == style, onClick = {
+                onSuggestedFilter(style)
+            }, label = {
+                Text(style?.displayLabel() ?: stringResource(R.string.ui_all_styles))
+            })
         }
-    } else {
-        LibraryResults(
-            state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries
+    }
+}
+
+/** Horizontal touch slop is handled by Compose; vertical drags continue to use the existing scroll. */
+@Composable
+private fun Modifier.libraryFilterSwipe(
+    filter: LibraryFilter,
+    onFilter: (LibraryFilter) -> Unit
+): Modifier {
+    val direction = LocalLayoutDirection.current
+    val latestFilter by rememberUpdatedState(onFilter)
+    return pointerInput(filter, direction) {
+        val threshold = 64.dp.toPx()
+        var displacement = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { displacement = 0f },
+            onDragCancel = { displacement = 0f },
+            onDragEnd = {
+                val logical = if (direction == LayoutDirection.Rtl) displacement else -displacement
+                val offset = when {
+                    logical >= threshold -> 1
+                    logical <= -threshold -> -1
+                    else -> 0
+                }
+                val next = LibraryFilter.entries.getOrNull(filter.ordinal + offset)
+                if (next != null && next != filter) latestFilter(next)
+            },
+            onHorizontalDrag = { _, amount -> displacement += amount }
         )
     }
 }

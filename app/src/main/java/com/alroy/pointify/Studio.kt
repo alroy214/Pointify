@@ -472,7 +472,12 @@ private class StudioContent(
             wide = wide,
             filter = library.filter,
             suggestedFilter = library.suggestedFilter,
-            onFilter = { library.filter = it },
+            onFilter = { selected ->
+                if (selected != library.filter) {
+                    library.filter = selected
+                    navigation.openDetail(Screen.Library, DetailAnchor.Top)
+                }
+            },
             onSuggestedFilter = { library.suggestedFilter = it },
             actions = designActions.copy(publish = publishFromLibrary),
             choose = editorActions::select,

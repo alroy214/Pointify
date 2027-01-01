@@ -78,7 +78,7 @@ internal fun AccountDesignList(
 
 @Composable
 private fun AccountBulkActions(selected: List<AccountCopyRow>, actions: AccountCopyActions) {
-    val downloads = selected.filterNot { it.key in actions.local || it.key in actions.unresolved }
+    val downloads = selected.filter { it.key in actions.missing }
     Row {
         if (downloads.isNotEmpty()) {
             TextButton(enabled = actions.enabled, onClick = { actions.download(downloads) }) {
@@ -134,20 +134,30 @@ private fun AccountDesignRow(
 
 @Composable
 private fun AccountDownloadOrStatus(row: AccountCopyRow, actions: AccountCopyActions) {
-    if (row.key in actions.local) {
-        val label = stringResource(R.string.account_design_on_device)
+    if (row.key in actions.exact) {
+        val label = stringResource(
+            if (row.key in actions.local) {
+                R.string.account_design_on_device
+            } else {
+                R.string.account_design_equivalent
+            }
+        )
         Box(
             Modifier.size(48.dp).semantics { contentDescription = label },
             contentAlignment = Alignment.Center
-        ) {
-            if (row.key in actions.exact) {
-                Text("✓", color = MaterialTheme.colorScheme.primary)
-            } else {
-                ActionGlyph(StudioGlyph.Info)
-            }
+        ) { Text("✓", color = MaterialTheme.colorScheme.primary) }
+    } else if (row.key !in actions.missing) {
+        val label = if (row.key in actions.changed) {
+            stringResource(
+                if (row.key in actions.local) {
+                    R.string.account_design_device_changed
+                } else {
+                    R.string.account_design_similar_changed
+                }
+            )
+        } else {
+            stringResource(R.string.account_design_device_unknown)
         }
-    } else if (row.key in actions.unresolved) {
-        val label = stringResource(R.string.account_design_device_unknown)
         Box(
             Modifier.size(48.dp).semantics { contentDescription = label },
             contentAlignment = Alignment.Center
@@ -165,10 +175,13 @@ private fun AccountDownloadOrStatus(row: AccountCopyRow, actions: AccountCopyAct
 @Composable
 private fun accountPresenceLabel(row: AccountCopyRow, actions: AccountCopyActions): String {
     val device = when {
-        row.key in actions.exact -> R.string.account_design_on_device
-        row.key in actions.local -> R.string.account_design_device_changed
-        row.key in actions.unresolved -> R.string.account_design_device_unknown
-        else -> R.string.account_design_not_on_device
+        row.key in actions.exact && row.key in actions.local -> R.string.account_design_on_device
+        row.key in actions.exact -> R.string.account_design_equivalent
+        row.key in actions.changed && row.key in actions.local ->
+            R.string.account_design_device_changed
+        row.key in actions.changed -> R.string.account_design_similar_changed
+        row.key in actions.missing -> R.string.account_design_not_on_device
+        else -> R.string.account_design_device_unknown
     }
     return stringResource(R.string.account_design_presence, stringResource(device))
 }

@@ -23,6 +23,7 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioBackupArchive
 import com.alroy.pointify.core.StudioBackupFiles
 import com.alroy.pointify.core.StudioBackupOperations
+import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
 import kotlinx.coroutines.Dispatchers
@@ -167,6 +168,8 @@ internal class AccountCopyActions(
     val download: (List<AccountCopyRow>) -> Unit,
     val remove: (List<AccountCopyRow>) -> Unit,
     val unresolved: Set<String> = emptySet(),
+    val changed: Set<String> = emptySet(),
+    val missing: Set<String> = emptySet(),
     val canRemoveDevice: Boolean = false,
     val canRemoveAccount: Boolean = false
 ) {
@@ -193,7 +196,7 @@ private fun AccountCopyChooser(
     }
     var selected by remember(restored) { mutableStateOf(emptySet<String>()) }
     var removal by remember(restored) { mutableStateOf<List<AccountCopyRow>>(emptyList()) }
-    val presence = accountCopyPresence(rows, state)
+    val presence = rememberAccountCopyPresence(restored, archive, rows, state, operations)
     val work = AccountCopyWork(restored, operations, executor, feedback)
     val actions = AccountCopyActions(
         selected,
@@ -211,6 +214,8 @@ private fun AccountCopyChooser(
             }
         },
         unresolved = presence.unresolved,
+        changed = presence.changed,
+        missing = presence.missing,
         canRemoveDevice = restored.canRemoveDevice,
         canRemoveAccount = restored.canRemoveAccount
     )
@@ -233,6 +238,33 @@ private fun AccountCopyChooser(
             }
         )
     }
+}
+
+@Composable
+private fun rememberAccountCopyPresence(
+    restored: PrivateCursorAutoRestore,
+    archive: StudioBackupArchive,
+    rows: List<AccountCopyRow>,
+    state: StudioState?,
+    operations: StudioBackupOperations
+): AccountDesignPresence {
+    // Clear stale display proof immediately on archive/device state change.
+    // Compare only the already authorized in-memory archive, off the UI thread.
+    var presence by remember(restored, archive, rows, state) {
+        mutableStateOf(accountCopyPresence(rows, null))
+    }
+    LaunchedEffect(restored, archive, rows, state) {
+        val observed = state ?: return@LaunchedEffect
+        presence = withContext(Dispatchers.IO) {
+            if (!restored.authorized()) {
+                accountCopyPresence(rows, null)
+            } else {
+                accountCopyPresence(rows, observed, operations.accountContentComparator(archive))
+                    .takeIf { restored.authorized() } ?: accountCopyPresence(rows, null)
+            }
+        }
+    }
+    return presence
 }
 
 private class AccountCopyWork(

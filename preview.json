@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.58",
+      "versionName": "0.2.58-preview-2434",
+      "versionCode": 102434,
+      "title": "Pointify Preview 2434",
+      "notes": "Unifies animation state controls, improves Library tab navigation and swipes, simplifies Account layout and improves local design status. Full Android API 29/31/35/37 and Community UI passed; local Save and reopen also passed an isolated two-process witness. Live public Gallery publication and physical-device acceptance remain separate. Preview only.",
+      "published": "2027-01-01T02:59:50Z",
+      "bytes": 6470385,
+      "sha256": "ec39546482bdc7a25c45482e26cb98fb6b9c093a6282e5ba2cb2390e8d69b33d",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-53076963487-1/Pointify.0.2.58.Preview.2434.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-53076963487-1"
+    },
+    {
+      "version": "0.2.58",
       "versionName": "0.2.58-preview-2433",
       "versionCode": 102433,
       "title": "Pointify Preview 2433",

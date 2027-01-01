@@ -1,26 +1,37 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -171,6 +182,209 @@ class StudioLibraryEmptyTest {
         compose.runOnIdle {
             assertEquals(1, newClicks)
             assertEquals(0, importClicks)
+        }
+    }
+
+    @Test
+    fun fourLibraryTabsFillWidthInBothDirections() {
+        val width = mutableStateOf(320.dp)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val selected = mutableStateOf(LibraryFilter.All)
+        var fixtureDensity = 0f
+        compose.setContent {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                fixtureDensity = minOf(LocalDensity.current.density, constraints.maxWidth / 600f)
+                CompositionLocalProvider(
+                    LocalDensity provides Density(fixtureDensity, 1f),
+                    LocalLayoutDirection provides direction.value
+                ) {
+                    MaterialTheme {
+                        Column(Modifier.width(width.value)) {
+                            LibraryFilterTabs(selected.value) { selected.value = it }
+                        }
+                    }
+                }
+            }
+        }
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            for (windowWidth in listOf(320.dp, 600.dp)) {
+                compose.runOnIdle {
+                    direction.value = layout
+                    width.value = windowWidth
+                }
+                val row = compose.onNodeWithTag(
+                    "library-filter-tabs"
+                ).fetchSemanticsNode().boundsInRoot
+                assertEquals(windowWidth.value * fixtureDensity, row.width, 1.5f)
+                val tabs = LibraryFilter.entries.map { filter ->
+                    compose.onNodeWithTag("library-filter-${filter.name}")
+                        .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                }
+                tabs.forEach { assertEquals(row.width / 4f, it.width, 1.5f) }
+                assertEquals(row.left, tabs.minOf { it.left }, 1.5f)
+                assertEquals(row.right, tabs.maxOf { it.right }, 1.5f)
+                val logicalFirst = if (layout == LayoutDirection.Rtl) row.right else row.left
+                val physicalFirst = if (layout ==
+                    LayoutDirection.Rtl
+                ) {
+                    tabs.first().right
+                } else {
+                    tabs.first().left
+                }
+                assertEquals(logicalFirst, physicalFirst, 1.5f)
+                compose.onNodeWithTag("library-filter-MyDesigns").performClick().assertIsSelected()
+            }
+        }
+    }
+
+    @Test
+    fun swipeLibraryBodyTraversesTabsAndDoesNotConsumeVerticalScrolling() {
+        val fixture = LibrarySwipeFixture()
+        compose.setContent { fixture.Content() }
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle {
+                fixture.direction.value = layout
+                fixture.selected.value = LibraryFilter.All
+                fixture.changes.clear()
+            }
+            verifyLibraryBodySwipes(layout, fixture.changes)
+        }
+        compose.runOnIdle {
+            fixture.state.value =
+                StudioState(favorites = Presets.all.map { it.id }.toSet())
+        }
+        verifyCardClickDoesNotChangeTab(fixture)
+        val content = compose.onNodeWithTag("library-filter-content").assertIsDisplayed()
+        val initialScroll = compose.runOnIdle { fixture.scroll.value }
+        val before = compose.runOnIdle { fixture.changes.toList() }
+        content.performTouchInput {
+            swipe(Offset(center.x, height * .8f), Offset(center.x, height * .2f))
+        }
+        compose.runOnIdle {
+            assertTrue(fixture.scroll.value > initialScroll)
+            assertEquals(LibraryFilter.All, fixture.selected.value)
+            assertEquals(before, fixture.changes)
+        }
+        // In RTL the actual body swipe advances one tab and resets the active Detail viewport.
+        content.performTouchInput {
+            swipe(Offset(width * .15f, center.y), Offset(width * .85f, center.y))
+        }
+        compose.onNodeWithTag("library-filter-Favorites").assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(0, fixture.scroll.value)
+            assertTrue(fixture.scroll.maxValue > 0)
+            assertNull(fixture.navigation.scroll.pendingDetail)
+            assertEquals(Screen.Library, fixture.navigation.page)
+            assertEquals(before + LibraryFilter.Favorites, fixture.changes)
+        }
+    }
+
+    private fun verifyCardClickDoesNotChangeTab(fixture: LibrarySwipeFixture) {
+        val pointer = Presets.all.first()
+        val description = compose.runOnIdle { fixture.firstCardDescription }
+        val changesBefore = compose.runOnIdle { fixture.changes.toList() }
+        compose.onNodeWithContentDescription(description).performScrollTo().assertIsDisplayed()
+            .performTouchInput { click(center) }
+        compose.runOnIdle {
+            assertEquals(listOf(pointer.id), fixture.chosen)
+            assertEquals(changesBefore, fixture.changes)
+            assertEquals(LibraryFilter.All, fixture.selected.value)
+        }
+    }
+
+    private class LibrarySwipeFixture {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val selected = mutableStateOf(LibraryFilter.All)
+        val state = mutableStateOf(StudioState())
+        val scroll = ScrollState(0)
+        val changes = mutableListOf<LibraryFilter>()
+        val chosen = mutableListOf<String>()
+        var firstCardDescription = ""
+        val navigation = StudioNavigationState(
+            mutableStateOf(Screen.Library.name),
+            mutableStateOf<String?>(null),
+            mutableStateOf<String?>(null),
+            mutableStateOf<String?>(null),
+            mutableStateOf(false),
+            ScrollState(0),
+            ScrollState(0),
+            scroll,
+            ScrollState(0),
+            StudioEditorState(StudioState()),
+            {},
+            { true }
+        )
+
+        @Composable
+        fun Content() {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                MaterialTheme {
+                    firstCardDescription =
+                        stringResource(
+                            R.string.a11y_choose_design,
+                            Presets.all.first().displayName()
+                        )
+                    StudioDetailLayout(
+                        Modifier.fillMaxSize(),
+                        scroll,
+                        navigation.scroll.pendingDetail,
+                        navigation.scroll::completeDetailAnchor,
+                        wide = false,
+                        compact = true
+                    ) {
+                        StudioLibraryScreen(
+                            state = state.value,
+                            images = LocalImages(LocalContext.current),
+                            wide = false,
+                            filter = selected.value,
+                            suggestedFilter = null,
+                            onFilter = { next ->
+                                if (next != selected.value) {
+                                    changes.add(next)
+                                    selected.value = next
+                                    navigation.openDetail(Screen.Library, DetailAnchor.Top)
+                                }
+                            },
+                            onSuggestedFilter = {},
+                            actions = DesignActions(emptySet(), true, {}, {}, {}),
+                            choose = { chosen.add(it.id) },
+                            favorite = {},
+                            importImage = {},
+                            importDesign = {},
+                            canEditNew = true,
+                            editNew = {}
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun verifyLibraryBodySwipes(layout: LayoutDirection, changes: List<LibraryFilter>) {
+        val content = compose.onNodeWithTag("library-filter-content")
+        fun swipeBody(forward: Boolean) {
+            val movesRight = forward == (layout == LayoutDirection.Rtl)
+            content.performTouchInput {
+                val start = if (movesRight) .15f else .85f
+                val end = 1f - start
+                swipe(Offset(width * start, center.y), Offset(width * end, center.y))
+            }
+        }
+        for (filter in LibraryFilter.entries.drop(1)) {
+            swipeBody(true)
+            compose.onNodeWithTag("library-filter-${filter.name}").assertIsSelected()
+        }
+        swipeBody(true)
+        for (filter in LibraryFilter.entries.dropLast(1).reversed()) {
+            swipeBody(false)
+            compose.onNodeWithTag("library-filter-${filter.name}").assertIsSelected()
+        }
+        swipeBody(false)
+        compose.runOnIdle {
+            assertEquals(
+                LibraryFilter.entries.drop(1) + LibraryFilter.entries.dropLast(1).reversed(),
+                changes
+            )
         }
     }
 

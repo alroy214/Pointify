@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -145,8 +146,7 @@ class StillImageAnimationTest {
                     onSelected = { selected.value = it },
                     appliesToCursor = true,
                     hotspotX = 0.5f,
-                    hotspotY = 0.5f,
-                    compactCard = true
+                    hotspotY = 0.5f
                 ) { Text("Preview") }
             }
         }
@@ -179,7 +179,6 @@ class StillImageAnimationTest {
                         appliesToCursor = false,
                         hotspotX = 0.5f,
                         hotspotY = 0.5f,
-                        compactCard = true,
                         cycleLabel = true
                     ) { motion ->
                         Box(Modifier.fillMaxWidth().height(128.dp).then(motion).testTag("preview"))
@@ -217,7 +216,7 @@ class StillImageAnimationTest {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                 MaterialTheme {
-                    title = stringResource(R.string.still_image_animate_locally)
+                    title = stringResource(R.string.cursor_motion_control_title)
                     help = stringResource(R.string.still_image_animate_system_hint)
                     StudioCursorMotionPreviews(Unit, CursorMotionMode.Off, {}, true, 0.5f, 0.5f) {
                         Text("Preview")
@@ -245,11 +244,17 @@ class StillImageAnimationTest {
         val design = PointerDesign()
         val direction = mutableStateOf(LayoutDirection.Ltr)
         val changes = mutableListOf<CursorMotionMode>()
+        var off = ""
+        var moving = ""
+        var alwaysLabel = ""
         val scroll = ScrollState(0)
         val controls = StillImageCursorControls(startCursor = { _, _ -> false }, stop = {})
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                 MaterialTheme {
+                    off = stringResource(R.string.cursor_motion_slider_off)
+                    moving = stringResource(R.string.cursor_motion_slider_while_moving)
+                    alwaysLabel = stringResource(R.string.cursor_motion_slider_always)
                     Column(Modifier.height(240.dp).verticalScroll(scroll)) {
                         StudioCursorMotionPreviews(
                             designKey = animationKey(design),
@@ -269,34 +274,52 @@ class StillImageAnimationTest {
         }
         for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layout }
+            val state = compose.onNodeWithTag("studio-cursor-motion-state", useUnmergedTree = true)
+            state.assertIsDisplayed().assertTextEquals(off)
+            state.performTouchInput { click(center) }
+            state.assertTextEquals(moving)
+            state.performTouchInput { click(center) }
+            state.assertTextEquals(alwaysLabel)
+            state.performTouchInput { click(center) }
+            state.assertTextEquals(off)
             assertMotionLabelCycles(controls, design)
-            val always = if (layout == LayoutDirection.Ltr) .8f else .2f
-            val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
-            // Tapping the selected physical thumb cycles once in either direction.
-            slider.performTouchInput { click(Offset(width * (1f - always), center.y)) }
-            compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
-            slider.performTouchInput { click(Offset(width * .5f, center.y)) }
-            compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
-            slider.performTouchInput { click(Offset(width * always, center.y)) }
-            compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
-            // Other stops remain direct selection, with no cycling on drag release.
-            slider.performTouchInput { click(Offset(width * always, center.y)) }
-            compose.runOnIdle {
-                assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design))
-                changes.clear()
-            }
-            slider.performTouchInput {
-                down(Offset(width * always, center.y))
-                advanceEventTime(600)
-                moveTo(Offset(width * .5f, center.y))
-                moveTo(Offset(width * (1f - always), center.y))
-                up()
-            }
-            compose.runOnIdle {
-                assertEquals(listOf(CursorMotionMode.WhileMoving, CursorMotionMode.Off), changes)
-                assertEquals(CursorMotionMode.Off, controls.mode(design))
-                assertEquals(0, scroll.value)
-            }
+            assertSliderTapAndHeldDrag(layout, controls, design, changes, scroll)
+        }
+    }
+
+    private fun assertSliderTapAndHeldDrag(
+        layout: LayoutDirection,
+        controls: StillImageCursorControls,
+        design: PointerDesign,
+        changes: MutableList<CursorMotionMode>,
+        scroll: ScrollState
+    ) {
+        val always = if (layout == LayoutDirection.Ltr) .8f else .2f
+        val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
+        // Tapping the selected physical thumb cycles once in either direction.
+        slider.performTouchInput { click(Offset(width * (1f - always), center.y)) }
+        compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
+        slider.performTouchInput { click(Offset(width * .5f, center.y)) }
+        compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
+        slider.performTouchInput { click(Offset(width * always, center.y)) }
+        compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+        // Other stops remain direct selection, with no cycling on drag release.
+        slider.performTouchInput { click(Offset(width * always, center.y)) }
+        compose.runOnIdle {
+            assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design))
+            changes.clear()
+        }
+        slider.performTouchInput {
+            down(Offset(width * always, center.y))
+            advanceEventTime(600)
+            moveTo(Offset(width * .5f, center.y))
+            moveTo(Offset(width * (1f - always), center.y))
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(CursorMotionMode.WhileMoving, CursorMotionMode.Off), changes)
+            assertEquals(CursorMotionMode.Off, controls.mode(design))
+            assertEquals(0, scroll.value)
         }
     }
 

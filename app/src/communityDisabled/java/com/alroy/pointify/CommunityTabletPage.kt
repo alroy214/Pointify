@@ -36,6 +36,11 @@ internal fun CommunityStudioScope(
 internal fun PreviewCloudBackup(content: @Composable () -> Unit) = content()
 
 @Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun StudioBackgroundCommunityContent(visible: Boolean, content: @Composable () -> Unit) =
+    content()
+
+@Composable
 internal fun studioCommunityAccountAvailable(): Boolean = COMMUNITY_TABLET_ENABLED
 
 @Composable

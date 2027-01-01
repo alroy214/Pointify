@@ -1,270 +1,177 @@
-name: Pointify checks
+name: "Combined UI motion, library and account QA (manual isolated review only)"
 on:
-  workflow_call:
-    outputs:
-      shared_apk_artifact_id:
-        value: ${{ jobs.checks.outputs.shared_apk_artifact_id }}
   workflow_dispatch:
     inputs:
-      full_preview:
-        description: Verify the full unsigned Preview package on the active integration branch
-        type: boolean
-        required: false
-        default: false
+      source_sha:
+        description: Exact reviewed workflow-child SHA (40 lowercase hex)
+        type: string
+        required: true
 permissions:
   contents: read
-  actions: read
+concurrency:
+  group: pointify-combined-ui-native-qa
+  cancel-in-progress: false
 jobs:
-  checks:
+  focused-combined-ui:
     runs-on: ubuntu-latest
-    outputs:
-      shared_apk_artifact_id: ${{ steps.upload_shared_apks.outputs.artifact-id }}
-    env:
-      POINTIFY_COMBINED_PREVIEW_REVIEW: >-
-        ${{ github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' || (github.event.pull_request.number == 587 && github.event.pull_request.head.ref == 'integration/pointify-expert-creator-gallery-preview') || (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery')) }}
-      POINTIFY_MANUAL_FULL_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview' }}
+    timeout-minutes: 45
     steps:
-      - name: Reject full Preview on unrelated refs
-        if: github.event_name == 'workflow_dispatch' && inputs.full_preview && env.POINTIFY_MANUAL_FULL_PREVIEW != 'true'
+      - name: Verify exact manual admission before checkout
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          REVIEWED_PARENT: 'c4b90b9f9969b76a44bf921eba9f7d823127b6de'
         run: |
-          echo 'Full Preview preflight is limited to the active Pointify integration branch.' >&2
-          exit 1
-      - uses: actions/checkout@v6
+          set -euo pipefail
+          [[ "$REVIEWED_PARENT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_REPOSITORY" == alroy214/Pointify ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/pointify-combined-ui-qa ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.source_sha }}
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-java@v5
+          fetch-depth: 32
+      - name: Verify immutable parent, sole workflow child and reviewed source bytes
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          REVIEWED_PARENT: 'c4b90b9f9969b76a44bf921eba9f7d823127b6de'
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ "$(git rev-list --parents -n 1 HEAD)" == "$SOURCE_SHA $REVIEWED_PARENT" ]]
+          [[ "$(git diff --name-status "$REVIEWED_PARENT" HEAD)" == $'M\t.github/workflows/checks.yml' ]]
+          [[ "$(git ls-tree HEAD -- .github/workflows/checks.yml | cut -d' ' -f1)" == 100644 ]]
+          git diff --exit-code
+          sha256sum --check --strict <<'EXACT_SOURCE'
+          db59d910abefe1d34b8d0a62c0d01e5390bde5225a63215969b8d48f962b8846  app/src/androidTest/java/com/alroy/pointify/StillImageAnimationTest.kt
+          8eee80bf0a7e725a9faa8871a5694a7e423411655e3f1b71bbe30394cc1ce2bd  app/src/androidTest/java/com/alroy/pointify/StudioLibraryEmptyTest.kt
+          ab0e37f88b6bbebfe6aac4c9ddd5d089362557692a23af7084818196a1247b6a  app/src/communityDisabled/java/com/alroy/pointify/CommunityTabletPage.kt
+          2a658d6e0a0700b5d4c91d3c67ba282d1b0e889a447b34b704e8b398dd5cb9b0  app/src/communityTablet/androidTest/com/alroy/pointify/PreviewCommunityAccountEntryTest.kt
+          fdb0a576e4f1f896e8795be8833d0c70c56ba849bb16af5ca4fdde1b10be372d  app/src/communityTablet/androidTest/com/alroy/pointify/PreviewCommunityPrivacyConsentTest.kt
+          455f5d9a61ecb2b94a7c2069ad7200ef706c76c85993f9e1426db8f4d33b21fd  app/src/communityTablet/java/com/alroy/pointify/CommunityVectorMotionPreview.kt
+          7fcffe1b15b477028c6e9fc6ec02e842cf15f4757c3e53c0b93378f3c9203911  app/src/communityTablet/java/com/alroy/pointify/ExpertGuestDetail.kt
+          2f328aa82d4ef6e5bea3606fc065392ae0f8f7c8bb598a8ea7ae648d8f14b2bd  app/src/communityTablet/java/com/alroy/pointify/StudioCommunityAccount.kt
+          83e6847e82941e450cc83534e56eee6a2d9b0612dd8bfaa403547e222002caf6  app/src/main/java/com/alroy/pointify/AccountDesignChooser.kt
+          da1ec4e242b9e35421a612508b68281733c30557d5888fecdafdbdf9c59b5642  app/src/main/java/com/alroy/pointify/AccountDesignPresence.kt
+          671df92c8e20d6edc726a5dfbd8d2b435cc13c5b81bdd789c4849cd837faf385  app/src/main/java/com/alroy/pointify/PrivateCursorAutoRestore.kt
+          8e69d4eca7b86aca4e838deec74204490f30e797ed33e8dc522d00db4ac2d423  app/src/main/java/com/alroy/pointify/StillImageAnimation.kt
+          1ceeb3daac97ddd8eab629ea4adc18020c8a275fc9f223d0c63221b55ae8c463  app/src/main/java/com/alroy/pointify/Studio.kt
+          31989ac4421c59e5d543592066c1fe5c187a59fe669040afeec7769254e59e6c  app/src/main/java/com/alroy/pointify/StudioBackupSection.kt
+          86fde60d1a9f55bf243a5f94841309a1f0477110fb802b35a4d567240a71bcf8  app/src/main/java/com/alroy/pointify/StudioHomeScreen.kt
+          daf27f4ab8289f2dc0b36ba93fde61269616ee4cf672b247b0a5d4692797f4aa  app/src/main/java/com/alroy/pointify/StudioLibraryScreen.kt
+          bca47543b8b77ee9fb656290a5c46b7bd61bf6807848e00de8b1f284dd91f1e6  app/src/main/java/com/alroy/pointify/StudioPointerPreview.kt
+          c76f9f9edc5d1aacce70d22d44013a84c805d34f445945ff7a1662521c5961eb  app/src/main/java/com/alroy/pointify/StudioPresentation.kt
+          3adbb3b73f1f2bc84db5d696964659ef1c9fe293c8584b0a917700d7bb966c71  app/src/main/java/com/alroy/pointify/core/AccountContentComparator.kt
+          2171d256eddb0fba7c3ba11c3f69dfe3b6b49288097e976965e33e1e40116d2a  app/src/main/java/com/alroy/pointify/core/StudioBackupOperations.kt
+          448dd3e6b1a14b1e7c1735f779096d34a1a4128d33244a69b280849cff7d87f7  app/src/main/res/values/account_design_chooser.xml
+          526867761dc66e67e854cbd9ad32be5cf0a52b2930d5a0f2bd5b2323b85ed7d4  app/src/main/res/values-es/account_design_chooser.xml
+          912c6fc9dd35fcf1c6d1f168c1cc7a59899f5b0eb69283d0639b5ece99bc2850  app/src/main/res/values-iw/account_design_chooser.xml
+          2593b7afb9adfee213b7bc6e176c9f03a061d16aacb53a6685ec0ad64729f54d  app/src/test/java/com/alroy/pointify/DefaultAccountArchiveEditorTest.kt
+          2edf9c3d2d17cf074d8470f783f9a00aab74f91ba235c5712a7499491bc5aae4  app/src/test/java/com/alroy/pointify/core/AccountContentComparatorTest.kt
+          ee2339658059d6f59c37ed627d8d0bf2972fd6fbb849e16ca3883b263a7d6933  community-feature/src/main/java/com/alroy/pointify/community/CommunityAccountPrivacy.kt
+          ba8d76db71ff610975a0fff813130faf314755ce7dd46ff39a74ae8306033fe0  community-feature/src/main/java/com/alroy/pointify/community/CommunityHostRoute.kt
+          f25f3a4602efc712cb8d760790b6501af6502d99869331352bcd1a3ccbd37353  community-feature/src/main/java/com/alroy/pointify/community/CommunityModerationDialogs.kt
+          600d2de4d78c1a472e2d7efd0b7d53f517dfbc72c6a353af5366fb6111bdbf90  app/src/androidTest/java/com/alroy/pointify/AccountDesignContentPresenceNativeTest.kt
+          EXACT_SOURCE
+          while IFS= read -r path; do
+            [[ "$(git ls-tree "$REVIEWED_PARENT" -- "$path" | cut -d' ' -f1)" == 100644 ]]
+          done <<'REVIEWED_PATHS'
+          app/src/androidTest/java/com/alroy/pointify/StillImageAnimationTest.kt
+          app/src/androidTest/java/com/alroy/pointify/StudioLibraryEmptyTest.kt
+          app/src/communityDisabled/java/com/alroy/pointify/CommunityTabletPage.kt
+          app/src/communityTablet/androidTest/com/alroy/pointify/PreviewCommunityAccountEntryTest.kt
+          app/src/communityTablet/androidTest/com/alroy/pointify/PreviewCommunityPrivacyConsentTest.kt
+          app/src/communityTablet/java/com/alroy/pointify/CommunityVectorMotionPreview.kt
+          app/src/communityTablet/java/com/alroy/pointify/ExpertGuestDetail.kt
+          app/src/communityTablet/java/com/alroy/pointify/StudioCommunityAccount.kt
+          app/src/main/java/com/alroy/pointify/AccountDesignChooser.kt
+          app/src/main/java/com/alroy/pointify/AccountDesignPresence.kt
+          app/src/main/java/com/alroy/pointify/PrivateCursorAutoRestore.kt
+          app/src/main/java/com/alroy/pointify/StillImageAnimation.kt
+          app/src/main/java/com/alroy/pointify/Studio.kt
+          app/src/main/java/com/alroy/pointify/StudioBackupSection.kt
+          app/src/main/java/com/alroy/pointify/StudioHomeScreen.kt
+          app/src/main/java/com/alroy/pointify/StudioLibraryScreen.kt
+          app/src/main/java/com/alroy/pointify/StudioPointerPreview.kt
+          app/src/main/java/com/alroy/pointify/StudioPresentation.kt
+          app/src/main/java/com/alroy/pointify/core/AccountContentComparator.kt
+          app/src/main/java/com/alroy/pointify/core/StudioBackupOperations.kt
+          app/src/main/res/values/account_design_chooser.xml
+          app/src/main/res/values-es/account_design_chooser.xml
+          app/src/main/res/values-iw/account_design_chooser.xml
+          app/src/test/java/com/alroy/pointify/DefaultAccountArchiveEditorTest.kt
+          app/src/test/java/com/alroy/pointify/core/AccountContentComparatorTest.kt
+          community-feature/src/main/java/com/alroy/pointify/community/CommunityAccountPrivacy.kt
+          community-feature/src/main/java/com/alroy/pointify/community/CommunityHostRoute.kt
+          community-feature/src/main/java/com/alroy/pointify/community/CommunityModerationDialogs.kt
+          app/src/androidTest/java/com/alroy/pointify/AccountDesignContentPresenceNativeTest.kt
+          REVIEWED_PATHS
+          test -z "$(find app/src -type f -name 'pointify-community-preview.json' -print -quit)"
+          test -z "${POINTIFY_KEYSTORE_PATH:-}"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: '9.3.1'
-      - uses: android-actions/setup-android@v4
+          cache-read-only: true
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - name: Set next preview version
-        if: github.event_name == 'pull_request' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Compile Stable disabled and Preview Community Release source without packaging or signing
         run: |
           set -euo pipefail
-          last=$(gh api "repos/$GH_REPO/actions/workflows/signed-apk.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number // 5')
-          [[ "$last" =~ ^[0-9]+$ ]]
-          patch=$((last - 4))
-          [[ "$patch" -ge 1 ]]
-          echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
-          echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-      - name: Resolve the pinned Gradle plugin before build
-        if: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.number == 95 && github.event.pull_request.head.ref == 'integration/tablet-preview-all-ready') || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') || (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview'))) }}
-        run: bash scripts/ci-compose-marker-preflight.sh
-      - name: Build and validate production and debug variants
-        run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
-      - name: Verify enabled Preview Community and Firebase adapter behavior for the authorized full Preview
-        if: env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') || (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')) && github.event.pull_request.head.repo.full_name == github.repository)
-        run: gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true
-      - name: Stage the compact ARM64 Expert runtime without model weights for the authorized full Preview
-        if: env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') || (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')) && github.event.pull_request.head.repo.full_name == github.repository)
+          bash scripts/ci-compose-marker-preflight.sh
+          gradle :app:compileReleaseKotlin -PpointifyPreview=false -PpointifyCommunityOnline=false
+          bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+          gradle :app:compileReleaseKotlin -PpointifyPreview=true -PpointifyCommunityOnline=false
+      - name: Run exactly the two account archive and comparator JVM classes
         run: |
           set -euo pipefail
-          sdkmanager 'ndk;28.2.13676358'
-          inputs="$RUNNER_TEMP/pointify-preview-sprite-inputs"
-          staged="$RUNNER_TEMP/pointify-preview-downloadable-sprite"
-          bash prototypes/expert-repro/fetch-downloadable-sprite-support.sh \
-            "$ANDROID_HOME/ndk/28.2.13676358" "$inputs" "$staged"
-          printf 'POINTIFY_PREVIEW_EXPERT_DIR=%s\n' "$staged" >> "$GITHUB_ENV"
-      - name: Stage Preview-only Firebase Android client configuration for the authorized full Preview
-        if: env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') || (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')) && github.event.pull_request.head.repo.full_name == github.repository)
-        env:
-          POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
-          POINTIFY_PREVIEW_NATIVE_VISIBILITY_ORIGIN: 'https://pointify-expert-preview-backup.onrender.com'
-          POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS: ${{ vars.POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS }}
-          POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN: ${{ vars.POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN }}
-          POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'true' || vars.POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE }}
-          POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') && 'true' || vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
-          POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') }}
-          POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery' && vars.POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS || 'false' }}
-          POINTIFY_PREVIEW_REGULAR_PUBLICATION: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'required' || '' }}
-          POINTIFY_PREVIEW_FIRESTORE_EXPERT_IMAGE_PAGING: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'true' || 'false' }}
-          POINTIFY_PREVIEW_NAMED_CURSOR_PROFILES: ${{ (env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview' && github.event.pull_request.head.repo.full_name == github.repository)) && 'true' || 'false' }}
-          POINTIFY_PREVIEW_FIRESTORE_EXPERT_VISIBILITY: >-
-            ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'true' ||
-                github.event_name == 'pull_request' &&
-                github.repository == 'alroy214/Pointify' &&
-                github.event.pull_request.base.ref == 'main' &&
-                github.event.pull_request.base.repo.full_name == github.repository &&
-                github.event.pull_request.number == 254 &&
-                github.event.pull_request.head.repo.full_name == github.repository &&
-                github.event.pull_request.head.ref == 'integration/pointify-next-preview' &&
-                vars.POINTIFY_PREVIEW_FIRESTORE_EXPERT_VISIBILITY || 'false' }}
+          rm -rf app/build/test-results/testDebugUnitTest
+          gradle :app:testDebugUnitTest -PpointifyPreview=true -PpointifyCommunityOnline=false --tests com.alroy.pointify.DefaultAccountArchiveEditorTest --tests com.alroy.pointify.core.AccountContentComparatorTest
+      - name: Require exact 13 JVM test identities and successful raw results
         run: |
-          set -euo pipefail
-          config_dir="$RUNNER_TEMP/pointify-preview-firebase"
-          python3 prototypes/expert-repro/preview-firebase-config.py "$config_dir"
-          if [[ "$POINTIFY_COMBINED_PREVIEW_REVIEW" == true ]]; then
-            python3 - "$config_dir/pointify-community-preview.json" "$POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE" "$POINTIFY_PREVIEW_EXPERT_CREATOR_SOURCE_ALIAS" <<'PY'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding="utf-8") as asset:
-              config = json.load(asset)
-          required = (
-              "enableAccountBackup", "enableNativeVisibility", "enableExpertMedia",
-              "enableExpertRecipeQueue", "enableFirestoreExpertVisibility",
-              "enableFirestoreExpertImagePaging", "enableNamedCursorProfiles",
-              "enableRegularPublicationReceipts", "enableRegularFinalization",
-          )
-          if any(config.get(name) is not True for name in required):
-              raise SystemExit("Required packaged combined Preview capability missing")
-          if config.get("enableExpertCreatorSourceAlias", False) is not (sys.argv[3] == "true"):
-              raise SystemExit("Unexpected packaged Expert creator source alias flag")
-          if sys.argv[3] == "true" and config.get("expertPublicationOrigin") != (
-              "https://pointify-expert-preview-backup.onrender.com"
-          ):
-              raise SystemExit("Unexpected Expert creator proof origin")
-          if sys.argv[2] == "true" and (
-              config.get("enableRegularDurableWakeReceipt") is not True or
-              config.get("regularFinalizationOrigin") != "https://pointify-expert-preview-backup.onrender.com"
-          ):
-              raise SystemExit("Required durable Regular wake or pinned Preview Render origin missing")
-          PY
-          fi
-          printf 'POINTIFY_PREVIEW_FIREBASE_DIR=%s\n' "$config_dir" >> "$GITHUB_ENV"
-      - name: Prepare shared emulator APKs
-        run: |
-          set -euo pipefail
-          mkdir -p ci-apks
-          cp app/build/outputs/apk/debug/app-debug.apk ci-apks/app-debug.apk
-          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/app-debug-androidTest.apk
-          if [[ "$GITHUB_EVENT_NAME" == pull_request || "$POINTIFY_MANUAL_FULL_PREVIEW" == true ]]; then
-            expert=()
-            if [[ -n "${POINTIFY_PREVIEW_EXPERT_DIR:-}" ]]; then
-              expert+=("-PpointifyDownloadableSpritePath=$POINTIFY_PREVIEW_EXPERT_DIR")
-            fi
-            firebase_build=()
-            firebase_verify=()
-            if [[ -n "${POINTIFY_PREVIEW_FIREBASE_DIR:-}" ]]; then
-              firebase_build+=("-PpointifyPreviewFirebasePath=$POINTIFY_PREVIEW_FIREBASE_DIR")
-              firebase_verify+=(--firebase-config "$POINTIFY_PREVIEW_FIREBASE_DIR/pointify-community-preview.json")
-            fi
-            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" "${expert[@]}" "${firebase_build[@]}"
-            if [[ ${#expert[@]} -ne 0 ]]; then
-              python3 prototypes/expert-repro/preview-package.py verify \
-                app/build/outputs/apk/release/app-release.apk ci-apks/app-debug.apk "$ANDROID_HOME/build-tools/37.0.0" --downloadable-sprite "${firebase_verify[@]}"
-              python3 scripts/check-pr95-package-budget.py app/build/outputs/apk/release/app-release.apk
-              mapping=app/build/outputs/mapping/release/mapping.txt
-              grep -Fqx 'com.alroy.pointify.designer.SpriteNative -> com.alroy.pointify.designer.SpriteNative:' "$mapping"
-            fi
-          else
-            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true
-          fi
-          cp app/build/outputs/apk/release/app-release.apk ci-apks/preview-release.apk
-          (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
-          python3 scripts/ci-instrumentation.py --self-test
-      - uses: actions/upload-artifact@v7
-        id: upload_shared_apks
-        with:
-          name: Pointify-shared-test-apks-${{ github.run_attempt }}
-          path: ci-apks/
-          if-no-files-found: error
-          retention-days: 3
-  emulator:
-    needs: checks
-    timeout-minutes: 25
-    strategy:
-      # Each failed API blocks the candidate, but preserve independent results.
-      fail-fast: false
-      matrix:
-        api: ['29', '31', '35', '37.0']
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      # API 31 has reproduced Compose lifecycle failures with direct adb
-      # instrumentation. Keep the established Gradle runner on this API.
-      - uses: gradle/actions/setup-gradle@v5
-        if: matrix.api == '31'
-        with:
-          gradle-version: '9.3.1'
-      - uses: android-actions/setup-android@v4
-        with:
-          cmdline-tools-version: '15859902'
-          packages: ${{ matrix.api == '31' && 'platform-tools platforms;android-37.0 build-tools;37.0.0' || 'platform-tools' }}
-      # A selective rerun may inherit the successful producer from an earlier attempt.
-      - name: Require the shared APK producer artifact
-        env:
-          SHARED_APK_ARTIFACT_ID: ${{ needs.checks.outputs.shared_apk_artifact_id }}
-        run: |
-          set -euo pipefail
-          [[ "$SHARED_APK_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.checks.outputs.shared_apk_artifact_id }}
-          digest-mismatch: error
-          path: ci-apks
-      - name: Verify shared APK integrity
-        run: |
-          set -euo pipefail
-          cd ci-apks
-          sha256sum -c SHA256SUMS.txt
-      # Resolve the pinned compiler before QEMU starts on the same Gradle runner.
-      - name: Resolve the pinned Gradle plugin before API 31 emulator boot
-        if: matrix.api == '31'
-        run: bash scripts/ci-compose-marker-preflight.sh
+          python3 - <<'PYXML'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          expected = {
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'removeOnlyReviewedMemberPreservesSharedImagesFavoritesAndSettings'),
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'selectedMemberDriftAndAccountChangeNeverWrite'),
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'editedLocalBackupPreservesActualBytesAndUnrelatedSharedImage'),
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'unknownOrUnencodableBackupDoesNotWrite'),
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'revisionConflictAndUnconfirmedReadbackAreNotSuccess'),
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'linkedUnlinkedAndUnloadedPresenceNeverConfuseSelectionWithAccountMembership'),
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'retainedRecipeSurvivesLegacyArchiveUpgradeAndSharedImageCollision'),
+              ('com.alroy.pointify.DefaultAccountArchiveEditorTest', 'reboundRecipeWithoutLinkRequiresActualBytesAndDoesNotGrantDeviceRemoval'),
+              ('com.alroy.pointify.core.AccountContentComparatorTest', 'uniqueExactIsNotMissingButDifferentImageIsChanged'),
+              ('com.alroy.pointify.core.AccountContentComparatorTest', 'missingReadAndAmbiguousMatchesAreNeverAbsence'),
+              ('com.alroy.pointify.core.AccountContentComparatorTest', 'changedLinkedPayloadAndUnlinkedRecipeChangesRemainSeparateFromProvenance'),
+              ('com.alroy.pointify.core.AccountContentComparatorTest', 'expertProofRequiresBothActualRasterHashesEvenWhenDecodedContentMatches'),
+              ('com.alroy.pointify.core.AccountContentComparatorTest', 'staleLinkedCopyNeverReturnsIdempotentDownloadSuccess'),
+          }
+          results = Counter()
+          files = list(Path("app/build/test-results/testDebugUnitTest").rglob("TEST-*.xml"))
+          assert files, "missing raw result XML"
+          for path in files:
+              for case in ET.parse(path).iter("testcase"):
+                  identity = case.get("classname"), case.get("name")
+                  assert identity in expected, f"unexpected test: {identity!r}"
+                  assert all(case.find(tag) is None for tag in ("error", "failure", "skipped")), identity
+                  results[identity] += 1
+          assert results == Counter({key: 1 for key in expected}), results
+          print(f"Exact account JVM QA: {len(results)}/{len(expected)} passed")
+          PYXML
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          arch: x86_64
-          target: ${{ matrix.api == '37.0' && 'google_apis_ps16k' || 'google_apis' }}
-          script: bash scripts/ci-emulator.sh ${{ matrix.api }}
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: Pointify-optimized-emulator-test-results-api-${{ matrix.api }}-attempt-${{ github.run_attempt }}
-          path: test-results/
-          if-no-files-found: ignore
-
-  preview-gallery:
-    # The two gallery tests exist only in the enabled Preview source set.
-    if: github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: '9.3.1'
-      - uses: android-actions/setup-android@v4
-        with:
-          cmdline-tools-version: '15859902'
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - run: bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@v2 # exact release2428 runner
         with:
           api-level: '35'
           arch: x86_64
@@ -272,32 +179,47 @@ jobs:
           script: |
             adb shell wm size 1920x1200
             adb shell wm density 240
-            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true '-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertGuestImageTileTest,com.alroy.pointify.ExpertImageFavoritesTest,com.alroy.pointify.StudioBackgroundShareTest,com.alroy.pointify.ExpertStudioPublicationLinkTest'
-      - name: Require all four exact Community tests to pass
+            adb shell svc wifi disable
+            adb shell svc data disable
+            rm -rf app/build/outputs/androidTest-results/connected
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true -PpointifyCommunityOnline=false '-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.AccountDesignContentPresenceNativeTest#realDecodedContentDeterminesStatusWithoutGrantingProvenance,com.alroy.pointify.StillImageAnimationTest#previewLabelCyclesThreeModesBelowPreviewInBothDirections,com.alroy.pointify.StillImageAnimationTest#editorMotionLabelTapAndHeldDragSelectExactModesInBothDirections,com.alroy.pointify.StudioLibraryEmptyTest#fourLibraryTabsFillWidthInBothDirections,com.alroy.pointify.StudioLibraryEmptyTest#swipeLibraryBodyTraversesTabsAndDoesNotConsumeVerticalScrolling,com.alroy.pointify.PreviewCommunityAccountEntryTest#verifiedMemberHasOneProfileAndBackRestoresDiscovery,com.alroy.pointify.PreviewCommunityAccountEntryTest#rtlAccountTabOpensTheOnlyVerifiedProfileEvenWhenCatalogFails,com.alroy.pointify.PreviewCommunityAccountEntryTest#signedOutAccountTabOpensLoginOverDiscoveryAndOnlyNavigatesAfterSignIn,com.alroy.pointify.PreviewCommunityPrivacyConsentTest#visibilityRequiresExplicitConsentAndUsesCurrentRevision,com.alroy.pointify.PreviewCommunityPrivacyConsentTest#reauthAloneCannotDeleteFinalConsentRequestsOnceAndShowsPending,com.alroy.pointify.PreviewCommunityPrivacyConsentTest#explicitCheckHideAndRestoreUseTheRealPreviewGatewayWithoutDeletion'
+      - name: Require exact 11 native test identities and successful raw results
         run: |
-          python3 - <<'PY'
+          python3 - <<'PYXML'
           from collections import Counter
           from pathlib import Path
           from xml.etree import ElementTree as ET
           expected = {
-              ("com.alroy.pointify.ExpertGuestImageTileTest", "imageOpensPreviewAndShareRemainsAnIndependentAction"),
-              ("com.alroy.pointify.ExpertImageFavoritesTest", "exactPrivateCopyPersistsAndRemovesWithoutACommunityConnection"),
-              ("com.alroy.pointify.StudioBackgroundShareTest", "shareMenuLeavesLocalDesignAndEditorAvailableDuringUnknownRemoteWrite"),
-              ("com.alroy.pointify.ExpertStudioPublicationLinkTest", "restoredExactOwnerRevisionRequiresCurrentJobAndPublicProof"),
+              ('com.alroy.pointify.AccountDesignContentPresenceNativeTest', 'realDecodedContentDeterminesStatusWithoutGrantingProvenance'),
+              ('com.alroy.pointify.StillImageAnimationTest', 'previewLabelCyclesThreeModesBelowPreviewInBothDirections'),
+              ('com.alroy.pointify.StillImageAnimationTest', 'editorMotionLabelTapAndHeldDragSelectExactModesInBothDirections'),
+              ('com.alroy.pointify.StudioLibraryEmptyTest', 'fourLibraryTabsFillWidthInBothDirections'),
+              ('com.alroy.pointify.StudioLibraryEmptyTest', 'swipeLibraryBodyTraversesTabsAndDoesNotConsumeVerticalScrolling'),
+              ('com.alroy.pointify.PreviewCommunityAccountEntryTest', 'verifiedMemberHasOneProfileAndBackRestoresDiscovery'),
+              ('com.alroy.pointify.PreviewCommunityAccountEntryTest', 'rtlAccountTabOpensTheOnlyVerifiedProfileEvenWhenCatalogFails'),
+              ('com.alroy.pointify.PreviewCommunityAccountEntryTest', 'signedOutAccountTabOpensLoginOverDiscoveryAndOnlyNavigatesAfterSignIn'),
+              ('com.alroy.pointify.PreviewCommunityPrivacyConsentTest', 'visibilityRequiresExplicitConsentAndUsesCurrentRevision'),
+              ('com.alroy.pointify.PreviewCommunityPrivacyConsentTest', 'reauthAloneCannotDeleteFinalConsentRequestsOnceAndShowsPending'),
+              ('com.alroy.pointify.PreviewCommunityPrivacyConsentTest', 'explicitCheckHideAndRestoreUseTheRealPreviewGatewayWithoutDeletion'),
           }
           results = Counter()
-          for path in Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"):
+          files = list(Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"))
+          assert files, "missing raw result XML"
+          for path in files:
               for case in ET.parse(path).iter("testcase"):
-                  key = (case.get("classname"), case.get("name"))
-                  if key in expected:
-                      assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), key
-                      results[key] += 1
+                  identity = case.get("classname"), case.get("name")
+                  assert identity in expected, f"unexpected test: {identity!r}"
+                  assert all(case.find(tag) is None for tag in ("error", "failure", "skipped")), identity
+                  results[identity] += 1
           assert results == Counter({key: 1 for key in expected}), results
-          print("All four exact Preview Community tests passed.")
-          PY
+          print(f"Exact combined UI native QA: {len(results)}/{len(expected)} passed")
+          PYXML
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Pointify-preview-gallery-results-${{ github.run_attempt }}
-          path: app/build/outputs/androidTest-results/connected
-          if-no-files-found: ignore
+          name: Pointify-combined-ui-exact-test-xml
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+            app/build/outputs/androidTest-results/connected/**/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 3

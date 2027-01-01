@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -244,6 +245,8 @@ private fun CommunityProfilePage(
     accountBackup: (@Composable () -> Unit)? = null,
     onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
+    val compact = !embedded && expandableDesigns
+    val profile = session?.profile
     val container = if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     val body = if (embedded) Modifier.fillMaxWidth() else {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -251,26 +254,25 @@ private fun CommunityProfilePage(
     Box(container, contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 640.dp).then(body).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp),
         ) {
-            if (!embedded) {
+            if (!embedded && (!compact || profile == null)) {
                 Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
             }
-            val profile = session?.profile
             if (embedded || profile != null) {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("community-account-profile-card"),
                     shape = MaterialTheme.shapes.extraLarge,
-                    border = if (embedded) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                    border = if (embedded || compact) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ),
                 ) {
                     Column(
-                        Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        Modifier.padding(if (compact) 12.dp else 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 16.dp),
                     ) {
-                        if (embedded) {
+                        if (embedded || compact) {
                             Text(
                                 stringResource(R.string.community_my_profile),
                                 style = MaterialTheme.typography.headlineSmall,
@@ -280,42 +282,91 @@ private fun CommunityProfilePage(
                     }
                 }
             }
-            if (session != null) {
-                if (expandableDesigns) {
-                    ExpandableAccountDesigns(session.ownPublications, preview, onDiscoverMyShapes)
+            AccountActionGroup(compact && session != null, "community-account-community-actions") {
+                if (session != null) {
+                    if (expandableDesigns) {
+                        ExpandableAccountDesigns(session.ownPublications, preview, onDiscoverMyShapes)
+                    } else {
+                        OwnPublicationsSection(session.ownPublications, onPublish, preview, onDiscoverMyShapes)
+                    }
                 } else {
-                    OwnPublicationsSection(session.ownPublications, onPublish, preview, onDiscoverMyShapes)
+                    Text(stringResource(R.string.community_load_failed))
+                    if (retryProfile != null) {
+                        OutlinedButton(onClick = retryProfile) {
+                            Text(stringResource(R.string.community_retry))
+                        }
+                    }
                 }
-            } else {
-                Text(stringResource(R.string.community_load_failed))
-                if (retryProfile != null) {
-                    OutlinedButton(onClick = retryProfile) {
-                        Text(stringResource(R.string.community_retry))
+                if (session != null) {
+                    if (compact) {
+                        AccountActionRow(
+                            stringResource(R.string.community_hidden_creators),
+                            session.moderation::openHiddenCreators,
+                            Modifier.testTag("community-hidden-creators"),
+                        )
+                    } else {
+                        OutlinedButton(
+                            onClick = session.moderation::openHiddenCreators,
+                            modifier = Modifier.fillMaxWidth().testTag("community-hidden-creators"),
+                        ) { Text(stringResource(R.string.community_hidden_creators)) }
+                    }
+                    CommunityModerationDialogs(session.moderation, preview)
+                }
+            }
+            if (!embedded) accountBackup?.invoke()
+            AccountActionGroup(compact, "community-account-management-actions") {
+                if (settingsLabel != null) {
+                    if (compact) {
+                        AccountActionRow(settingsLabel, onSettings, Modifier.testTag("community-account-settings"))
+                    } else {
+                        OutlinedButton(
+                            onClick = onSettings,
+                            modifier = Modifier.testTag("community-account-settings"),
+                        ) { Text(settingsLabel) }
+                    }
+                }
+                if (privacy != null) androidx.compose.runtime.key(privacy) {
+                    CommunityAccountPrivacyPanel(privacy, compact)
+                }
+                if (account.failed) {
+                    Text(stringResource(R.string.community_account_failed), color = MaterialTheme.colorScheme.error)
+                }
+                if (compact) {
+                    AccountActionRow(stringResource(R.string.community_sign_out), onSignOut, enabled = !account.busy)
+                } else {
+                    OutlinedButton(onClick = onSignOut, enabled = !account.busy) {
+                        Text(stringResource(R.string.community_sign_out))
                     }
                 }
             }
-            if (session != null) {
-                OutlinedButton(
-                    onClick = session.moderation::openHiddenCreators,
-                    modifier = Modifier.fillMaxWidth().testTag("community-hidden-creators"),
-                ) { Text(stringResource(R.string.community_hidden_creators)) }
-                CommunityModerationDialogs(session.moderation, preview)
-            }
-            if (!embedded) accountBackup?.invoke()
-            if (settingsLabel != null) {
-                OutlinedButton(
-                    onClick = onSettings,
-                    modifier = Modifier.testTag("community-account-settings"),
-                ) { Text(settingsLabel) }
-            }
-            if (privacy != null) androidx.compose.runtime.key(privacy) { CommunityAccountPrivacyPanel(privacy) }
-            if (account.failed) {
-                Text(stringResource(R.string.community_account_failed), color = MaterialTheme.colorScheme.error)
-            }
-            OutlinedButton(onClick = onSignOut, enabled = !account.busy) {
-                Text(stringResource(R.string.community_sign_out))
-            }
         }
+    }
+}
+
+@Composable
+private fun AccountActionGroup(compact: Boolean, tag: String, content: @Composable () -> Unit) {
+    if (compact) {
+        Card(
+            modifier = Modifier.fillMaxWidth().testTag(tag),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { content() }
+        }
+    } else {
+        content()
+    }
+}
+
+@Composable
+internal fun AccountActionRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth()) {
+        Text(label, Modifier.fillMaxWidth())
     }
 }
 
@@ -326,12 +377,11 @@ private fun ExpandableAccountDesigns(
     onDiscoverMyShapes: (() -> Unit)?,
 ) {
     var expanded by rememberSaveable(controller) { mutableStateOf(false) }
-    OutlinedButton(
-        onClick = { expanded = !expanded },
-        modifier = Modifier.fillMaxWidth().testTag("community-account-designs"),
-    ) {
-        Text(stringResource(if (expanded) R.string.community_close else R.string.community_my_designs))
-    }
+    AccountActionRow(
+        stringResource(if (expanded) R.string.community_close else R.string.community_my_designs),
+        { expanded = !expanded },
+        Modifier.testTag("community-account-designs"),
+    )
     if (expanded) OwnPublicationsSection(
         controller, onPublish = null, preview = preview, onDiscoverMyShapes = onDiscoverMyShapes,
     )

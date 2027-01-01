@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import com.alroy.pointify.core.AccountContentComparator
 import com.alroy.pointify.core.AccountCopyBackup
 import com.alroy.pointify.core.RetainedExpertRecipe
 import com.alroy.pointify.core.SavedPointer
@@ -121,11 +122,16 @@ class DefaultAccountArchiveEditorTest {
             accountDesignCopies = mapOf(first.key to (linked.id + "|" + fixture.imageId))
         )
         assertEquals(setOf(first.key, second.key), accountCopyPresence(rows, null).unresolved)
-        val presence = accountCopyPresence(rows, state)
+        val comparator =
+            AccountContentComparator(fixture.archive.images, { fixture.imageBytes }, { it })
+        val presence = accountCopyPresence(rows, state, comparator)
         assertEquals(setOf(first.key), presence.local)
         assertEquals(setOf(first.key), presence.exact)
         assertEquals(setOf(second.key), presence.unresolved)
-        assertTrue(accountCopyPresence(rows, StudioState()).unresolved.isEmpty())
+        assertEquals(
+            setOf(first.key, second.key),
+            accountCopyPresence(rows, StudioState(), comparator).missing
+        )
     }
 
     @Test
@@ -160,7 +166,7 @@ class DefaultAccountArchiveEditorTest {
     }
 
     @Test
-    fun reboundRecipeWithoutLinkIsUnresolvedEvenWhenIdAndNameDiffer() {
+    fun reboundRecipeWithoutLinkRequiresActualBytesAndDoesNotGrantDeviceRemoval() {
         val fixture = Fixture()
         val hash = MessageDigest.getInstance("SHA-256").digest(fixture.imageBytes)
             .joinToString("") { "%02x".format(it) }
@@ -176,9 +182,28 @@ class DefaultAccountArchiveEditorTest {
                 expertRecipe = record.copy(imageId = localId)
             )
         )
-        val presence = accountCopyPresence(listOf(row), StudioState(saved = listOf(local)))
-        assertEquals(setOf(row.key), presence.unresolved)
-        assertTrue(presence.local.isEmpty() && presence.exact.isEmpty())
+        val state = StudioState(saved = listOf(local))
+        val unknown = accountCopyPresence(listOf(row), state)
+        assertEquals(setOf(row.key), unknown.unresolved)
+        assertTrue(unknown.local.isEmpty() && unknown.exact.isEmpty())
+        val comparator =
+            AccountContentComparator(fixture.archive.images, { fixture.imageBytes }, { it })
+        val presence = accountCopyPresence(listOf(row), state, comparator)
+        assertEquals(setOf(row.key), presence.exact)
+        assertTrue(presence.local.isEmpty() && presence.unresolved.isEmpty())
+        val actions = AccountCopyActions(
+            selected = setOf(row.key),
+            local = presence.local,
+            exact = presence.exact,
+            enabled = true,
+            select = {},
+            download = {},
+            remove = {},
+            canRemoveDevice = true,
+            canRemoveAccount = false
+        )
+        assertTrue(!actions.canRemove(row))
+        assertTrue(presence.missing.isEmpty())
     }
 
     private class Fixture {

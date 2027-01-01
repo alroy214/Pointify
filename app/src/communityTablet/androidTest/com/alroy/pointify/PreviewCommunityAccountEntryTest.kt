@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -430,7 +432,8 @@ class PreviewCommunityAccountEntryTest {
                     preview = { _, _ -> },
                     close = { entry.close() },
                     settingsLabel = stringResource(R.string.ui_settings),
-                    onSettings = { select(Screen.Settings) }
+                    onSettings = { select(Screen.Settings) },
+                    expandableDesigns = true
                 )
             }
         } else {
@@ -519,7 +522,10 @@ class PreviewCommunityAccountEntryTest {
                         close = { dedicatedAccount = false },
                         settingsLabel = null,
                         onSettings = {},
-                        expandableDesigns = true
+                        expandableDesigns = true,
+                        accountBackup = {
+                            Text("Fixture backup", Modifier.testTag("fixture-account-backup"))
+                        }
                     )
                 }
             } else {
@@ -586,6 +592,7 @@ class PreviewCommunityAccountEntryTest {
         val account = compose.onNodeWithTag("nav-Account")
         account.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
         account.assertIsSelected()
+        verifyExpandedAccountGroups()
         val designs = compose.onNodeWithTag("community-account-designs")
         compose.onNodeWithText("My fixture publication").assertDoesNotExist()
         designs.performScrollTo().performClick()
@@ -594,6 +601,33 @@ class PreviewCommunityAccountEntryTest {
         compose.onNodeWithText("My fixture publication").assertDoesNotExist()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithTag("nav-Community").assertIsSelected()
+    }
+
+    private fun verifyExpandedAccountGroups() {
+        val tags = listOf(
+            "community-account-profile-card",
+            "community-account-community-actions",
+            "community-account-designs",
+            "community-hidden-creators",
+            "fixture-account-backup",
+            "community-account-management-actions"
+        )
+        for (tag in tags) {
+            compose.onAllNodesWithTag(tag, useUnmergedTree = true).assertCountEquals(1)
+        }
+        val hidden = compose.onNodeWithTag("community-hidden-creators")
+        hidden.performScrollTo().performClick()
+        compose.onAllNodesWithTag("community-hidden-creators-list", useUnmergedTree = true)
+            .assertCountEquals(1)
+        compose.onNodeWithTag("community-hidden-creators-list").assertIsDisplayed()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val close = context.getString(CommunityR.string.community_close)
+        compose.onNodeWithText(close).performClick()
+        compose.onNodeWithTag("community-hidden-creators-list").assertDoesNotExist()
+        compose.onAllNodesWithTag(
+            "community-hidden-creators",
+            useUnmergedTree = true
+        ).assertCountEquals(1)
     }
 
     private fun verifySignOutAndExit() {

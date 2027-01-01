@@ -56,7 +56,6 @@ internal fun CommunityVectorMotionPreview(
             appliesToCursor = false,
             hotspotX = design.hotspotX,
             hotspotY = design.hotspotY,
-            compactCard = true,
             cycleLabel = true
         ) { motion -> preview(Modifier.fillMaxSize().then(motion)) }
         gif?.let { bytes ->

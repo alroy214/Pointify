@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +27,16 @@ import com.alroy.pointify.community.CommunityAccountDestination
 import com.alroy.pointify.community.CommunityAccountDialog
 import com.alroy.pointify.community.CommunityAccountStatus
 import com.alroy.pointify.community.CommunityNavigationAvatar
+import com.alroy.pointify.community.LocalCommunityModerationDialogsEnabled
 import com.alroy.pointify.community.R as CommunityR
+
+@Composable
+internal fun StudioBackgroundCommunityContent(visible: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalCommunityModerationDialogsEnabled provides visible,
+        content = content
+    )
+}
 
 @Composable
 internal fun studioCommunityAccountAvailable(): Boolean = LocalNativeCommunityHost.current != null

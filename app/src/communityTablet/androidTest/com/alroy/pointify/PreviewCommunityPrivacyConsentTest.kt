@@ -156,7 +156,8 @@ class PreviewCommunityPrivacyConsentTest {
                         close = {},
                         settingsLabel = "Settings",
                         onSettings = {},
-                        privacy = privacy
+                        privacy = privacy,
+                        expandableDesigns = true
                     )
                 }
             }

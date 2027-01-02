@@ -1,0 +1,4 @@
+<!-- ModernDex arrow adapted from AOSP pointer_arrow_vector.xml; Android Open Source Project, Apache-2.0. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="120" height="120" role="img" aria-label="Phantom, desktop-style pointer with a violet edge">
+  <path d="M16.34 11.18 6.77 4.02a1.78 1.78 0 0 0-1.88-.17c-.63.31-1 .91-1 1.6l.01 11.96c0 .9.6 1.46 1.15 1.67a1.74 1.74 0 0 0 1.98-.45l2.96-3.19c.3-.32.7-.52 1.13-.56l4.33-.47a1.8 1.8 0 0 0 .89-3.23z" transform="scale(4.1666666667)" fill="#f6f4ff" stroke="#7055bc" stroke-width="0.9375" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

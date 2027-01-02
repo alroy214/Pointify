@@ -233,21 +233,40 @@ private fun AccountCopyChooser(
         recheck = { checkRequest++ }
     )
     AccountDesignList(archive, rows, actions, dismiss, feedback.message)
+    AccountCopyRemovalConfirmation(
+        removal,
+        actions,
+        archive,
+        work,
+        clearRemoval = { removal = emptyList() },
+        onRemoved = { selected = selected - it }
+    )
+}
+
+@Composable
+private fun AccountCopyRemovalConfirmation(
+    removal: List<AccountCopyRow>,
+    actions: AccountCopyActions,
+    archive: StudioBackupArchive,
+    work: AccountCopyWork,
+    clearRemoval: () -> Unit,
+    onRemoved: (Set<String>) -> Unit
+) {
     if (removal.isNotEmpty()) {
         AccountRemovalDialog(
             selection = removal,
-            local = presence.local,
+            local = actions.local,
             enabled = actions.enabled,
             canRemoveDevice = actions.canRemoveDevice,
             canRemoveAccount = actions.canRemoveAccount,
-            dismiss = { removal = emptyList() },
+            dismiss = clearRemoval,
             removeDevice = { targets ->
-                removal = emptyList()
-                work.remove(targets) { selected = selected - it }
+                clearRemoval()
+                work.remove(targets, onRemoved)
             },
             removeAccount = { targets ->
-                removal = emptyList()
-                work.removeAccount(archive, targets) { selected = selected - it }
+                clearRemoval()
+                work.removeAccount(archive, targets, onRemoved)
             }
         )
     }

@@ -71,37 +71,33 @@ internal class FirebaseSparkNativePreparation(
     suspend fun process(
         receipt: String,
         acknowledgement: NativeSparkLocalAuthAcknowledgement,
-    ): NativeSparkWorkOutcome? {
-        val binding = currentPreparation(receipt) ?: return null
-        val contract = deploymentContract(binding) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (!pairedErasureMarkersPresent(binding) || !galleryRetirementReady(binding, contract)) {
-            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        }
-        // Remove the bounded owner receipts before pinning the sweep snapshot.
-        // Writer rules must already fence new receipts at admission, and the
-        // trusted publisher checks the original receipt before storing results.
-        val slotPaths = SLOTS.map { "expertRecipeRequests/${binding.owner.uid}/slots/$it" }
-        val observedSlots = exact(binding, slotPaths)
-        if (deletePaths(binding, observedSlots.sorted()) != WriteResult.Committed) {
-            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        }
-        val sweep = currentPreparation(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (deploymentContract(sweep) != contract || exact(sweep, slotPaths).isNotEmpty()) {
-            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        }
-        val plan = prepare(sweep, contract) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (!clean(plan)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+    ): NativeSparkWorkOutcome? = runNativeGalleryErasureProcess(receipt, processSteps(acknowledgement))
 
-        // A new server snapshot, not the original candidate or a write ACK,
-        // must find no remaining owned records in any supported scope.
-        val verification = currentPreparation(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        val remaining = prepare(verification, contract) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (remaining.paths.isNotEmpty() || exact(verification, slotPaths).isNotEmpty() ||
-            !pairedErasureMarkersPresent(verification) || deploymentContract(verification) != contract ||
-            !galleryRetirementReady(verification, contract)
-        ) {
-            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+    private fun processSteps(acknowledgement: NativeSparkLocalAuthAcknowledgement) =
+        object : NativeGalleryErasureSteps<Binding> {
+            override suspend fun snapshot(receipt: String) = currentPreparation(receipt)
+            override fun sameOwner(first: Binding, current: Binding) =
+                first.owner == current.owner && first.receipt == current.receipt
+            override suspend fun contract(binding: Binding) = deploymentContract(binding)
+            override suspend fun markers(binding: Binding) = pairedErasureMarkersPresent(binding)
+            override suspend fun retired(binding: Binding, contract: NativeGalleryDeletionContract) =
+                galleryRetirementReady(binding, contract)
+            override suspend fun clearSlots(binding: Binding) =
+                deletePaths(binding, exact(binding, slotPaths(binding)).sorted()) == WriteResult.Committed
+            override suspend fun slotsAbsent(binding: Binding) = exact(binding, slotPaths(binding)).isEmpty()
+            override suspend fun cleanInventory(binding: Binding, contract: NativeGalleryDeletionContract) =
+                prepare(binding, contract)?.let { clean(it) } == true
+            override suspend fun inventoryAbsent(binding: Binding, contract: NativeGalleryDeletionContract) =
+                prepare(binding, contract)?.paths?.isEmpty() == true
+            override suspend fun deleteAuthLast(binding: Binding) = finishAuthLast(binding, acknowledgement)
         }
+
+    private fun slotPaths(binding: Binding) = SLOTS.map { "expertRecipeRequests/${binding.owner.uid}/slots/$it" }
+
+    private suspend fun finishAuthLast(
+        verification: Binding,
+        acknowledgement: NativeSparkLocalAuthAcknowledgement,
+    ): NativeSparkWorkOutcome {
         checkCurrent(verification)
         val user = auth.currentUser ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         if (requestOwner(user) != verification.owner) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
@@ -110,7 +106,7 @@ internal class FirebaseSparkNativePreparation(
         } catch (_: FirebaseAuthRecentLoginRequiredException) {
             return NativeSparkWorkOutcome.NeedsFreshConfirmation
         }
-        return if (withContext(NonCancellable) { acknowledgement.record(receipt) }) {
+        return if (withContext(NonCancellable) { acknowledgement.record(verification.receipt) }) {
             NativeSparkWorkOutcome.AuthDeletionAcknowledged
         } else {
             NativeSparkWorkOutcome.MoreWorkOrUnresolved

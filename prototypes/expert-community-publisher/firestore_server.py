@@ -27,6 +27,15 @@ def native_erasure_operation_path(uid):
     return "communityAccountErasureOperations", key
 
 
+def native_erasure_writer_paths(uid):
+    collection, key = native_erasure_operation_path(uid)
+    return tuple(dict.fromkeys((
+        (collection, key), (collection, key.upper()),
+        ("communityAccountErasureOwnerFences", key),
+        ("communityAccountErasureOwnerFences", key.upper()),
+    )))
+
+
 def native_erasure_row_is_absent(rows, name):
     """Only an explicit Firestore missing row opens the writer.
 
@@ -208,7 +217,8 @@ def decode_fields(data):
 
 class Firestore:
     def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False,
-                 downstream_outcome_key=None, downstream_outcome_deadline=None, catalog_read_time=False):
+                 downstream_outcome_key=None, downstream_outcome_deadline=None, catalog_read_time=False,
+                 gallery_erasure_uid=None, gallery_erasure_deadline=None):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
@@ -229,6 +239,15 @@ class Firestore:
         ), "invalid downstream outcome write scope")
         self.downstream_outcome_key = downstream_outcome_key
         self.downstream_outcome_deadline = downstream_outcome_deadline
+        require((gallery_erasure_uid is None and gallery_erasure_deadline is None) or (
+            project == "pointify-community-preview" and not emulator and read_deadline is None
+            and not catalog_snapshot and downstream_outcome_key is None
+            and type(gallery_erasure_uid) is str and _ERASURE_UID.fullmatch(gallery_erasure_uid)
+            and type(gallery_erasure_deadline) in (int, float)
+            and 0 < gallery_erasure_deadline - monotonic() <= 40
+        ), "invalid gallery erasure scope")
+        self.gallery_erasure_uid = gallery_erasure_uid
+        self.gallery_erasure_deadline = gallery_erasure_deadline
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -270,18 +289,111 @@ class Firestore:
                      or (type(guard) is dict and set(guard) == {"updateTime"}
                     and type(guard["updateTime"]) is str and STAMP.fullmatch(guard["updateTime"]) is not None)))
 
+    def _gallery_erasure_operation(self, method, suffix, body):
+        if method != "POST" or type(body) is not dict:
+            return False
+        if suffix == ":beginTransaction":
+            return body == {"options": {"readWrite": {}}}
+        if type(body.get("transaction")) is not str or not body["transaction"]:
+            return False
+        if suffix == ":rollback":
+            return set(body) == {"transaction"}
+        uid = self.gallery_erasure_uid
+        owner = sha256(uid.encode("ascii")).hexdigest()
+        operation, key = native_erasure_operation_path(uid)
+        slots = {sha256(("pointify-regular-private-slot-v1\n" + f"{uid}_{n}").encode("ascii")).hexdigest() for n in range(1,11)}
+        owner_rows = {"communityGalleryOwnerExpertCredits", "communityGalleryOwnerPendingExpertIntents"}
+        tomb_rows = {"communityGalleryRegularWebAssets", "communityGalleryRegularWebBindings", "communityGalleryExpertAssets",
+            "communityGalleryExpertAssetBindings", "communityGalleryExpertCredits", "communityGalleryExpertCreditBindings",
+            "communityGalleryExpertLegacyOrigins"}
+        progress_rows = {"communityGalleryOwnerRetirementAnchors", "communityGalleryOwnerRetirementProgress",
+            "communityGalleryPendingRetirementAnchors", "communityGalleryPendingRetirementProgress"}
+        seal_rows = {"communityGalleryNativeErasureAdmissions", "communityGalleryOwnerErasureSeals"}
+        general_rows = {"regularGalleryStableReverse", "expertV2PublicMedia", "expertGalleryDirectProjection",
+            "communityGalleryDirectAdmissions"} | tomb_rows | progress_rows
+        page_rows = {"communityGalleryImagePages", "communityGalleryImagePageReceipts"}
+        def parts(name):
+            if type(name) is not str or not name.startswith(self.prefix + "/"):
+                return None
+            tail = name[len(self.prefix)+1:].split("/")
+            return tuple(tail) if len(tail) == 2 else None
+        def allowed(path):
+            if path is None: return False
+            col, doc = path
+            if col == "config": return doc in ("community", "communityGallery", "nativeAccountDeletion")
+            if col in (operation, "communityAccountErasureOwnerFences"): return doc in (key, key.upper())
+            if col in ("communityAccountErasureAccountGenerations", "communityVectorAccountVisibility", "communityVectorOwnerVisibility"): return doc == uid
+            if col == "communityAccountVisibility" or col in owner_rows: return doc == owner
+            if col in seal_rows: return doc == key
+            if col == "regularGalleryStableSlots": return doc in slots
+            if col in general_rows or col == "communityAccountErasureClientReceipts": return re.fullmatch(r"[a-f0-9]{64}", doc) is not None
+            if col in page_rows: return doc == "latest" or re.fullmatch(r"[a-f0-9]{32}", doc) is not None
+            if col == "communityGalleryDirectIndex": return doc == "root" or re.fullmatch(r"[a-f0-9]{2}", doc) is not None
+            if col == "communityGalleryChangeSignal": return doc == "latest"
+            return False
+        if suffix == ":batchGet":
+            names = body.get("documents")
+            return (set(body) <= {"documents", "transaction", "mask"} and type(names) is list and 0 < len(names) <= 64
+                    and all(allowed(parts(name)) for name in names)
+                    and ("mask" not in body or body["mask"] == {"fieldPaths": ["ownerKey", "status", "sha256", "publishedAt"]} or
+                        body["mask"] == {"fieldPaths": ("ownerKey", "status", "sha256", "publishedAt")}))
+        if suffix != ":commit" or set(body) != {"transaction", "writes"} or type(body["writes"]) is not list or not 0 < len(body["writes"]) <= 150:
+            return False
+        written = set()
+        for change in body["writes"]:
+            if type(change) is not dict or set(change) not in ({"update", "currentDocument"}, {"update", "currentDocument", "updateMask"}):
+                return False
+            update, guard = change["update"], change["currentDocument"]
+            if (type(update) is not dict or set(update) != {"name", "fields"} or type(update["fields"]) is not dict
+                    or type(guard) is not dict or not (guard == {"exists": False} or
+                        (set(guard) == {"updateTime"} and type(guard["updateTime"]) is str and STAMP.fullmatch(guard["updateTime"])))):
+                return False
+            path = parts(update["name"])
+            if not allowed(path) or path in written: return False
+            written.add(path)
+            col, doc = path
+            update_only = tomb_rows | owner_rows | {"config", "expertGalleryDirectProjection",
+                "communityGalleryDirectAdmissions", "communityGalleryDirectIndex", "communityGalleryChangeSignal"}
+            if col in update_only and set(guard) != {"updateTime"}:
+                return False
+            if col in page_rows and decode_fields(update["fields"]) == {"schema": 1, "state": "retired"} and set(guard) != {"updateTime"}:
+                return False
+            if col == "config":
+                if (doc != "communityGallery" or change.get("updateMask") != {"fieldPaths": ["expertImagePageRevision"]}
+                        or set(update["fields"]) != {"expertImagePageRevision"}): return False
+            elif "updateMask" in change: return False
+            elif col in tomb_rows:
+                if decode_fields(update["fields"]) != {"schema": 1, "id": doc, "state": "retired"}: return False
+            elif col == "expertGalleryDirectProjection":
+                if decode_fields(update["fields"]) != {"schema": 1, "state": "retired"}: return False
+            elif col in owner_rows:
+                if set(update["fields"]) != {"schema", "ids"}: return False
+            elif col in progress_rows | seal_rows:
+                if decode_fields(update["fields"]).get("ownerKey") != owner: return False
+            elif col not in page_rows | {"communityGalleryDirectAdmissions", "communityGalleryDirectIndex", "communityGalleryChangeSignal"}:
+                return False
+            if col == "communityGalleryDirectAdmissions" and decode_fields(update["fields"]).get("visibility") != "retired":
+                return False
+        return True
+
     def request(self, method, suffix, body=None):
         ambient = gallery_read_deadline()
         deadline = self.read_deadline
         downstream_write = self.downstream_outcome_deadline is not None
-        if downstream_write:
+        erasure_write = self.gallery_erasure_deadline is not None
+        bounded_write = downstream_write or erasure_write
+        if erasure_write:
+            if ambient is not None or not self._gallery_erasure_operation(method, suffix, body):
+                raise FirestoreError("WRITE_SCOPE")
+            deadline = self.gallery_erasure_deadline
+        elif downstream_write:
             if ambient is not None or not self._downstream_operation(method, suffix, body):
                 raise FirestoreError("WRITE_SCOPE")
             deadline = self.downstream_outcome_deadline
         elif ambient is not None:
             deadline = ambient if deadline is None else min(ambient, deadline)
         if deadline is not None:
-            if downstream_write:
+            if bounded_write:
                 permitted = True  # separately admitted by exact path and CAS above
             elif self.catalog_snapshot:
                 from firebase_library_transport_scope import allows_catalog_operation
@@ -320,12 +432,12 @@ class Firestore:
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
             timeout = 20 if deadline is None else min(4, _remaining_read_time(deadline))
-            size = 1_048_577 if self.read_deadline is not None or downstream_write else 12_000_000
+            size = 1_048_577 if self.read_deadline is not None or bounded_write else 12_000_000
             with urlopen(request, timeout=timeout) as reply:
-                data = reply.read(size) if ambient is None and not downstream_write else _bounded_reply(reply, size, deadline)
+                data = reply.read(size) if ambient is None and not bounded_write else _bounded_reply(reply, size, deadline)
             if deadline is not None:
                 _remaining_read_time(deadline)
-            if self.read_deadline is not None or downstream_write:
+            if self.read_deadline is not None or bounded_write:
                 if len(data) > 1_048_576:
                     raise FirestoreError("READ_CAP")
             result = json.loads(data)
@@ -337,7 +449,7 @@ class Firestore:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
             if deadline is not None:
                 _remaining_read_time(deadline)
-            raw = err.read(8192) if ambient is None and not downstream_write else _bounded_reply(err, 8192, deadline)
+            raw = err.read(8192) if ambient is None and not bounded_write else _bounded_reply(err, 8192, deadline)
             if deadline is not None:
                 _remaining_read_time(deadline)
             response = json.loads(raw)
@@ -382,9 +494,9 @@ class Firestore:
     def native_writer_open(self, transaction, uid):
         if not transaction:
             raise ValueError("native erasure writer fence must be read in the write transaction")
-        name = self.path(native_erasure_operation_path(uid))
-        rows = self.request("POST", ":batchGet", {"documents": [name], "transaction": transaction})
-        return native_erasure_row_is_absent(rows, name)
+        names = [self.path(path) for path in native_erasure_writer_paths(uid)]
+        rows = self.request("POST", ":batchGet", {"documents": names, "transaction": transaction})
+        return all(native_erasure_row_is_absent(rows, name) for name in names)
 
     def newest_expert(self, transaction, limit, after_at=None, after_id=None):
         direction = "DESCENDING"
@@ -453,7 +565,7 @@ class Firestore:
                     if not (read_only and self.catalog_snapshot):
                         raise
                     # Cleanup transport failure must not hide the first catalog read error.
-                if isinstance(error, FirestoreError) and error.code == "ABORTED" and attempt != 3:
+                if self.gallery_erasure_deadline is None and isinstance(error, FirestoreError) and error.code == "ABORTED" and attempt != 3:
                     continue
                 raise
         raise AssertionError("unreachable")

@@ -87,12 +87,39 @@ class EditorTransferMenuTest {
         listOf(
             R.string.studio_community_checking to R.string.studio_community_checking,
             R.string.library_community_publishing to R.string.library_community_publishing,
-            R.string.library_community_share_verify to R.string.editor_community_hint_unknown,
+            R.string.library_community_share_verify to R.string.library_community_share_verify,
             R.string.library_community_published to R.string.library_community_published
         ).forEach { (source, expected) ->
             compose.runOnIdle { status.value = source }
             row.assertIsNotEnabled().assertTextEquals(context.getString(expected))
         }
+    }
+
+    @Test
+    fun explicitVerificationShowsUnconfirmedStatusAndRunsOnlyTheStatusAction() {
+        val actions = DesignActions(emptySet(), true, {}, {}, {})
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var checks = 0
+        compose.setContent {
+            MaterialTheme {
+                EditorShareMenu(
+                    profile = null,
+                    actions = actions,
+                    shareImage = {},
+                    shareToCommunity = { checks++ },
+                    communityStatus = R.string.library_community_share_verify,
+                    communityActionLabel = R.string.studio_community_check_status
+                )
+            }
+        }
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithTag("publish-saved-design")
+            .assertIsEnabled()
+            .assertTextEquals(
+                context.getString(R.string.studio_community_check_status),
+                context.getString(R.string.library_community_share_verify)
+            ).performClick()
+        compose.runOnIdle { assertEquals(1, checks) }
     }
 
     @Test

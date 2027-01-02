@@ -212,20 +212,29 @@ private fun NamedAccountLibrary(
     feedback: AccountBackupFeedback
 ) {
     if (active == null || !sync.active()) return
-    var restored by remember(sync, active) { mutableStateOf<PrivateCursorAutoRestore?>(null) }
-    LaunchedEffect(sync, active) {
-        restored = withContext(Dispatchers.IO) {
+    val selection = sync.copySelection(active.id) ?: return
+    fun authorized() = sync.copySelection(active.id) === selection && sync.allows(active.id)
+    var restored by remember(sync, selection) { mutableStateOf<PrivateCursorAutoRestore?>(null) }
+    LaunchedEffect(sync, selection, active) {
+        val archive = withContext(Dispatchers.IO) {
             recoverOperation(onFailure = { null }) {
-                if (sync.allows(active.id)) {
-                    PrivateCursorAutoRestore(
-                        active.archive(),
-                        sync.copyScope(active.id),
-                        backUpForRemoval = { copy -> sync.backUpDeviceCopy(active.id, copy) }
-                    ) { sync.allows(active.id) }
-                } else {
-                    null
-                }
+                active.archive().takeIf { authorized() }
             }
+        }
+        val existing = restored
+        restored = when {
+            archive == null || !authorized() -> null
+            existing == null -> PrivateCursorAutoRestore(
+                archive,
+                sync.copyScope(active.id),
+                backUpForRemoval = { copy ->
+                    authorized() && sync.backUpDeviceCopy(selection, copy)
+                },
+                removeFromAccount = { expected, ids ->
+                    sync.removeAccountMembers(selection, expected, ids)
+                }
+            ) { authorized() }
+            else -> existing.apply { refreshArchive(archive) }
         }
     }
     CompositionLocalProvider(LocalAutomaticallyRestoredDesigns provides restored) {

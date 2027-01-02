@@ -34,6 +34,7 @@ internal class PrivateCursorAutoRestore(
     archive: StudioBackupArchive,
     val scope: String,
     val backUpForRemoval: (suspend (AccountCopyBackup) -> Boolean)? = null,
+    private val removeFromAccount: (suspend (StudioBackupArchive, Set<String>) -> StudioBackupArchive?)? = null,
     val authorized: () -> Boolean
 ) {
     var archive by mutableStateOf(archive)
@@ -41,11 +42,16 @@ internal class PrivateCursorAutoRestore(
     internal var editor: DefaultAccountArchiveEditor? = null
 
     val canRemoveDevice: Boolean get() = editor != null || backUpForRemoval != null
-    val canRemoveAccount: Boolean get() = editor != null
+    val canRemoveAccount: Boolean get() = editor != null || removeFromAccount != null
 
-    suspend fun backupBeforeRemoval(copy: AccountCopyBackup): Boolean {
+    internal fun refreshArchive(current: StudioBackupArchive) {
+        if (authorized()) archive = current
+    }
+
+    suspend fun backupBeforeRemoval(expected: StudioBackupArchive, copy: AccountCopyBackup): Boolean {
+        if (!authorized() || !archive.matchesMember(expected, copy.source.id)) return false
         val current = editor ?: return backUpForRemoval?.invoke(copy) ?: false
-        val updated = current.backup(archive, copy)
+        val updated = current.backup(expected, copy)
         return if (updated != null && authorized()) {
             archive = updated
             true
@@ -55,7 +61,8 @@ internal class PrivateCursorAutoRestore(
     }
 
     suspend fun removeAccount(expected: StudioBackupArchive, ids: Set<String>): Boolean {
-        val updated = editor?.remove(expected, ids)
+        val current = editor
+        val updated = if (current == null) removeFromAccount?.invoke(expected, ids) else current.remove(expected, ids)
         return if (updated != null && authorized()) {
             archive = updated
             true
@@ -159,6 +166,32 @@ internal fun RestoredAccountDesigns(
 
 internal data class AccountCopyRow(val pointer: SavedPointer, val key: String)
 
+private data class AccountRemovalIntent(val rows: List<AccountCopyRow>, val archive: StudioBackupArchive)
+
+private fun freezeRemoval(archive: StudioBackupArchive, targets: List<AccountCopyRow>): AccountRemovalIntent {
+    val witness = archive.removalWitness()
+    val rows = targets.map { row ->
+        row.copy(pointer = witness.metadata.saved.single { it.id == row.pointer.id })
+    }
+    return AccountRemovalIntent(rows, witness)
+}
+
+internal fun StudioBackupArchive.removalWitness(): StudioBackupArchive {
+    val pointers = metadata.saved.map { pointer ->
+        val recipe = pointer.design.expertRecipe
+        pointer.copy(design = pointer.design.copy(expertRecipe = recipe?.copy(tokens = recipe.tokens.toList())))
+    }
+    return StudioBackupArchive(
+        metadata.copy(
+            saved = pointers,
+            favorites = metadata.favorites.toSet(),
+            linkedImageIds = metadata.linkedImageIds.toSet(),
+            settings = metadata.settings.copy(personalColors = metadata.settings.personalColors.toList())
+        ),
+        images.mapValues { (_, bytes) -> bytes.copyOf() }
+    )
+}
+
 internal class AccountCopyActions(
     val selected: Set<String>,
     val local: Set<String>,
@@ -197,7 +230,7 @@ private fun AccountCopyChooser(
         }
     }
     var selected by remember(restored) { mutableStateOf(emptySet<String>()) }
-    var removal by remember(restored) { mutableStateOf<List<AccountCopyRow>>(emptyList()) }
+    var removal by remember(restored) { mutableStateOf<AccountRemovalIntent?>(null) }
     var checkRequest by remember(restored) { mutableStateOf(0) }
     val observation = rememberAccountCopyPresence(
         restored,
@@ -218,10 +251,10 @@ private fun AccountCopyChooser(
         download = { rowsToCopy -> work.download(rowsToCopy) { selected = selected - it } },
         remove = { targets ->
             if (restored.canRemoveAccount) {
-                removal = targets
+                removal = freezeRemoval(archive, targets)
             } else {
                 val localTargets = targets.filter { it.key in presence.local }
-                work.remove(localTargets) { selected = selected - it }
+                work.remove(archive, localTargets) { selected = selected - it }
             }
         },
         unresolved = presence.unresolved,
@@ -236,25 +269,23 @@ private fun AccountCopyChooser(
     AccountCopyRemovalConfirmation(
         removal,
         actions,
-        archive,
         work,
-        clearRemoval = { removal = emptyList() },
+        clearRemoval = { removal = null },
         onRemoved = { selected = selected - it }
     )
 }
 
 @Composable
 private fun AccountCopyRemovalConfirmation(
-    removal: List<AccountCopyRow>,
+    removal: AccountRemovalIntent?,
     actions: AccountCopyActions,
-    archive: StudioBackupArchive,
     work: AccountCopyWork,
     clearRemoval: () -> Unit,
     onRemoved: (Set<String>) -> Unit
 ) {
-    if (removal.isNotEmpty()) {
+    if (removal != null) {
         AccountRemovalDialog(
-            selection = removal,
+            selection = removal.rows,
             local = actions.local,
             enabled = actions.enabled,
             canRemoveDevice = actions.canRemoveDevice,
@@ -262,11 +293,11 @@ private fun AccountCopyRemovalConfirmation(
             dismiss = clearRemoval,
             removeDevice = { targets ->
                 clearRemoval()
-                work.remove(targets, onRemoved)
+                work.remove(removal.archive, targets, onRemoved)
             },
             removeAccount = { targets ->
                 clearRemoval()
-                work.removeAccount(archive, targets, onRemoved)
+                work.removeAccount(removal.archive, targets, onRemoved)
             }
         )
     }
@@ -336,18 +367,22 @@ private class AccountCopyWork(
         }
     }
 
-    fun remove(rows: List<AccountCopyRow>, done: (Set<String>) -> Unit) {
+    fun remove(expected: StudioBackupArchive, rows: List<AccountCopyRow>, done: (Set<String>) -> Unit) {
         if (!restored.canRemoveDevice) return
         executor.run(R.string.backup_restore_failed) {
             val keys = rows.mapNotNull { row ->
                 val removed = recoverOperation(onFailure = { false }) {
-                    val archive = restored.archive.only(row.pointer)
-                    operations.backUpAndRemoveAccountDesign(
-                        archive,
-                        row.key,
-                        restored.authorized,
-                        restored::backupBeforeRemoval
-                    )
+                    if (!restored.archive.matchesMember(expected, row.pointer.id)) {
+                        false
+                    } else {
+                        val archive = expected.only(row.pointer)
+                        operations.backUpAndRemoveAccountDesign(
+                            archive,
+                            row.key,
+                            restored.authorized,
+                            { copy -> restored.backupBeforeRemoval(expected, copy) }
+                        )
+                    }
                 }
                 row.key.takeIf { removed }
             }.toSet()

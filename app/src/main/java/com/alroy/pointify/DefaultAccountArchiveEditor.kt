@@ -62,7 +62,7 @@ private fun ByteArray.accountArchive(): StudioBackupArchive {
     return inputStream().use(StudioBackupFiles::read)
 }
 
-private fun StudioBackupArchive.exactBytes(): ByteArray? {
+internal fun StudioBackupArchive.exactBytes(): ByteArray? {
     val bytes = ByteArrayOutputStream().also { output ->
         StudioBackupFiles.write(
             output,
@@ -77,7 +77,7 @@ private fun StudioBackupArchive.exactBytes(): ByteArray? {
     return bytes.takeIf { it.accountArchive().sameArchive(this) }
 }
 
-private fun StudioBackupArchive.matchesMember(expected: StudioBackupArchive, id: String): Boolean {
+internal fun StudioBackupArchive.matchesMember(expected: StudioBackupArchive, id: String): Boolean {
     val source = expected.metadata.saved.singleOrNull { it.id == id }
     val current = metadata.saved.singleOrNull { it.id == id }
     val image = source?.design?.imageId
@@ -90,11 +90,11 @@ private fun StudioBackupArchive.matchesMember(expected: StudioBackupArchive, id:
     return source != null && source == current && sameImage
 }
 
-private fun StudioBackupArchive.sameArchive(other: StudioBackupArchive): Boolean =
+internal fun StudioBackupArchive.sameArchive(other: StudioBackupArchive): Boolean =
     metadata == other.metadata && images.keys == other.images.keys &&
         images.all { (id, bytes) -> bytes.contentEquals(other.images.getValue(id)) }
 
-private fun StudioBackupArchive.withMembers(
+internal fun StudioBackupArchive.withMembers(
     saved: List<SavedPointer>,
     favorites: Set<String>,
     availableImages: Map<String, ByteArray>

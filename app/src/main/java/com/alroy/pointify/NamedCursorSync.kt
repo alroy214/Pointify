@@ -30,6 +30,7 @@ import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.validateProfileName
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -234,11 +235,53 @@ internal class NamedCursorSync(
 
     val copyScope: (UUID) -> String = { accountDesignScope(bound.account, it.toString()) }
 
-    val backUpDeviceCopy: suspend (UUID, AccountCopyBackup) -> Boolean = { profileId, snapshot ->
+    val copySelection: (UUID) -> PrivateCursorSelection? = { profileId ->
+        choice.get()?.takeIf { it.scope.profileId == profileId && active() && choice.get() === it }
+    }
+
+    val removeAccountMembers:
+        suspend (PrivateCursorSelection, StudioBackupArchive, Set<String>) -> StudioBackupArchive? =
+        { captured, expected, ids ->
+            val profileId = captured.scope.profileId
+            serial.withLock {
+                val stillRunning = AtomicBoolean(true)
+                fun authorized() = stillRunning.get() && networkAllowed() &&
+                    choice.get() === captured && allows(profileId)
+                if (!authorized() || !captured.memberSaves.begin(ids)) {
+                    null
+                } else {
+                    try {
+                        val observed = withContext(Dispatchers.IO) {
+                            val result = NamedAccountMemberRemoval(
+                                profileId,
+                                { repository.read() },
+                                { revision, list, check -> repository.write(revision, list, check) },
+                                ::authorized,
+                                { selectedIds ->
+                                    outbox.pending(captured.scope).any { it.cursorId in selectedIds }
+                                }
+                            ).remove(expected, ids)
+                            result?.singleOrNull { it.id == profileId }?.archive()?.let { result to it }
+                        }
+                        if (observed != null && authorized()) {
+                            profiles = observed.first
+                            observed.second
+                        } else {
+                            null
+                        }
+                    } finally {
+                        stillRunning.set(false)
+                        captured.memberSaves.finish(ids)
+                    }
+                }
+            }
+        }
+
+    val backUpDeviceCopy: suspend (PrivateCursorSelection, AccountCopyBackup) -> Boolean = { captured, snapshot ->
         serial.withLock {
-            val captured = choice.get()
+            val profileId = captured.scope.profileId
             fun authorized() = networkAllowed() && choice.get() === captured && allows(profileId)
-            if (captured == null || captured.scope.profileId != profileId || !authorized()) {
+            if (!authorized()) {
                 false
             } else {
                 val backup = DeviceCopyBackup(
@@ -256,20 +299,25 @@ internal class NamedCursorSync(
     /** Stage exactly what the original Save persisted before starting an independent network task. */
     fun captureSave(): (suspend (SavedPointer) -> Unit)? {
         val captured = choice.get()?.takeIf { active() } ?: return null
+        val saveRevision = captured.memberSaves.capture()
         val baselineProfile = profiles?.singleOrNull { it.id == captured.scope.profileId }
         return { design ->
             recoverOperation(onFailure = { if (active()) queueFailed = true }) {
-                pendingUpdates.update({ choice.get() === captured && active() }) {
-                    withContext(Dispatchers.IO) {
-                        val baseline = namedCursorFingerprint(baselineProfile, design.id)
-                        val bytes = packNamedCursor(design, images::exportBytes)
-                        outbox.add(captured.scope, design.id, baseline, bytes) {
-                            choice.get() === captured && allows(captured.scope.profileId)
+                serial.withLock {
+                    fun current() = choice.get() === captured && allows(captured.scope.profileId) &&
+                        captured.memberSaves.admits(design.id, saveRevision)
+                    check(current())
+                    pendingUpdates.update(::current) {
+                        withContext(Dispatchers.IO) {
+                            val baseline = namedCursorFingerprint(baselineProfile, design.id)
+                            val bytes = packNamedCursor(design, images::exportBytes)
+                            outbox.add(captured.scope, design.id, baseline, bytes, ::current)
+                            outbox.pending(captured.scope).size
                         }
-                        outbox.pending(captured.scope).size
                     }
+                    check(current())
+                    queueFailed = false
                 }
-                queueFailed = false
                 if (networkAllowed()) scope.launch { load() }
             }
         }

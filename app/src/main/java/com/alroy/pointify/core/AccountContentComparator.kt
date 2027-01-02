@@ -116,11 +116,10 @@ internal class AccountContentComparator(
         }
         val results = plausible.map { compare(source, it, sourceProof) }
         return when {
-            AccountContentPresence.Unknown in results -> AccountContentPresence.Unknown
-            results.count {
-                it == AccountContentPresence.Identical
-            } > 1 -> AccountContentPresence.Unknown
+            // Exact content existence does not require a unique provenance link.
+            // Even multiple matches prove there is a matching design; none grants removal.
             AccountContentPresence.Identical in results -> AccountContentPresence.Identical
+            AccountContentPresence.Unknown in results -> AccountContentPresence.Unknown
             plausible.isNotEmpty() -> AccountContentPresence.Changed
             else -> AccountContentPresence.Missing
         }

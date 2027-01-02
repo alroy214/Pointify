@@ -89,6 +89,14 @@ internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
         return shareChecks.withPermit { client.canonicalShare(record, creator, refresh) }
     }
 
+    fun websiteShareWitness(record: ExpertGuestRecipe): WebsiteExpertShareWitness? =
+        client.websiteShareWitness(record)
+
+    suspend fun websiteShareLink(
+        record: ExpertGuestRecipe,
+        witness: WebsiteExpertShareWitness
+    ): String? = shareChecks.withPermit { client.websiteShareLink(record, witness) }
+
     suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {
         require(record.mime == "image/png")
         return active.withPermit { client.guest(record) }

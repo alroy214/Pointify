@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -12,7 +13,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -155,4 +159,56 @@ private fun rememberCanonicalShareProof(
         }
     }
     return proof
+}
+
+@Composable
+internal fun rememberWebsiteExpertShare(
+    thumbnails: ExpertGuestThumbnails,
+    record: ExpertGuestRecipe,
+    visible: Boolean,
+    dispatch: (Context, String) -> Unit = ::launchCanonicalExpertShare
+): (() -> Unit)? {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val witness = thumbnails.websiteShareWitness(record)
+    val latestWitness by rememberUpdatedState(witness)
+    val latestVisible by rememberUpdatedState(visible)
+    val latestSource by rememberUpdatedState(thumbnails)
+    val alive = remember(thumbnails, record, witness) { AtomicBoolean(false) }
+    DisposableEffect(alive) {
+        alive.set(true)
+        onDispose { alive.set(false) }
+    }
+    var busy by remember(thumbnails, record, witness) { mutableStateOf(false) }
+    val expected = witness ?: return null
+    if (!visible) return null
+
+    fun current(): Boolean =
+        alive.get() && latestVisible && latestSource === thumbnails &&
+            latestWitness == expected && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            thumbnails.websiteShareWitness(record) == expected
+
+    return {
+        if (!busy && current()) {
+            busy = true
+            scope.launch {
+                try {
+                    val link = guestRead { thumbnails.websiteShareLink(record, expected) }.getOrNull()
+                    currentCoroutineContext().ensureActive()
+                    if (current() && link != null && link == websiteExpertShareUrl(expected)) {
+                        dispatch(context, link)
+                    } else if (current()) {
+                        Toast.makeText(
+                            context,
+                            R.string.expert_v2_media_unavailable,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
 }

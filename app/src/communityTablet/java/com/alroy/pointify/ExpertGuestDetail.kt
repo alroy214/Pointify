@@ -78,10 +78,9 @@ private fun ExpertGuestDetail(
     val credit = rememberExpertDetailCredit(thumbnails, record, mediaVerified)
     val detailActive = rememberExpertDetailActive(record, thumbnails)
     val creator = rememberExpertCreatorPresentation(thumbnails, record, mediaVerified, true)
-    val canonicalShare = capabilities.share ?: rememberCanonicalExpertShare(
+    val canonicalShare = capabilities.share ?: rememberWebsiteExpertShare(
         thumbnails,
         record,
-        creator.proof,
         mediaVerified
     )
     val title = verifiedExpertPngTitle(

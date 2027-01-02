@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.58",
+      "versionName": "0.2.58-preview-2439",
+      "versionCode": 102439,
+      "title": "Pointify Preview 2439",
+      "notes": "Signed Preview from PR #613 with local account design recovery and verified Expert website share controls. Full Android API 29/31/35/37, Community UI and required candidate validation passed. Public gallery publication, live share availability and physical-device acceptance remain separate. Preview only.",
+      "published": "2027-01-02T08:18:37Z",
+      "bytes": 6474481,
+      "sha256": "a8d43b8172dda1d1256ef63ed14fe5c4bd204f2ab70c301bb56dac24b10303d6",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-53268956388-1/Pointify.0.2.58.Preview.2439.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-53268956388-1"
+    },
+    {
+      "version": "0.2.58",
       "versionName": "0.2.58-preview-2434",
       "versionCode": 102434,
       "title": "Pointify Preview 2434",

@@ -173,8 +173,11 @@ private fun AccountDownloadOrStatus(row: AccountCopyRow, actions: AccountCopyAct
             )
         } else {
             stringResource(
-                if (actions.checking) R.string.account_design_checking
-                else R.string.account_design_device_unknown
+                if (actions.checking) {
+                    R.string.account_design_checking
+                } else {
+                    R.string.account_design_device_unknown
+                }
             )
         }
         Box(

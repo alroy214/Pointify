@@ -200,7 +200,12 @@ private fun AccountCopyChooser(
     var removal by remember(restored) { mutableStateOf<List<AccountCopyRow>>(emptyList()) }
     var checkRequest by remember(restored) { mutableStateOf(0) }
     val observation = rememberAccountCopyPresence(
-        restored, archive, rows, state, operations, checkRequest
+        restored,
+        archive,
+        rows,
+        state,
+        operations,
+        checkRequest
     )
     val presence = observation.presence
     val work = AccountCopyWork(restored, operations, executor, feedback)
@@ -274,7 +279,11 @@ private fun rememberAccountCopyPresence(
                 if (!restored.authorized()) {
                     accountCopyPresence(rows, null)
                 } else {
-                    accountCopyPresence(rows, observed, operations.accountContentComparator(archive))
+                    accountCopyPresence(
+                        rows,
+                        observed,
+                        operations.accountContentComparator(archive)
+                    )
                         .takeIf { restored.authorized() } ?: accountCopyPresence(rows, null)
                 }
             }

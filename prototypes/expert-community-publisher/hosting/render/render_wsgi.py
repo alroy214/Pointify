@@ -21,6 +21,8 @@ LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gall
                  "/api/expert/v2/gallery/library-catalog", "/api/expert/v2/gallery/library-bundle")
 _CREATOR_GUEST_RUNTIME = "POINTIFY_RENDER_CREATOR_PORTFOLIO_GUEST_V1"
 _EXPERT_CREATOR_SOURCE_ALIAS = "POINTIFY_RENDER_EXPERT_CREATOR_SOURCE_ALIAS_V1"
+_DIRECT_REGULAR_GALLERY_RUNTIME = "POINTIFY_RENDER_DIRECT_REGULAR_GALLERY"
+_DIRECT_REGULAR_GALLERY_PATH = "/api/expert/v2/gallery-direct-v1/"
 _LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1"
 _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
@@ -163,6 +165,9 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if type(path) is str and path.startswith(_DIRECT_REGULAR_GALLERY_PATH):
+            # The canonical website reads only Firestore. Retired Render data plane.
+            return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
         if type(path) is str and path.startswith("/api/expert/v2/creator/"):
             if creator_guest is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -217,7 +222,9 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             from preview_visibility_host import VISIBILITY_PATHS
             if type(path) is str and path in VISIBILITY_PATHS:
                 return native_visibility(environ, start_response)
-        if type(path) is str and path.startswith("/api/expert/v2/gallery") and gallery is not None:
+        if type(path) is str and path.startswith("/api/expert/v2/gallery"):
+            if gallery is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
             return bounded(gallery, environ, start_response)
         if type(path) is str and path.startswith("/api/expert/v2/"):
             if client is None:
@@ -256,7 +263,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if "HTTP_X_POINTIFY_EXPECTED_JOB" in environ:
                 scoped["HTTP_X_POINTIFY_EXPECTED_JOB"] = environ["HTTP_X_POINTIFY_EXPECTED_JOB"]
             return bounded(client, scoped, start_response)
-        if kind in ("generation", "regular-finalize", "regular-replacement"):
+        if kind in ("generation", "regular-finalize", "regular-replacement", "gallery-erasure"):
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 
@@ -289,12 +296,39 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     from preview_mount import PROJECT, adc_supplier, make_client_wsgi, trusted_worker_bearer
 
     preview_enabled = enabled()
-    catalog_runtime, sender_runtime = _configured_gallery_runtime(os.environ, preview_enabled)
-    if regular_gallery_credential is None:
+    direct_regular_requested = os.getenv(_DIRECT_REGULAR_GALLERY_RUNTIME) == "1"
+    _legacy_cutover_conflicts = (
+        "POINTIFY_GALLERY_DOWNLOADS_ENABLED",
+        _LIBRARY_RUNTIME,
+        _CREATOR_GUEST_RUNTIME,
+        _CATALOG_RUNTIME,
+        _SENDER_RUNTIME,
+    )
+    direct_regular_conflicts = (
+        direct_regular_requested
+        and any(os.getenv(flag) == "1" for flag in _legacy_cutover_conflicts)
+    )
+    direct_regular_enabled = (
+        preview_enabled and direct_regular_requested
+        and not direct_regular_conflicts
+        and os.getenv("POINTIFY_REGULAR_FINALIZE_ENABLED") == "1"
+        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items())
+    )
+    # Fail closed if Firestore-only cutover was requested but activation is incomplete or conflicting:
+    # never fall back to legacy Render gallery/library/creator routes or GitHub publication dispatch.
+    direct_regular_incomplete = direct_regular_requested and not direct_regular_enabled
+    legacy_gallery_allowed = not direct_regular_requested
+    catalog_runtime, sender_runtime = (
+        _configured_gallery_runtime(os.environ, preview_enabled)
+        if legacy_gallery_allowed else (False, None)
+    )
+    if regular_gallery_credential is None and legacy_gallery_allowed:
         regular_gallery_credential = sender_runtime
-    catalog_enabled = preview_enabled and (catalog_snapshot_configured is True or catalog_runtime)
+    elif not legacy_gallery_allowed:
+        regular_gallery_credential = None
+    catalog_enabled = legacy_gallery_allowed and preview_enabled and (catalog_snapshot_configured is True or catalog_runtime)
 
-    library_enabled = (preview_enabled and os.getenv(_LIBRARY_RUNTIME) == "1"
+    library_enabled = (legacy_gallery_allowed and preview_enabled and os.getenv(_LIBRARY_RUNTIME) == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     library_writer_enabled = library_enabled and os.getenv(_LIBRARY_WRITER_RUNTIME) == "1"
@@ -322,7 +356,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                                       and os.getenv(_EVENT_APP_SENDER_RUNTIME) == "1")
     current_review_enabled = (exact_regular_receiver_enabled and os.getenv(_CURRENT_REGULAR_REVIEW_RUNTIME) == "1"
                               and os.getenv(_TYPED_REGULAR_EVENT_SENDER_RUNTIME) == "1")
-    migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
+    migrate_enabled = (legacy_gallery_allowed and preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     owner_repair_enabled = migrate_enabled and library_enabled and os.getenv(_OWNER_REPAIR_RUNTIME) == "1"
@@ -338,36 +372,43 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
 
     @lru_cache(maxsize=1)
     def gateway():
-        from gallery_event_app_sender import configured_gallery_event_sender
+        if direct_regular_incomplete:
+            raise ValueError("direct Firestore gallery cutover activation is incomplete or conflicting")
+        options = {}
+        if not direct_regular_enabled:
+            from gallery_event_app_sender import configured_gallery_event_sender
 
-        app_sender = configured_gallery_event_sender(os.environ, preview_enabled=preview_enabled)
-        options = {} if regular_gallery_credential is None else {
-            "regular_gallery_credential": regular_gallery_credential,
-        }
-        if app_sender is not None:
-            options = {"regular_gallery_event_sender": app_sender, "expert_gallery_event_sender": app_sender}
-        # The separate typed switch is off by default. When requested but not
-        # fully configured, retain pending delivery instead of using any broad
-        # legacy/credential fallback for a current or ambiguous marker.
-        if os.getenv(_TYPED_REGULAR_EVENT_SENDER_RUNTIME) == "1":
-            typed = None
-            if exact_regular_receiver_enabled and app_sender is not None:
-                from firestore_server import Firestore, gallery_read_deadline
-                from regular_event_runtime import configured_typed_regular_sender
+            app_sender = configured_gallery_event_sender(os.environ, preview_enabled=preview_enabled)
+            options = {} if regular_gallery_credential is None else {
+                "regular_gallery_credential": regular_gallery_credential,
+            }
+            if app_sender is not None:
+                options = {"regular_gallery_event_sender": app_sender, "expert_gallery_event_sender": app_sender}
+            # The separate typed switch is off by default. When requested but not
+            # fully configured, retain pending delivery instead of using any broad
+            # legacy/credential fallback for a current or ambiguous marker.
+            if os.getenv(_TYPED_REGULAR_EVENT_SENDER_RUNTIME) == "1":
+                typed = None
+                if exact_regular_receiver_enabled and app_sender is not None:
+                    from firestore_server import Firestore, gallery_read_deadline
+                    from regular_event_runtime import configured_typed_regular_sender
 
-                def db_for_typed_event():
-                    # Called only after durable committed admission, inside the
-                    # exact sender's 40s read-only non-catalog transport scope.
-                    shared = gallery_read_deadline()
-                    if shared is None:
-                        raise ValueError("missing typed event deadline")
-                    return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
+                    def db_for_typed_event():
+                        # Called only after durable committed admission, inside the
+                        # exact sender's 40s read-only non-catalog transport scope.
+                        shared = gallery_read_deadline()
+                        if shared is None:
+                            raise ValueError("missing typed event deadline")
+                        return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()(), read_deadline=shared)
 
-                typed = configured_typed_regular_sender(None, app_sender, os.environ,
-                            preview_enabled=preview_enabled, proof_db_factory=db_for_typed_event,
-                            write_db_factory=db_for_downstream_outcome)
-            options.pop("regular_gallery_credential", None)
-            options["regular_gallery_event_sender"] = typed if typed is not None else lambda _: False
+                    typed = configured_typed_regular_sender(None, app_sender, os.environ,
+                                preview_enabled=preview_enabled, proof_db_factory=db_for_typed_event,
+                                write_db_factory=db_for_downstream_outcome)
+                options.pop("regular_gallery_credential", None)
+                options["regular_gallery_event_sender"] = typed if typed is not None else lambda _: False
+        else:
+            # Firestore-only cutover: NEVER invoke any GitHub gallery sender (neither Regular nor Expert).
+            options = {"firebase_direct": True}
         return make_client_wsgi(supplier or adc_supplier(), "backup",
                                 worker=worker if worker_enabled else None, **options)
 
@@ -687,9 +728,9 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             return reply_library_unavailable(start)
 
     creator_guest = None
-    creator_guest_runtime = (os.getenv(_CREATOR_GUEST_RUNTIME) == "1"
+    creator_guest_runtime = (legacy_gallery_allowed and os.getenv(_CREATOR_GUEST_RUNTIME) == "1"
                              and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
-    if preview_enabled and (creator_guest_configured is True or creator_guest_runtime):
+    if legacy_gallery_allowed and preview_enabled and (creator_guest_configured is True or creator_guest_runtime):
         from firestore_server import Firestore
         from creator_portfolio_guest import make_creator_guest_wsgi
         creator_guest = make_creator_guest_wsgi(
@@ -697,10 +738,10 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             enable_source_alias=(creator_guest_runtime and os.getenv(_EXPERT_CREATOR_SOURCE_ALIAS) == "1"),
         )
 
-    app = create_render_wsgi(worker, client if preview_enabled else None,
+    app = create_render_wsgi(worker, client if (preview_enabled and not direct_regular_incomplete) else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
-            gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
-            regular_proof=regular_proof if preview_enabled else None,
+            gallery=gallery if (legacy_gallery_allowed and preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1") else None,
+            regular_proof=regular_proof if (legacy_gallery_allowed and preview_enabled) else None,
             catalog_snapshot=catalog if catalog_enabled else None,
             library_snapshot=library if library_enabled else None,
             selected_library=selected_library if selected_library_enabled else None,

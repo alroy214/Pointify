@@ -38,9 +38,25 @@ class CreatorGuestPackagingTest(unittest.TestCase):
             result = subprocess.run(["bash", str(STAGE), "render", str(assets), str(bundle)], env=env,
                                     capture_output=True, text=True, timeout=45)
             self.assertEqual(result.returncode, 0, result.stderr)
-            source = ROOT / "scripts/creator_guest_transport_scope.py"
-            installed = bundle / source.name
-            self.assertEqual(installed.read_bytes(), source.read_bytes())
+            for relative in (
+                "scripts/creator_guest_transport_scope.py", "scripts/creator_portfolio_guest.py",
+                "scripts/regular_native_read_batch.py", "scripts/firebase_library_legacy_assets.py",
+                "scripts/firebase_library_source_snapshot.py", "scripts/firebase_expert_image_pages.py",
+                "prototypes/expert-community-publisher/firestore_server.py",
+                "prototypes/expert-community-publisher/expert_credit_projection.py",
+                "prototypes/expert-community-publisher/expert_image_postcommit.py",
+                "prototypes/expert-community-publisher/hosting/render/render_wsgi.py",
+                "prototypes/expert-community-publisher/hosting/render/native_gallery_erasure.py",
+                "prototypes/expert-community-publisher/recipe-v2/creator_portfolio_enrollment.py",
+                "prototypes/regular-gallery-final-artifact/regular_content_replacement.py",
+                "prototypes/regular-gallery-final-artifact/regular_firestore_contract.py",
+                "prototypes/regular-gallery-final-artifact/direct_index.py",
+                "prototypes/regular-gallery-final-artifact/regular_firebase_direct.py",
+                "prototypes/regular-gallery-final-artifact/regular_web_projection.py",
+            ):
+                source=ROOT / relative
+                installed=bundle/source.name
+                self.assertEqual(installed.read_bytes(),source.read_bytes(),relative)
             self.assertTrue((bundle / "verified_assets/pointify-mp1.so").is_file())
             # Start only an isolated imported WSGI app with a dummy worker; no
             # ADC, real assets, Firebase calls, HTTP, provider build or deployment.

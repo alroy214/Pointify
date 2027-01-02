@@ -1,0 +1,82 @@
+name: Exact Expert website share QA
+on:
+  push:
+    branches:
+      - review/pointify-firestore-expert-website-share-0102
+    paths:
+      - .github/workflows/expert-website-share-qa.yml
+permissions:
+  contents: read
+jobs:
+  exact-website-share:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/review/pointify-firestore-expert-website-share-0102'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify unsigned Preview build configuration
+        run: |
+          set -euo pipefail
+          [[ -z "${POINTIFY_KEYSTORE_PATH:-}" && -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" && -z "${FIREBASE_TOKEN:-}" ]]
+          bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpointifyPreview=true
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          apks = list(Path('app/build/outputs/apk').rglob('*.apk'))
+          assert len(apks) >= 2
+          for apk in apks:
+              with zipfile.ZipFile(apk) as z:
+                  assert all(not n.endswith('pointify-community-preview.json') for n in z.namelist()), apk
+          print('Exact unsigned Preview build with no Firebase config', len(apks))
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: >-
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true
+            '-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.WebsiteExpertShareTest'
+      - name: Require all five exact tests
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          expected = {
+              'exactPublicOpaqueRouteOnlyAfterReadAndDecode',
+              'wrongIdentityOrStaleBeforeTapNeverReads',
+              'hiddenOrChangedDuringReadNeverDispatches',
+              'wrongBytesOrUndecodablePngNeverDispatches',
+              'invalidMimeIdentityOrPathNeverMakesUrl',
+          }
+          observed = Counter()
+          for file in Path('app/build/outputs/androidTest-results').rglob('*.xml'):
+              for t in ET.parse(file).iter('testcase'):
+                  if t.attrib.get('classname') != 'com.alroy.pointify.WebsiteExpertShareTest':
+                      continue
+                  assert not any(t.find(k) is not None for k in ('failure', 'error', 'skipped'))
+                  observed[t.attrib['name']] += 1
+          assert observed == Counter({name: 1 for name in expected}), observed
+          print('WebsiteExpertShareTest exact five assertions PASS')
+          PY

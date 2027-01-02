@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /nativeAuthLastFixtures/{uid}/proof/{name} {
+      allow read, write: if request.auth != null && request.auth.uid == uid &&
+        name in ['receipt', 'contract', 'markers', 'slots', 'inventory'];
+    }
+  }
+}

@@ -1,0 +1,154 @@
+name: Pointify signed2372 one actual native Cross publication
+# No trigger file on source branch. Only the exactly reviewed single added marker may queue one run.
+on:
+  push:
+    branches: [review/native-owner-allocation-preflight]
+    paths: [scripts/qa-native-cross-once.trigger]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-signed2372-native-cross-one-share
+  cancel-in-progress: false
+env:
+  SOURCE_HEAD: 2b6c4230cb9c7e58e692099f3de5264f217bcfb6
+  BEFORE_SHA: ${{ github.event.before }}
+jobs:
+  owner-read:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/review/native-owner-allocation-preflight' &&
+      github.run_attempt == '1' && github.event.created == false && github.event.deleted == false && github.event.forced == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 6
+    environment: pointify-preview-cursor-library-readonly
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      ready: ${{ steps.owner.outputs.ready }}
+      owner_witness_sha256: ${{ steps.owner.outputs.owner_witness_sha256 }}
+      candidate_sha256: ${{ steps.owner.outputs.candidate_sha256 }}
+      owner_read_run_id: ${{ steps.owner.outputs.owner_read_run_id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Exact reviewed one-run trigger before OIDC
+        shell: bash
+        env:
+          REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY" == alroy214/Pointify ]]
+          [[ "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/native-owner-allocation-preflight && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@refs/heads/review/native-owner-allocation-preflight ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-once.trigger ]]
+          printf '%s\n' signed2372-native-cross-one-share | cmp -s - scripts/qa-native-cross-once.trigger
+          git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
+      - name: One exact masked owner bank and allocation read; no account credentials
+        id: owner
+        env:
+          QA_OWNER_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
+        run: python3 scripts/review_native_owner_allocation_preflight.py
+  native:
+    needs: owner-read
+    if: needs.owner-read.outputs.ready == 'true' && github.run_attempt == '1' && github.actor_id == '31711733'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    environment: pointify-pixel-otter-once
+    permissions:
+      contents: read
+    env:
+      QA_NATIVE_REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
+      QA_OWNER_READ_READY: ${{ needs.owner-read.outputs.ready }}
+      QA_OWNER_WITNESS_SHA256: ${{ needs.owner-read.outputs.owner_witness_sha256 }}
+      QA_OWNER_CANDIDATE_SHA256: ${{ needs.owner-read.outputs.candidate_sha256 }}
+      QA_OWNER_READ_RUN_ID: ${{ needs.owner-read.outputs.owner_read_run_id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Enforce same-run owner witness, exact review and reviewed path before credentials
+        shell: bash
+        env:
+          REVIEW_SHA: ${{ vars.POINTIFY_SIGNED2372_ONE_RUN_REVIEW_SHA }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_REPOSITORY" == alroy214/Pointify ]]
+          [[ "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/native-owner-allocation-preflight && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_WORKFLOW_REF" == alroy214/Pointify/.github/workflows/review-native-owner-allocation-preflight.yml@refs/heads/review/native-owner-allocation-preflight ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_SHA" == "$REVIEW_SHA" && "$REVIEW_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$BEFORE_SHA" && "$(git rev-parse HEAD~2)" == "$SOURCE_HEAD" ]]
+          [[ "$(git diff --name-only "$SOURCE_HEAD" HEAD^)" == .github/workflows/review-native-owner-allocation-preflight.yml ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == scripts/qa-native-cross-once.trigger && "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" == scripts/qa-native-cross-once.trigger ]]
+          printf '%s\n' signed2372-native-cross-one-share | cmp -s - scripts/qa-native-cross-once.trigger
+          git diff --exit-code "$SOURCE_HEAD" HEAD -- scripts/review_native_owner_allocation_preflight.py scripts/rehearse_signed2372_native_cross.py
+          [[ "$QA_OWNER_READ_READY" == true && "$QA_OWNER_WITNESS_SHA256" =~ ^[a-f0-9]{64}$ && "$QA_OWNER_READ_RUN_ID" == "$GITHUB_RUN_ID" ]]
+          [[ "$QA_OWNER_CANDIDATE_SHA256" == 917cd4f1fcfd74f4bc214d7a025b6b571626e7b5671aec6dfa60341265c8fac8 ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5023ce05eae465da04ac2ff8ea674fc19e232a62
+          path: reviewed-qa
+          persist-credentials: false
+      - name: Verify pinned signed APK verifier and syntax (no native account actions)
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git -C reviewed-qa rev-parse HEAD)" == 5023ce05eae465da04ac2ff8ea674fc19e232a62 ]]
+          python3 -m py_compile scripts/rehearse_signed2372_native_cross.py
+      - name: Download and verify only the exact existing signed Preview 2372
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/pointify-2372.apk"
+          url=https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-52307951939-1/Pointify.0.2.58.Preview.2372.apk
+          curl -fLSs --connect-timeout 15 --max-time 180 --max-redirs 4 \
+            --proto '=https' --proto-redir '=https' --max-filesize 6441713 \
+            "$url" -o "$apk"
+          [[ "$(stat -c %s "$apk")" == 6441713 ]]
+          printf '%s  %s\n' 0305db53bd90e4692b46b91d273cfc37d65749789fa72405d4de8b1c9204487f "$apk" | sha256sum -c
+      - name: Enable KVM only on this disposable hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          stop_kvm() { printf 'native-cross-stop=%s\n' "$1" >&2; exit 1; }
+          test -e /dev/kvm || stop_kvm kvm-device-absent
+          test -c /dev/kvm || stop_kvm kvm-device-not-character
+          stat -c 'kvm-mode=%a kvm-owner=%U kvm-group=%G' /dev/kvm || stop_kvm kvm-stat-failed
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null || stop_kvm kvm-rule-write-failed
+          sudo udevadm control --reload-rules || stop_kvm kvm-rule-reload-failed
+          sudo udevadm trigger --name-match=kvm || stop_kvm kvm-trigger-failed
+          sudo udevadm settle --timeout=10 || stop_kvm kvm-settle-failed
+          test -c /dev/kvm || stop_kvm kvm-device-lost
+          stat -c 'kvm-mode=%a kvm-owner=%U kvm-group=%G' /dev/kvm || stop_kvm kvm-stat-failed
+          test -r /dev/kvm || stop_kvm kvm-device-not-readable
+          test -w /dev/kvm || stop_kvm kvm-device-not-writable
+          printf '%s\n' 'native-cross-kvm=read-write-character-device-confirmed'
+      - name: Fresh official signed2372 owner login, native Cross save reopen, ONE Publish action
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          POINTIFY_PIXEL_OTTER_EMAIL: ${{ secrets.POINTIFY_PIXEL_OTTER_EMAIL }}
+          POINTIFY_PIXEL_OTTER_PASSWORD: ${{ secrets.POINTIFY_PIXEL_OTTER_PASSWORD }}
+        with:
+          api-level: '35'
+          system-image-api-level: '35'
+          arch: x86_64
+          target: google_apis
+          channel: stable
+          emulator-build: '16970787'
+          force-avd-creation: true
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
+          disable-animations: true
+          script: >-
+            bash -euo pipefail -c 'test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner";
+            python3 scripts/rehearse_signed2372_native_cross.py --run-protected
+            "$RUNNER_TEMP/pointify-2372.apk" "$ANDROID_HOME/build-tools/37.0.0/apksigner"'

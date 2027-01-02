@@ -37,6 +37,11 @@ internal class FirebaseSparkNativePreparation(
     private val auth = FirebaseAuth.getInstance(app)
     private val db = FirebaseFirestore.getInstance(app)
     private val directory = File(context.noBackupFilesDir, "spark-erasure-preparation")
+    @Volatile private var galleryClient: NativeGalleryErasureClient? = null
+
+    internal fun configureGalleryRetirement(origin: String?) {
+        galleryClient = origin?.takeIf { it == NATIVE_GALLERY_ERASURE_ORIGIN }?.let(::NativeGalleryErasureClient)
+    }
 
     init {
         require(app.options.projectId == PROJECT)
@@ -68,7 +73,10 @@ internal class FirebaseSparkNativePreparation(
         acknowledgement: NativeSparkLocalAuthAcknowledgement,
     ): NativeSparkWorkOutcome? {
         val binding = currentPreparation(receipt) ?: return null
-        if (!pairedErasureMarkersPresent(binding) || !deploymentContractAvailable(binding)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val contract = deploymentContract(binding) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (!pairedErasureMarkersPresent(binding) || !galleryRetirementReady(binding, contract)) {
+            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
         // Remove the bounded owner receipts before pinning the sweep snapshot.
         // Writer rules must already fence new receipts at admission, and the
         // trusted publisher checks the original receipt before storing results.
@@ -78,16 +86,19 @@ internal class FirebaseSparkNativePreparation(
             return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         }
         val sweep = currentPreparation(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (exact(sweep, slotPaths).isNotEmpty()) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        val plan = prepare(sweep) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (deploymentContract(sweep) != contract || exact(sweep, slotPaths).isNotEmpty()) {
+            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
+        val plan = prepare(sweep, contract) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         if (!clean(plan)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
 
         // A new server snapshot, not the original candidate or a write ACK,
         // must find no remaining owned records in any supported scope.
         val verification = currentPreparation(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        val remaining = prepare(verification) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val remaining = prepare(verification, contract) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         if (remaining.paths.isNotEmpty() || exact(verification, slotPaths).isNotEmpty() ||
-            !pairedErasureMarkersPresent(verification) || !deploymentContractAvailable(verification)
+            !pairedErasureMarkersPresent(verification) || deploymentContract(verification) != contract ||
+            !galleryRetirementReady(verification, contract)
         ) {
             return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         }
@@ -111,13 +122,24 @@ internal class FirebaseSparkNativePreparation(
      * The rules, indexes and privileged writers must implement these versions
      * for everyone before Auth-last can rely on the enumerated scopes.
      */
-    private suspend fun deploymentContractAvailable(binding: Binding): Boolean {
+    private suspend fun deploymentContract(binding: Binding): NativeGalleryDeletionContract? {
         checkCurrent(binding)
         val snapshot = db.collection("config").document("nativeAccountDeletion").get(Source.SERVER).await()
         checkCurrent(binding)
-        return !snapshot.metadata.isFromCache && snapshot.getLong("schema") == 1L &&
-            snapshot.getLong("ownerIndexVersion") == 1L && snapshot.getLong("writerFenceVersion") == 1L &&
-            snapshot.getLong("publicReaderVersion") == 1L
+        return if (snapshot.metadata.isFromCache) null else nativeGalleryDeletionContract(snapshot.data)
+    }
+
+    private suspend fun galleryRetirementReady(binding: Binding, contract: NativeGalleryDeletionContract): Boolean {
+        if (contract == NativeGalleryDeletionContract.Legacy) return true
+        val client = galleryClient ?: return false
+        checkCurrent(binding)
+        val user = auth.currentUser ?: return false
+        val token = user.getIdToken(false).await().token ?: return false
+        checkCurrent(binding)
+        if (!client.complete(token, binding.receipt)) return false
+        checkCurrent(binding)
+        val current = currentPreparation(binding.receipt) ?: return false
+        return current.owner == binding.owner && deploymentContract(current) == contract
     }
 
     private suspend fun pairedErasureMarkersPresent(binding: Binding): Boolean {
@@ -131,7 +153,7 @@ internal class FirebaseSparkNativePreparation(
             vector.data == expected && expert.data == expected
     }
 
-    private suspend fun prepare(binding: Binding): Plan? {
+    private suspend fun prepare(binding: Binding, contract: NativeGalleryDeletionContract): Plan? {
         val observations = JSONObject()
         val all = linkedSetOf<String>()
         var unresolved = false
@@ -150,7 +172,7 @@ internal class FirebaseSparkNativePreparation(
             }
             observations.put(scope.name, result)
             checkCurrent(binding)
-            persist(binding, observations)
+            persist(binding, observations, contract)
         }
         return if (unresolved) null else Plan(binding, all)
     }
@@ -623,7 +645,7 @@ internal class FirebaseSparkNativePreparation(
         return result
     }
 
-    private suspend fun persist(binding: Binding, observations: JSONObject) = withContext(Dispatchers.IO) {
+    private suspend fun persist(binding: Binding, observations: JSONObject, contract: NativeGalleryDeletionContract) = withContext(Dispatchers.IO) {
         check(directory.isDirectory || directory.mkdir() || directory.isDirectory)
         val file = AtomicFile(File(directory, sha256(binding.receipt) + ".json"))
         val plan = JSONObject()
@@ -635,7 +657,7 @@ internal class FirebaseSparkNativePreparation(
             .put("clientReceipt", binding.receipt)
             .put("readTime", binding.readTime)
             .put("scopes", observations)
-            .put("coverageContract", "nativeAccountDeletion/schema1")
+            .put("coverageContract", if (contract == NativeGalleryDeletionContract.Gallery) "nativeAccountDeletion/schema2" else "nativeAccountDeletion/schema1")
         val output = file.startWrite()
         try {
             output.write(plan.toString().toByteArray(Charsets.UTF_8))

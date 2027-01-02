@@ -63,6 +63,7 @@ class FirebaseSparkApplicationErasure(
         val origin = configuredExpertOrigin?.let { value ->
             runCatching { URI(value) }.getOrNull()?.takeIf(::allowedExpertOrigin) ?: return
         }
+        preparation.configureGalleryRetirement(origin?.toString())
         val inventory = FirebaseSparkSealedDeletionInventory(
             app, origin?.let { setOf(URI("https", it.host, null, null)) }.orEmpty(),
         )

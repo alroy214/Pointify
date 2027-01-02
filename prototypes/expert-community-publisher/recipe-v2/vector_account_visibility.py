@@ -110,6 +110,28 @@ def change_visibility(db, *, verified_uid, email_verified, hidden, expected_revi
     return db.transact(plan)
 
 
+_PREVIEW_PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
+
+
+def _same_tx_gallery_sync(db, txn, uid, *, hidden, slot=None):
+    """Reversible account visibility changes never remove public identities.
+
+    A specific explicitly suppressed held design is a terminal unpublish.
+    All other account hide/restore changes only update the existing signal;
+    public Rules must independently enforce the live visibility gate.
+    """
+    if getattr(db, "prefix", None) != _PREVIEW_PREFIX:
+        return []
+    from regular_firebase_direct import prepare_owner_regular_retirements, prepare_shared_signal_bump
+
+    writes = []
+    retired = 0
+    if hidden and slot is not None:
+        writes, retired = prepare_owner_regular_retirements(db, txn, uid, slots=(slot,))
+    writes.extend(prepare_shared_signal_bump(db, txn, create_if_absent=(retired > 0)))
+    return writes
+
+
 def _visibility_change_plan(db, *, verified_uid, email_verified, hidden, expected_revision, require_ready=None):
     """Run only with the UID derived from a verified, project-bound ID token.
 
@@ -164,6 +186,7 @@ def _visibility_change_plan(db, *, verified_uid, email_verified, hidden, expecte
             writes.append(db.write(
                 path, next_state, version=row.version if row else None, exists=False if not row else None,
             ))
+        writes.extend(_same_tx_gallery_sync(db, txn, uid, hidden=hidden))
         return next_state, writes
 
     return transact
@@ -199,6 +222,8 @@ def suppress_held_design(db, *, verified_uid, email_verified, slot):
             return False, []
         if data[_HOLD] != visibility.fields.get("revision"):
             raise VisibilityUnavailable("unexpected visibility hold")
-        return True, [_patch(db, path, row, status="hidden")]
+        writes = [_patch(db, path, row, status="hidden")]
+        writes.extend(_same_tx_gallery_sync(db, txn, verified_uid, hidden=True, slot=slot))
+        return True, writes
 
     return db.transact(transact)

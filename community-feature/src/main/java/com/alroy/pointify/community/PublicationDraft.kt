@@ -5,7 +5,8 @@ package com.alroy.pointify.community
 data class LocalPublicationSource(
     val id: String,
     val title: String,
-    val expertReview: CommunityExpertMedia? = null
+    val expertReview: CommunityExpertMedia? = null,
+    val avatarPointer: CommunityPointer? = null
 )
 
 data class PublicationDraft(

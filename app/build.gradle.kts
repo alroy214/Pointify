@@ -111,6 +111,11 @@ android {
         } else {
             resValue("bool", "pointify_app_translation_review_pending", "false")
         }
+        resValue(
+            "bool",
+            "pointify_github_distribution",
+            (!galaxyStore && expertLab == null && !spriteLocalLab).toString()
+        )
         minSdk = 29
         targetSdk = 37
         versionCode = pointifyVersionCode

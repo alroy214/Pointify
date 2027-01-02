@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -39,6 +41,7 @@ internal fun StudioDialogs(
     pageTitle: String,
     dismissExit: () -> Unit,
     confirmExit: () -> Unit,
+    saveAndExit: () -> Unit,
     removeDesign: SavedPointer?,
     dismissRemove: () -> Unit,
     confirmRemove: (SavedPointer) -> Unit,
@@ -67,23 +70,7 @@ internal fun StudioDialogs(
     savingDesign: Boolean
 ) {
     if (showExit) {
-        AlertDialog(
-            onDismissRequest = dismissExit,
-            title = { Text(stringResource(R.string.ui_leave_1_s, pageTitle)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.editor_discard_explanation
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = confirmExit) { Text(stringResource(R.string.ui_leave)) }
-            },
-            dismissButton = {
-                TextButton(onClick = dismissExit) { Text(stringResource(R.string.ui_stay_here)) }
-            }
-        )
+        StudioExitDialog(pageTitle, dismissExit, confirmExit, saveAndExit, busy || savingDesign)
     }
     removeDesign?.let { p ->
         AlertDialog(
@@ -125,6 +112,9 @@ internal fun StudioDialogs(
     }
     StudioAboutDialog(about, dismissAbout, versionName)
 }
+
+internal const val POINTIFY_GITHUB_NEW_ISSUE_URL =
+    "https://github.com/alroy214/Pointify/issues/new/choose"
 
 @Composable
 private fun StudioAboutDialog(
@@ -178,11 +168,56 @@ private fun StudioAboutDialog(
                     )
                 )
                 Text(stringResource(R.string.ui_developer_eitan_alroy))
+                if (context.resources.getBoolean(R.bool.pointify_github_distribution)) {
+                    val uriHandler = LocalUriHandler.current
+                    TextButton(
+                        onClick = { uriHandler.openUri(POINTIFY_GITHUB_NEW_ISSUE_URL) },
+                        modifier = Modifier.testTag("about-github-feedback")
+                    ) { Text(stringResource(R.string.about_github_feedback)) }
+                }
             }
         }, confirmButton = {
             TextButton(onClick = dismissAbout) { Text(stringResource(R.string.ui_done)) }
         })
     }
+}
+
+@Composable
+private fun StudioExitDialog(
+    pageTitle: String,
+    dismissExit: () -> Unit,
+    confirmExit: () -> Unit,
+    saveAndExit: () -> Unit,
+    saving: Boolean
+) {
+    AlertDialog(
+        onDismissRequest = { if (!saving) dismissExit() },
+        title = { Text(stringResource(R.string.ui_leave_1_s, pageTitle)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.editor_discard_explanation
+                )
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = saveAndExit,
+                enabled = !saving,
+                modifier = Modifier.testTag("save-and-leave-editor")
+            ) { Text(stringResource(R.string.ui_save_and_leave)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = dismissExit, enabled = !saving) {
+                    Text(stringResource(R.string.ui_stay_here))
+                }
+                TextButton(onClick = confirmExit, enabled = !saving) {
+                    Text(stringResource(R.string.ui_leave))
+                }
+            }
+        }
+    )
 }
 
 @Composable

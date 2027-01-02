@@ -134,7 +134,7 @@ private fun StudioScaffoldBody(
         } else {
             Modifier.alpha(0f).clearAndSetSemantics { }
         }
-        Box(hidden) { content() }
+        Box(hidden) { StudioBackgroundCommunityContent(accountContent == null, content) }
         if (accountContent != null) {
             Surface(Modifier.fillMaxSize().padding(inset)) { accountContent() }
         }

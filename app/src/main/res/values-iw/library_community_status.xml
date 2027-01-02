@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_community_publish">לפרסם</string>
+    <string name="library_community_publish">פרסם סמן</string>
     <string name="library_community_published">פורסם</string>
-    <string name="library_community_publishing">מתפרסם</string>
+    <string name="library_community_publishing">מעלה סמן לקהילה...</string>
     <string name="library_community_hidden">מוסתר</string>
+    <string name="editor_community_hint_checking">בבדיקת מצב</string>
+    <string name="editor_community_hint_not_published">לא פורסם בקהילה</string>
+    <string name="editor_community_hint_published">פורסם</string>
+    <string name="editor_community_hint_uploading">מעלה סמן לקהילה...</string>
+    <string name="editor_community_hint_cancel_upload">בטל העלאה</string>
+    <string name="editor_community_hint_continue_upload">סגור</string>
+    <string name="editor_community_hint_unknown">רענן מצב</string>
 </resources>

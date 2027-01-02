@@ -4,8 +4,10 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,6 +26,7 @@ import com.alroy.pointify.community.firebase.ExpertRecipeJob
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.ExpertRecipeReview
 import java.nio.ByteBuffer
+import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -95,9 +98,9 @@ internal fun RemoteExpertRecipePanel(
             review,
             busy,
             refresh = ::refresh,
-            publish = { approved ->
+            publish = { approved, publicTitle ->
                 action {
-                    client.confirm(approved)
+                    client.confirm(approved, publicTitle)
                     onPublished()
                     stage = RecipeReviewStage.DONE
                     review = null
@@ -142,18 +145,33 @@ private fun RecipeReviewDialog(
     review: ExpertRecipeReview?,
     busy: Boolean,
     refresh: () -> Unit,
-    publish: (ExpertRecipeReview) -> Unit,
+    publish: (ExpertRecipeReview, String?) -> Unit,
     changeVisibility: (() -> Unit)?,
     close: () -> Unit
 ) {
     val drawable = remember(review) { review?.let(::decodeExpertRecipeReview) }
+    var title by remember(review) { mutableStateOf("") }
+    val publicTitle = Normalizer.normalize(title.trim(), Normalizer.Form.NFC).ifEmpty { null }
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
         title = { Text(stringResource(R.string.expert_recipe_check)) },
-        text = { RecipeReviewMessage(stage, drawable, busy) },
+        text = {
+            Column {
+                RecipeReviewMessage(stage, drawable, busy)
+                if (stage == RecipeReviewStage.READY && drawable != null) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { if (it.length <= 60) title = it },
+                        enabled = !busy,
+                        label = { Text(stringResource(R.string.expert_artwork_title_public)) },
+                        singleLine = true
+                    )
+                }
+            }
+        },
         confirmButton = {
             if (stage == RecipeReviewStage.READY && review != null && drawable != null) {
-                TextButton(enabled = !busy, onClick = { publish(review) }) {
+                TextButton(enabled = !busy, onClick = { publish(review, publicTitle) }) {
                     Text(stringResource(R.string.pointify_expert_publish_confirm))
                 }
             } else if (changeVisibility != null &&

@@ -21,6 +21,36 @@ private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? 
         )
     }
 
+private fun retainedRecipeInteger(value: Any): Long = when (value) {
+    is Int -> value.toLong()
+    is Long -> value
+    else -> error("Invalid Expert recipe integer")
+}
+
+private fun parseRetainedExpertRecipe(o: JSONObject): RetainedExpertRecipe? =
+    o.optJSONObject("expertRecipe")?.let { recipe ->
+        runCatching {
+            val tokens = recipe.getJSONArray("tokens")
+            require(tokens.length() == RETAINED_EXPERT_TOKEN_COUNT)
+            RetainedExpertRecipe(
+                recipe.get("imageId") as String,
+                recipe.get("sha256") as String,
+                retainedRecipeInteger(recipe.get("seed")),
+                List(tokens.length()) { retainedRecipeInteger(tokens.get(it)) },
+                if (recipe.has("originalSha256")) {
+                    recipe.get("originalSha256") as String
+                } else {
+                    recipe.get("sha256") as String
+                }
+            )
+        }.getOrNull()
+    }
+
+private fun RetainedExpertRecipe.encode() = JSONObject()
+    .put("imageId", imageId).put("sha256", rasterSha256).put("seed", seed)
+    .put("tokens", JSONArray(tokens)).put("originalSha256", originalRasterSha256)
+
+private val ACCOUNT_COPY_KEY = Regex("[0-9a-f]{64}")
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
 data class SavedPointer(
@@ -51,7 +81,8 @@ data class StudioState(
     val activeProfileId: String? = null,
     val adaptiveScalingEnabled: Boolean = true,
     val displayScaleOverrides: Map<String, Float> = emptyMap(),
-    val disabledPointerRequest: PointerRequest? = null
+    val disabledPointerRequest: PointerRequest? = null,
+    val accountDesignCopies: Map<String, String> = emptyMap()
 )
 
 internal fun StudioState.saveProfile(
@@ -172,6 +203,7 @@ class StudioStore(context: Context) {
             ).put("defaultScale", d.defaultScale.toDouble())
             .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
             .apply {
+                d.expertRecipe?.let { put("expertRecipe", it.encode()) }
                 if (d.microPointer) put("microPointer", true)
                 if (d.microPointerStyle != MicroPointerStyle.Arrow) {
                     put("microPointerStyle", d.microPointerStyle.name)
@@ -252,7 +284,8 @@ class StudioStore(context: Context) {
                 "microPointerSize",
                 DEFAULT_MICRO_POINTER_SIZE.toDouble()
             ).toFloat(),
-            localMicroPointerImage = parseLocalMicroPointerImage(o)
+            localMicroPointerImage = parseLocalMicroPointerImage(o),
+            expertRecipe = parseRetainedExpertRecipe(o)
         ).validated()
     }
 
@@ -283,6 +316,7 @@ class StudioStore(context: Context) {
         .put("customColors", JSONArray(s.customColors))
         .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
+        .put("accountDesignCopies", encodeAccountCopies(s))
         .put(
             "lastPointerRequest",
             s.lastPointerRequest?.let {
@@ -353,7 +387,8 @@ class StudioStore(context: Context) {
             lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest")),
             adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true),
             displayScaleOverrides = decodeDisplayScales(o.optJSONObject("displayScaleOverrides")),
-            disabledPointerRequest = decodeRequest(o.optJSONObject("disabledPointerRequest"))
+            disabledPointerRequest = decodeRequest(o.optJSONObject("disabledPointerRequest")),
+            accountDesignCopies = decodeAccountCopies(o.optJSONObject("accountDesignCopies"), saved)
         )
     }.getOrDefault(StudioState())
 
@@ -379,6 +414,22 @@ class StudioStore(context: Context) {
             null
         }
     }
+}
+
+private fun encodeAccountCopies(state: StudioState): JSONObject {
+    val ids = state.saved.mapTo(mutableSetOf()) { it.id }
+    val active = state.accountDesignCopies.filterValues { it.substringBefore('|') in ids }
+    return JSONObject(active)
+}
+
+private fun decodeAccountCopies(copies: JSONObject?, saved: JSONArray): Map<String, String> {
+    val ids = (0 until saved.length()).mapTo(mutableSetOf()) {
+        saved.getJSONObject(it).getString("id")
+    }
+    val value = copies ?: return emptyMap()
+    return value.keys().asSequence().filter { key ->
+        key.matches(ACCOUNT_COPY_KEY) && value.optString(key).substringBefore('|') in ids
+    }.associateWith(value::getString)
 }
 
 enum class PresetStyle { Windows, Dex, Ios, Studio }

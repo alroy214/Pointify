@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="expert_inspiration_labels">
+        <item>אש אדומה</item>
+        <item>קרח כחול</item>
+        <item>עלה ירוק</item>
+        <item>כוכב לבן</item>
+        <item>חתול שחור</item>
+        <item>פרח ורוד</item>
+    </string-array>
+    <string-array name="regular_inspiration_labels">
+        <item>חץ אדום</item>
+        <item>יהלום כחול</item>
+        <item>טבעת ירוקה</item>
+        <item>צלב לבן</item>
+        <item>משולש סגול</item>
+        <item>נקודה אדומה</item>
+    </string-array>
+</resources>

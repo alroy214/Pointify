@@ -13,13 +13,18 @@ data class GalleryDesign(
     val pointer: CommunityPointer? = null,
     val hasImage: Boolean = false,
     val expertMime: String? = null,
+    val nativeExpertDigest: String? = null,
 ) {
     init {
         require(id.isNotBlank() && creatorId.isNotBlank())
         require(title.isNotBlank() && rating >= 0)
+        require(nativeExpertDigest == null || (expertMime != null && nativePublicationHash.matches(id) &&
+            nativePublicationHash.matches(nativeExpertDigest)))
         require(expertMime == null || (!hasImage && expertMime in setOf("image/png", "image/gif")))
     }
 }
+
+private val nativePublicationHash = Regex("[0-9a-f]{64}")
 
 data class GalleryFilter(
     val search: String = "",

@@ -48,21 +48,27 @@ internal object AppUpdateChecker {
 
     suspend fun history(
         settings: UpdatePreferences,
-        packageName: String = MAIN_UPDATE_PACKAGE
+        packageName: String = MAIN_UPDATE_PACKAGE,
+        allowed: () -> Boolean = { true }
     ): List<AppRelease> = withContext(Dispatchers.IO) {
+        requireAllowed(allowed)
         val channel = settings.channel
         if (OfficialPreviewUpdateSource.selected(packageName, channel)) {
-            val response = request(OfficialPreviewUpdateSource.URL)
+            val response = request(OfficialPreviewUpdateSource.URL, allowed)
             return@withContext OfficialPreviewUpdateSource.parse(response)
         }
         if (channel == AppReleaseChannel.CUSTOM) {
             val source = CustomUpdateSource.validate(settings.customSource)
                 ?: throw IOException("Invalid custom update source")
-            return@withContext CustomReleaseManifest.parse(request(source), source, packageName)
+            return@withContext CustomReleaseManifest.parse(
+                request(source, allowed),
+                source,
+                packageName
+            )
         }
         val found = mutableListOf<AppRelease>()
         for (page in 1..MAX_PAGES) {
-            val releases = JSONArray(request("$API?per_page=$PAGE_SIZE&page=$page"))
+            val releases = JSONArray(request("$API?per_page=$PAGE_SIZE&page=$page", allowed))
             for (index in 0 until releases.length()) {
                 parseRelease(releases.getJSONObject(index), channel)?.let(found::add)
             }
@@ -71,7 +77,12 @@ internal object AppUpdateChecker {
         found.distinctBy { it.version }.sortedByDescending { it.version }.take(HISTORY_LIMIT)
     }
 
-    private fun request(endpoint: String): String {
+    private fun requireAllowed(allowed: () -> Boolean) {
+        if (!allowed()) throw IOException("Update check no longer permitted")
+    }
+
+    private fun request(endpoint: String, allowed: () -> Boolean): String {
+        requireAllowed(allowed)
         val connection = URL(endpoint).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = TIMEOUT_MS
@@ -79,7 +90,9 @@ internal object AppUpdateChecker {
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", "Pointify-Update-Check")
+            requireAllowed(allowed)
             val status = connection.responseCode
+            requireAllowed(allowed)
             if (status == HTTP_RATE_LIMIT ||
                 status == HttpURLConnection.HTTP_FORBIDDEN &&
                 connection.getHeaderField("X-RateLimit-Remaining") == "0"
@@ -89,17 +102,21 @@ internal object AppUpdateChecker {
             if (status != HttpURLConnection.HTTP_OK) {
                 throw IOException("Release metadata unavailable")
             }
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use(::readMetadata)
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                readMetadata(it, allowed)
+            }
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun readMetadata(reader: java.io.Reader): String {
+    private fun readMetadata(reader: java.io.Reader, allowed: () -> Boolean): String {
         val text = StringBuilder()
         val buffer = CharArray(BUFFER_CHARS)
         while (true) {
+            requireAllowed(allowed)
             val count = reader.read(buffer)
+            requireAllowed(allowed)
             if (count < 0) break
             if (text.length + count > MAX_RESPONSE_CHARS) {
                 throw IOException("Release metadata exceeds limit")

@@ -12,7 +12,9 @@ internal data class PrivateCursorScope(
 )
 
 /** Recreate on account/profile switch or sign-out, even when reselecting the same profile. */
-internal class PrivateCursorSelection(val scope: PrivateCursorScope)
+internal class PrivateCursorSelection(val scope: PrivateCursorScope) {
+    val memberSaves = NamedMemberSaveFence()
+}
 
 internal data class PrivateCursorRecord(val id: UUID, val revision: Long, val deleted: Boolean)
 

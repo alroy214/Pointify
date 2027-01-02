@@ -118,9 +118,10 @@ class ExpertGalleryWakeTest(unittest.TestCase):
         self.wakes.append(state)
         return self.accept
 
-    def mutation(self, action, *, enabled=True, actor=UID, reviewed=DIGEST):
+    def mutation(self, action, *, enabled=True, actor=UID, reviewed=DIGEST, image_projection=None):
         app = make_publication_wsgi(self.db, lambda tok: {"uid": tok, "email_verified": True},
-                                    clock=lambda: NOW, post_commit_dispatch=self.send if enabled else None)
+                                    clock=lambda: NOW, post_commit_dispatch=self.send if enabled else None,
+                                    post_commit_image_projection=image_projection)
         body = json.dumps({"confirmed": True, "reviewedSha256": reviewed}).encode() if action == "publish" else b""
         env = {"PATH_INFO": BASE + "jobs/" + JOB + "/" + action, "REQUEST_METHOD": "POST",
                "CONTENT_LENGTH": str(len(body)), "CONTENT_TYPE": "application/json",
@@ -128,6 +129,25 @@ class ExpertGalleryWakeTest(unittest.TestCase):
         status = []
         result = b"".join(app(env, lambda label, headers: status.append(int(label.split()[0]))))
         return status[0], json.loads(result)
+
+    def test_image_projector_starts_only_after_commit_and_retry_has_no_duplicate(self):
+        seen = []
+
+        def image(publication, digest):
+            self.assertEqual((PUBLIC, DIGEST), (publication, digest))
+            self.assertEqual("published", self.store.records[self.media][1]["status"])
+            seen.append(publication)
+            if len(seen) == 1:
+                raise RuntimeError()
+
+        self.assertEqual(409, self.mutation("publish", reviewed="0" * 64, image_projection=image)[0])
+        self.assertEqual([], seen)
+        self.assertEqual(503, self.mutation("publish", image_projection=image)[0])
+        self.assertEqual([], self.wakes)
+        self.assertEqual(1, len(self.store.commits))
+        self.assertEqual(200, self.mutation("publish", image_projection=image)[0])
+        self.assertEqual([PUBLIC, PUBLIC], seen)
+        self.assertEqual(["published"], self.wakes)
 
     def test_publish_and_withdraw_wake_only_after_matching_new_canonical_commit(self):
         self.assertEqual(200, self.mutation("publish")[0])

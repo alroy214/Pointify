@@ -1,9 +1,13 @@
 package com.alroy.pointify
 
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.RetainedExpertRecipe
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioBackups
 import com.alroy.pointify.core.StudioState
+import java.security.MessageDigest
 import java.util.UUID
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -31,6 +35,32 @@ class NamedCursorBankTest {
         )
         assertEquals(listOf("Phone cursor"), loaded[1].archive().metadata.saved.map { it.name })
         assertEquals(listOf("First", "Second"), main.archive().metadata.saved.map { it.name })
+    }
+
+    @Test
+    fun namedSyncUpgradesLegacyArchiveAndKeepsExactExpertRecipeThroughAnotherSave() {
+        val existing = pointer("Existing")
+        val old = profile("Tablet", existing)
+        assertEquals(StudioBackups.LEGACY_VERSION, old.archive().metadata.version)
+        val imageId = UUID.randomUUID().toString()
+        val pixels = byteArrayOf(7, 4, 1)
+        val hash = MessageDigest.getInstance("SHA-256").digest(pixels)
+            .joinToString("") { "%02x".format(it) }
+        val recipe = RetainedExpertRecipe(imageId, hash, 19L, listOf(3L) + List(11) { 0L })
+        val expert = SavedPointer(
+            UUID.randomUUID().toString(),
+            "Expert fixture",
+            PointerDesign(imageId = imageId, expertRecipe = recipe)
+        )
+        val updated = updateNamedCursor(old, expert) { pixels }
+        val bank = NamedCursorBank.read(NamedCursorBank.write(listOf(updated), account), account)
+        val received = bank.single()
+        assertEquals(StudioBackups.VERSION, received.archive().metadata.version)
+        val edited = expert.copy(design = expert.design.copy(sizeDp = 40f))
+        val revised = updateNamedCursor(received, edited) { pixels }.archive()
+        assertEquals(listOf(existing, edited), revised.metadata.saved)
+        assertEquals(recipe, revised.metadata.saved.last().design.expertRecipe)
+        assertArrayEquals(pixels, revised.images.getValue(imageId))
     }
 
     @Test

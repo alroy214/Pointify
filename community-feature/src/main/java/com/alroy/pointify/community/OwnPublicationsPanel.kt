@@ -30,8 +30,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -64,8 +65,13 @@ internal fun OwnPublicationsSection(
     controller: OwnPublicationsController,
     onPublish: (() -> Unit)?,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)? = null,
+    onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
-    val state by controller.state.collectAsState()
+    DisposableEffect(controller) {
+        controller.setProfileVisible(true)
+        onDispose { controller.setProfileVisible(false) }
+    }
+    val state by controller.state.collectAsStateWithLifecycle()
     var pending by remember(controller) { mutableStateOf<OwnPublication?>(null) }
     var detailId by remember(controller) { mutableStateOf<String?>(null) }
     LaunchedEffect(controller) { controller.ensureLoaded() }
@@ -87,17 +93,25 @@ internal fun OwnPublicationsSection(
                     }
                 }
             }
+            if (onDiscoverMyShapes != null) {
+                TextButton(
+                    onClick = onDiscoverMyShapes,
+                    modifier = Modifier.testTag("community-discover-my-shapes"),
+                ) { Text(stringResource(R.string.community_discover_my_shapes)) }
+            }
             when {
                 state.failure != null -> CommunityStatusCard(
                     stringResource(R.string.community_load_failed),
                     stringResource(R.string.community_action_failed),
                     controller::refresh,
                 )
-                !state.loaded || (state.busy && state.items.isEmpty()) -> Box(
+                !state.loaded -> Box(
                     Modifier.fillMaxWidth().height(80.dp)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.large)
                 )
-                state.items.isEmpty() -> OwnDesignsEmpty(onPublish, enabled = !state.busy)
+                state.items.isEmpty() && !controller.expertCatalogExpected ->
+                    OwnDesignsEmpty(onPublish, enabled = !state.busy)
+                state.items.isEmpty() -> Text(stringResource(R.string.community_own_regular_empty))
             }
             if (state.items.isNotEmpty()) {
                 OwnDesignsGrid(
@@ -106,6 +120,9 @@ internal fun OwnPublicationsSection(
                     onHide = { pending = it },
                 )
             }
+            OwnExpertPublicationsSection(
+                controller.expertCatalog, preview, controller.expertCatalogExpected,
+            )
         }
     }
     if (pending == null) detailId?.let { id ->
@@ -126,6 +143,10 @@ internal fun OwnPublicationsSection(
                 onClose = { detailId = null },
                 onPublish = { revision -> controller.publish(id, revision) },
                 onVisibility = { pending = item },
+                galleryDelivery = state.galleryDelivery?.takeIf { it.id == item.id && it.incarnation == item.incarnation }?.status,
+                onRecoverGallery = if (controller.canRecoverGallery(item)) {
+                    { controller.recoverGallery(item.id, checkNotNull(item.incarnation)) }
+                } else null,
             )
         }
     }
@@ -162,6 +183,8 @@ private fun OwnDesignDetail(
     onClose: () -> Unit,
     onPublish: (String) -> Unit,
     onVisibility: () -> Unit,
+    galleryDelivery: OwnGalleryDelivery? = null,
+    onRecoverGallery: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onClose,
@@ -176,6 +199,21 @@ private fun OwnDesignDetail(
                     item.status == PublicationStatus.PUBLISHED -> R.string.community_status_published
                     else -> R.string.community_status_hidden
                 }))
+                if (onRecoverGallery != null) {
+                    galleryDelivery?.let { result ->
+                        Text(stringResource(when (result) {
+                            OwnGalleryDelivery.Accepted -> R.string.community_gallery_wake_accepted
+                            OwnGalleryDelivery.Pending -> R.string.community_gallery_wake_pending
+                            OwnGalleryDelivery.Unknown -> R.string.community_gallery_wake_unknown
+                        }), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (galleryDelivery != OwnGalleryDelivery.Accepted) {
+                        TextButton(onClick = onRecoverGallery, enabled = !busy,
+                            modifier = Modifier.testTag("community-recover-gallery")) {
+                            Text(stringResource(R.string.community_retry_gallery_sync))
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -283,7 +321,6 @@ private fun OwnDesignTile(
                     item.title, style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                CommunityOwnDesignBadge()
                 val status = when (item.status) {
                     PublicationStatus.DRAFT -> R.string.community_status_draft
                     PublicationStatus.PUBLISHED -> R.string.community_status_published

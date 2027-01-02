@@ -8,7 +8,7 @@ from expert_recipe import MAX_WIRE_BYTES
 from firestore_server import FirestoreError
 
 BASE = "/v1/community/expert/"
-OPERATIONS = frozenset(("catalog", "generate", "preview", "publish", "hide", "cancel"))
+OPERATIONS = frozenset(("catalog", "my-catalog", "generate", "preview", "publish", "hide", "cancel"))
 JWT = re.compile(r"[A-Za-z0-9_-]{1,3072}\.[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{1,2048}")
 
 
@@ -78,6 +78,12 @@ def create_gateway(publisher, catalog, verify_id_token):
             for name in ("category", "cursor"):
                 require(name not in args or type(args[name]) is str, "invalid optional field")
             result = catalog.page(**args, viewer=actor)
+        elif op == "my-catalog":
+            if actor.email_verified is not True:
+                raise PermissionError
+            args = strict_body(body, {"limit"}, {"cursor"})
+            require("cursor" not in args or type(args["cursor"]) is str, "invalid owner cursor")
+            result = catalog.my_page(actor, **args)
         elif op == "generate":
             result = wire_review(publisher.generate(actor, wire=body))
         elif op == "preview":

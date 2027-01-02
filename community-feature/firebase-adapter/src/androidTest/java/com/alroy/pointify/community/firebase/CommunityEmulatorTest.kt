@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -51,6 +52,60 @@ class CommunityEmulatorTest {
             fail("Demo app must not enter the live repository")
         } catch (_: IllegalArgumentException) {}
         return FirestoreCommunityRepository.forDemoEmulator(app)
+    }
+
+    private suspend fun assertExactVisibilityRejected(
+        repository: FirestoreCommunityRepository, observed: OwnPublication,
+        incarnation: String, generation: Long, revision: String, restore: Boolean,
+    ) {
+        val rejected = try {
+            repository.changeExactLocalVisibility(observed.id, incarnation, generation, revision, restore)
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true
+        }
+        assertTrue("Invalid exact visibility transition must be rejected", rejected)
+        assertEquals(observed, repository.loadOwnPublications().single { it.id == observed.id })
+    }
+
+    private suspend fun assertExactVisibilityTransitions(
+        repository: FirestoreCommunityRepository, guest: FirestoreCommunityRepository, id: String,
+    ) {
+        val published = repository.loadOwnPublications().single { it.id == id }
+        val incarnation = requireNotNull(published.incarnation)
+        val initialRevision = requireNotNull(published.sourceRevision)
+        val generation = requireNotNull(FirebaseAuth.getInstance(apps.first()).currentUser?.metadata?.creationTimestamp)
+        assertTrue(generation > 0)
+        assertExactVisibilityRejected(repository, published, incarnation, generation, "1970-01-01T00:00:00Z", false)
+        assertExactVisibilityRejected(repository, published, incarnation, generation + 1, initialRevision, false)
+        assertExactVisibilityRejected(repository, published, "1:0", generation, initialRevision, false)
+        assertExactVisibilityRejected(repository, published, incarnation, generation, initialRevision, true)
+        assertTrue(guest.loadGallery().any { it.id == id })
+
+        repository.changeExactLocalVisibility(id, incarnation, generation, initialRevision, restore = false)
+        val hidden = repository.loadOwnPublications().single { it.id == id }
+        val hiddenRevision = requireNotNull(hidden.sourceRevision)
+        assertEquals(PublicationStatus.HIDDEN, hidden.status)
+        assertEquals(incarnation, hidden.incarnation)
+        assertTrue(hidden.canRestore)
+        assertNotEquals(initialRevision, hiddenRevision)
+        assertTrue(guest.loadGallery().none { it.id == id })
+        assertExactVisibilityRejected(repository, hidden, incarnation, generation, initialRevision, true)
+        assertExactVisibilityRejected(repository, hidden, incarnation, generation, hiddenRevision, false)
+
+        // A delayed cancellation of the same already-hidden exact receipt is a no-op.
+        assertTrue(repository.hideNewPublication(id, incarnation, generation))
+        assertEquals(hidden, repository.loadOwnPublications().single { it.id == id })
+
+        repository.changeExactLocalVisibility(id, incarnation, generation, hiddenRevision, restore = true)
+        val restored = repository.loadOwnPublications().single { it.id == id }
+        assertEquals(PublicationStatus.PUBLISHED, restored.status)
+        assertEquals(incarnation, restored.incarnation)
+        assertNotEquals(hiddenRevision, restored.sourceRevision)
+        assertEquals(published.thumbnail, restored.thumbnail)
+        assertTrue(guest.loadGallery().any { it.id == id })
     }
 
     @Test fun realSdkGuestCatalogAndVerifiedParticipation() = runBlocking {
@@ -111,6 +166,7 @@ class CommunityEmulatorTest {
                 } catch (_: UnsupportedOperationException) {}
                 assertNull(guest.downloadPublished(id).payload.imageCopy())
                 assertEquals(setOf(PublicationStatus.PUBLISHED),alice.loadOwnPublications().map { it.status }.toSet())
+                assertExactVisibilityTransitions(alice, guest, id)
                 alice.hideOwnDesign(id)
                 assertTrue(bob.loadGallery().none { it.id == id })
                 assertTrue(bob.loadPage(scoped).designs.isEmpty())

@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_community_publish">Publish</string>
+    <string name="library_community_publish">Publish cursor</string>
     <string name="library_community_published">Published</string>
-    <string name="library_community_publishing">Publishing</string>
+    <string name="library_community_publishing">Uploading cursor to Community...</string>
     <string name="library_community_hidden">Hidden</string>
+    <string name="editor_community_hint_checking">Checking status</string>
+    <string name="editor_community_hint_not_published">Not published in Community</string>
+    <string name="editor_community_hint_published">Published</string>
+    <string name="editor_community_hint_uploading">Uploading cursor to Community…</string>
+    <string name="editor_community_hint_cancel_upload">Cancel upload</string>
+    <string name="editor_community_hint_continue_upload">Close</string>
+    <string name="editor_community_hint_unknown">Refresh status</string>
 </resources>

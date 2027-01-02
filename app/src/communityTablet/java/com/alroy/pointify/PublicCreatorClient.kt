@@ -1,11 +1,16 @@
 package com.alroy.pointify
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,7 +23,8 @@ internal data class PublicCreatorMarker(
     val id: String,
     val kind: PublicCreatorKind,
     val title: String,
-    val imageDigest: String
+    val imageDigest: String,
+    val publishedAt: String? = null
 )
 
 internal data class PublicCreatorPage(
@@ -86,10 +92,12 @@ private const val ENDPOINT = "/api/expert/v2/creator"
 private const val PAGE_SIZE = 10
 private const val MAX_MARKERS = 24
 private const val MAX_JSON_BYTES = 32_768
+private const val MAX_SOURCE_CREATOR_BYTES = 1_024
 private const val MAX_PNG_BYTES = 262_144
 private const val MAX_LABEL_LENGTH = 80
 private const val UNSIGNED_BYTE_MASK = 0xff
 private const val TIMEOUT_MS = 24_000
+private const val CREATOR_RETRY_DELAY_MS = 12_000L
 private val opaque = Regex("[0-9a-f]{32}")
 private val digestFormat = Regex("[0-9a-f]{64}")
 private val pngHeader = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
@@ -107,6 +115,14 @@ internal class PublicCreatorClient {
         return decodePublicCreatorPage(wire, alias, kind, cursor)
     }
 
+    fun expertSourceCreator(publicationId: String, digest: String): ExpertSourceCreator {
+        require(digestFormat.matches(publicationId) && digestFormat.matches(digest))
+        val path = "$ENDPOINT/source/expert/$publicationId/$digest"
+        val raw = fetch(path, "application/json", MAX_SOURCE_CREATOR_BYTES, sourceCreator = true)
+        val wire = JSONObject(raw.decodeToString(throwOnInvalidSequence = true))
+        return decodeExpertSourceCreator(wire, publicationId, digest)
+    }
+
     fun png(alias: String, marker: PublicCreatorMarker): ByteArray {
         require(opaque.matches(alias) && opaque.matches(marker.id))
         val raw = fetch(path(alias, marker.kind, marker.id + ".png"), "image/png", MAX_PNG_BYTES)
@@ -117,7 +133,12 @@ internal class PublicCreatorClient {
     private fun path(alias: String, kind: PublicCreatorKind, leaf: String): String =
         "$ENDPOINT/$alias/${kind.wire}/$leaf"
 
-    private fun fetch(path: String, mime: String, cap: Int): ByteArray {
+    private fun fetch(
+        path: String,
+        mime: String,
+        cap: Int,
+        sourceCreator: Boolean = false
+    ): ByteArray {
         val connection = URI.create(ORIGIN + path).toURL().openConnection() as HttpURLConnection
         val started = android.os.SystemClock.elapsedRealtime()
         try {
@@ -127,8 +148,13 @@ internal class PublicCreatorClient {
             connection.readTimeout = TIMEOUT_MS
             connection.setRequestProperty("Accept", mime)
             connection.setRequestProperty("Accept-Encoding", "identity")
-            require(connection.responseCode == HttpURLConnection.HTTP_OK)
-            require(connection.contentType?.substringBefore(';')?.trim() == mime)
+            val status = connection.responseCode
+            val contentType = connection.contentType?.substringBefore(';')?.trim()
+            if (sourceCreator && transientCreatorResponse(status, contentType)) {
+                throw ExpertCreatorTemporarilyUnavailable()
+            }
+            require(status == HttpURLConnection.HTTP_OK)
+            require(contentType == mime)
             require(connection.contentEncoding == null)
             val expected = creatorContentLength(connection.headerFields, cap)
             return connection.inputStream.use { input ->
@@ -140,6 +166,93 @@ internal class PublicCreatorClient {
             connection.disconnect()
         }
     }
+}
+
+internal class ExpertCreatorTemporarilyUnavailable : IOException("Creator service is waking")
+
+internal fun transientCreatorResponse(status: Int, contentType: String?): Boolean =
+    status == HttpURLConnection.HTTP_BAD_GATEWAY ||
+        status == HttpURLConnection.HTTP_UNAVAILABLE ||
+        status == HttpURLConnection.HTTP_GATEWAY_TIMEOUT ||
+        (status == HttpURLConnection.HTTP_OK && contentType in setOf("text/html", "text/plain"))
+
+internal data class ExpertSourceCreator(
+    val publicationId: String,
+    val digest: String,
+    val alias: String,
+    val name: String
+) {
+    fun matches(id: String, sha256: String): Boolean = publicationId == id && digest == sha256 &&
+        PublicCreatorLink.validOpaqueId(alias) && expertCreatorName.matches(name)
+}
+
+// Match the finite canonical enrollment handle grammar, not an arbitrary display title.
+private val expertCreatorName = Regex(
+    "@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|" +
+        "velvet)_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|" +
+        "quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}"
+)
+
+internal fun decodeExpertSourceCreator(
+    wire: JSONObject,
+    publicationId: String,
+    digest: String
+): ExpertSourceCreator {
+    require(wire.keys().asSequence().toSet() == setOf("publicationId", "sha256", "alias", "name"))
+    require(digestFormat.matches(publicationId) && wire.get("publicationId") == publicationId)
+    require(digestFormat.matches(digest) && wire.get("sha256") == digest)
+    val alias = wire.get("alias") as? String ?: error("Invalid creator alias")
+    val name = wire.get("name") as? String ?: error("Invalid creator name")
+    require(PublicCreatorLink.validOpaqueId(alias) && expertCreatorName.matches(name))
+    return ExpertSourceCreator(publicationId, digest, alias, name)
+}
+
+/** The exact currently active verified PNG projection is the only source of selectors. */
+internal suspend fun exactActiveExpertCreator(
+    mime: String,
+    publicationId: String,
+    digest: String,
+    activeProjection: () -> String?,
+    lookup: suspend (String, String) -> ExpertSourceCreator
+): ExpertSourceCreator? = exactActiveExpertCreatorWithRetry(
+    mime,
+    publicationId,
+    digest,
+    activeProjection,
+    { delay(CREATOR_RETRY_DELAY_MS) },
+    lookup
+)
+
+internal suspend fun exactActiveExpertCreatorWithRetry(
+    mime: String,
+    publicationId: String,
+    digest: String,
+    activeProjection: () -> String?,
+    waitBeforeRetry: suspend () -> Unit,
+    lookup: suspend (String, String) -> ExpertSourceCreator
+): ExpertSourceCreator? {
+    val validSelector = mime == "image/png" &&
+        digestFormat.matches(publicationId) && digestFormat.matches(digest)
+    val source = if (validSelector) activeProjection()?.takeIf(digestFormat::matches) else null
+    if (source == null) return null
+    currentCoroutineContext().ensureActive()
+    val creator = try {
+        lookup(publicationId, digest)
+    } catch (error: IOException) {
+        if (error !is ExpertCreatorTemporarilyUnavailable && error !is SocketTimeoutException) {
+            throw error
+        }
+        currentCoroutineContext().ensureActive()
+        if (activeProjection() == source) {
+            waitBeforeRetry()
+            currentCoroutineContext().ensureActive()
+            if (activeProjection() == source) lookup(publicationId, digest) else null
+        } else {
+            null
+        }
+    }
+    currentCoroutineContext().ensureActive()
+    return creator?.takeIf { activeProjection() == source && it.matches(publicationId, digest) }
 }
 
 internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int): Int? {
@@ -212,11 +325,13 @@ private fun decodeMarkers(items: JSONArray, kind: PublicCreatorKind): List<Publi
         val id = requireNotNull(entry.nullableOpaque("id"))
         require(entry.get("kind") == kind.wire)
         val title = (entry.get("title") as String).also { require(publicCreatorLabel(it)) }
-        if (!entry.isNull("publishedAt")) {
-            Instant.parse(entry.get("publishedAt") as String)
+        val publishedAt = if (entry.isNull("publishedAt")) {
+            null
+        } else {
+            (entry.get("publishedAt") as String).also { Instant.parse(it) }
         }
         val hash = (entry.get("imageSha256") as String).also { require(digestFormat.matches(it)) }
-        PublicCreatorMarker(id, kind, title, hash)
+        PublicCreatorMarker(id, kind, title, hash, publishedAt)
     }.also { require(it.map(PublicCreatorMarker::id).distinct().size == it.size) }
 }
 

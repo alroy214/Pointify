@@ -2,4 +2,8 @@
     <string name="community_own_detail_not_published">לא פורסם</string>
     <string name="community_own_detail_publishing">מתפרסם…</string>
     <string name="community_own_detail_publish">פרסם לקהילה</string>
+    <string name="community_retry_gallery_sync">סנכרן שוב לקהילה</string>
+    <string name="community_gallery_wake_accepted">בקשת סנכרון התקבלה</string>
+    <string name="community_gallery_wake_pending">ממתין לסנכרון הקהילה</string>
+    <string name="community_gallery_wake_unknown">לא ניתן לאמת את הסנכרון</string>
 </resources>

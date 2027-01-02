@@ -71,7 +71,8 @@ private class PreviewBackupGateway(
     private val remote: FirebasePreviewBackup,
     scope: CoroutineScope
 ) : CloudBackupGateway,
-    NamedCursorCloudGateway {
+    NamedCursorCloudGateway,
+    NamedProfileSyncDiagnostics {
     private data class BoundSession(
         val ui: CloudBackupSession,
         val provider: VerifiedCommunityBackupIdentity
@@ -105,6 +106,8 @@ private class PreviewBackupGateway(
         remote.review(checkNotNull(verified(session)))?.let {
             CloudBackupSnapshot(Revision(it.revision), it.bytes)
         }
+
+    override fun namedProfileStatusCode(error: Exception): String? = remote.statusCode(error)
 
     override suspend fun reviewNamedProfiles(session: CloudBackupSession): CloudBackupSnapshot? =
         remote.reviewNamedProfiles(checkNotNull(verified(session)))?.let {

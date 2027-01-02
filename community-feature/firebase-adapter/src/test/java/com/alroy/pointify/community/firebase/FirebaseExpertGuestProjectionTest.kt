@@ -2,6 +2,7 @@ package com.alroy.pointify.community.firebase
 
 import java.security.MessageDigest
 import java.util.Base64
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -66,6 +67,54 @@ class FirebaseExpertGuestProjectionTest {
             val bytes = invalid.toString().encodeToByteArray()
             assertTrue(runCatching { decodeExpertGuestImagePage(null, bytes) }.isFailure)
         }
+    }
+
+    @Test
+    fun creditRequiresExactVisibleMediaAndDoesNotRewriteOldImageRecords() {
+        val recipe = decodeExpertGuestProjection(opaque, document().toString().encodeToByteArray()).recipe
+        fun credit(): JSONObject = JSONObject()
+            .put("name", "$documentPath/communityGalleryExpertCredits/$opaque")
+            .put("fields", JSONObject()
+                .put("schema", field("integerValue", "1"))
+                .put("publicationId", field("stringValue", canonical))
+                .put("sha256", field("stringValue", digest))
+                .put("title", field("stringValue", "Fixture artwork"))
+                .put("creator", field("stringValue", "@pixel_otter_0260")))
+        assertEquals(
+            ExpertGuestCredit("Fixture artwork", "@pixel_otter_0260"),
+            decodeExpertGuestCredit(opaque, recipe, credit().toString().encodeToByteArray())
+        )
+        val wrong = listOf(
+            credit().put("name", "$documentPath/communityGalleryExpertCredits/$canonical"),
+            credit().apply { getJSONObject("fields").put("sha256", field("stringValue", "d".repeat(64))) },
+            credit().apply { getJSONObject("fields").put("publicationId", field("stringValue", opaque)) },
+            credit().apply { getJSONObject("fields").put("creator", field("stringValue", "@unverified_fake_0000")) },
+            credit().apply { getJSONObject("fields").put("generation", field("integerValue", "1")) },
+            credit().apply { getJSONObject("fields").remove("title") }
+        )
+        for (row in wrong) {
+            assertTrue(runCatching { decodeExpertGuestCredit(opaque, recipe, row.toString().encodeToByteArray()) }.isFailure)
+        }
+        assertEquals(recipe, decodeExpertGuestProjection(opaque, document().toString().encodeToByteArray()).recipe)
+    }
+
+    @Test
+    fun individuallyInaccessibleImageDoesNotHideNeighborsOrChangeOrder() = runBlocking {
+        val missing = "1".repeat(64)
+        val last = "2".repeat(64)
+        val first = ExpertGuestRecipe(canonical, "image/png", digest, .25, .0)
+        val second = ExpertGuestRecipe("3".repeat(64), "image/png", digest, .0, .0)
+        val checked = mutableListOf<String>()
+        val page = resolveExpertGuestPageAssets(listOf(opaque, missing, last)) { id ->
+            checked += id
+            when (id) {
+                opaque -> first
+                last -> second
+                else -> null // exact guest GET 403 or 404
+            }
+        }
+        assertEquals(listOf(first to opaque, second to last), page)
+        assertEquals(setOf(opaque, missing, last), checked.toSet())
     }
 
     private fun imagePage(id: String, ids: List<String>, next: JSONObject): JSONObject =

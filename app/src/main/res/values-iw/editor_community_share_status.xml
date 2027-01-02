@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="editor_community_status_unknown">מצב הפרסום לא אומת</string>
-    <string name="editor_community_raster_unavailable">כאן ניתן לשתף רק עיצוב וקטורי מקורי או תוצאת מומחה נתמכת.</string>
-    <string name="editor_community_original_required">כדי לשתף בקהילה, צריך להתחיל עיצוב מקורי.</string>
+    <string name="editor_community_status_unknown">מצב לא ידוע</string>
+    <string name="editor_community_raster_unavailable">לא ניתן לשתף סמן מבוסס תמונה</string>
+    <string name="editor_community_original_required">כדי לשתף את הסמן הזה בקהילה, יש ליצור אותו מחדש בסטודיו.</string>
     <string name="editor_community_account_unavailable">השיתוף לקהילה אינו זמין. כדאי לבדוק את החשבון ואת החיבור.</string>
+    <string name="editor_community_hide_confirm_title">להסתיר את הסמן מהקהילה?</string>
+    <string name="editor_community_cancel_upload_title">לבטל את ההעלאה?</string>
 </resources>

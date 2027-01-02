@@ -3,4 +3,5 @@
     <string name="expert_recipe_send_gif">Vista previa de la publicación con GIF</string>
     <string name="expert_recipe_queued">Tu cursor está en la cola. No se publicará hasta que lo revises.</string>
     <string name="expert_recipe_check">Ver cursor en cola</string>
+    <string name="expert_artwork_title_public">Título de la obra (público, opcional)</string>
 </resources>

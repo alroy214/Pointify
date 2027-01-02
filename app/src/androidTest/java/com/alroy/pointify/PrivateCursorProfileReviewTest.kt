@@ -1,6 +1,8 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,16 +33,23 @@ class PrivateCursorProfileReviewTest {
         }
         compose.runOnIdle { assertEquals(0, gateway.reads) }
         compose.onNodeWithText(context.getString(R.string.backup_profiles_action)).performClick()
-        compose.onNodeWithText(context.getString(R.string.backup_profiles_empty)).assertExists()
+        val empty = context.getString(R.string.backup_profiles_empty)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(empty, useUnmergedTree = true).fetchSemanticsNodes().size ==
+                1
+        }
+        compose.onNodeWithText(empty, useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(1, gateway.reads)
             gateway.session.value = null
         }
         compose.onNodeWithText(
-            context.getString(R.string.backup_profiles_empty)
+            empty,
+            useUnmergedTree = true
         ).assertDoesNotExist()
         compose.onNodeWithText(
-            context.getString(R.string.backup_profiles_action)
+            context.getString(R.string.backup_profiles_action),
+            useUnmergedTree = true
         ).assertDoesNotExist()
     }
 
@@ -70,6 +79,12 @@ class PrivateCursorProfileReviewTest {
         val expected = PrivateCursorScope(account.uid, account.createdAtMillis, profile)
         val store = PrivateCursorInstallationProfiles(context)
         compose.waitUntil(5_000) { store.restoreSelection(account, setOf(expected)) == expected }
+        // Persistence runs on IO before the selected semantics are published on the UI thread.
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().singleOrNull()?.config?.let {
+                it.contains(SemanticsProperties.Selected) && it[SemanticsProperties.Selected]
+            } == true
+        }
         compose.onNodeWithText(label).assertIsSelected()
     }
 

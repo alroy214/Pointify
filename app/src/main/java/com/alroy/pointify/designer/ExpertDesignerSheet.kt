@@ -5,14 +5,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,10 +39,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.LocalStillImageCursorControls
 import com.alroy.pointify.R
-import com.alroy.pointify.StillImageAnimation
 import com.alroy.pointify.StillImageCursorControls
+import com.alroy.pointify.StudioCursorMotionPreviews
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -50,7 +56,7 @@ private data class ExpertEditorState(
     val generating: Boolean = false,
     val failed: Boolean = false,
     val unsupported: Boolean = false,
-    val animate: Boolean = false
+    val motionMode: CursorMotionMode = CursorMotionMode.Off
 )
 
 @Composable
@@ -74,17 +80,23 @@ internal fun ExpertDesignerContent(
     }
     val cursorMotion = LocalStillImageCursorControls.current
     val rememberPublication = LocalRememberExpertEditorPublication.current
+    val adoptSaved = LocalAdoptSavedExpertDesign.current
+    val publicationState = LocalExpertDraftPublication.current
+    val publication = state.draft?.let { publicationState?.invoke(it) }
+    val adoption =
+        ExpertDraftUse(images, cursorMotion, adoptSaved, edit, dismiss, rememberPublication)
     ExpertDesignerSheet(
         state,
+        publication,
         description,
         {
             if (description != it) {
-                state = state.copy(failed = false, unsupported = false)
+                state = state.copy(draft = null, failed = false, unsupported = false)
             }
             description = it
         },
         switchToBasic,
-        toggleMotion = { state = state.copy(animate = it) },
+        changeMotion = { state = state.copy(motionMode = it) },
         generate = {
             if (foreground && accepted && !state.generating) {
                 val previous = state
@@ -101,38 +113,67 @@ internal fun ExpertDesignerContent(
             }
         },
         use = { draft ->
-            if (enabled &&
-                !acceptExpertDraft(
-                    draft,
-                    images,
-                    cursorMotion,
-                    state.animate,
-                    edit,
-                    dismiss,
-                    rememberPublication
-                )
-            ) {
+            val latest = publicationState?.invoke(draft)
+            if (enabled && !adoption.accept(draft, state.motionMode, latest)) {
                 state = state.copy(failed = true)
             }
         },
         dismiss = dismiss,
         setup = LocalExpertLabSetup.current,
         accepted = accepted,
-        vocabulary = { inspection?.let { ExpertVocabularyFeedback(it) } }
+        vocabulary = { inspection?.let { ExpertVocabularyFeedback(it) } },
+        inspiration = rememberExpertInspiration(session)
     )
+}
+
+private class ExpertDraftUse(
+    private val images: LocalImages,
+    private val motion: StillImageCursorControls?,
+    private val adopt: ((SavedPointer) -> Boolean)?,
+    private val edit: (PointerDesign) -> Unit,
+    private val dismiss: () -> Unit,
+    private val rememberPublication: ((ExpertEditorPublication) -> Unit)?
+) {
+    fun accept(
+        draft: ExpertRasterDraft,
+        mode: CursorMotionMode,
+        publication: ExpertDraftPublicationUi?
+    ): Boolean {
+        val saved = publication?.profile
+        return when {
+            saved != null -> adoptExisting(saved, mode)
+            publication?.working == true -> true
+            else -> acceptExpertDraft(
+                draft,
+                images,
+                motion,
+                mode,
+                edit,
+                dismiss,
+                rememberPublication
+            )
+        }
+    }
+
+    private fun adoptExisting(saved: SavedPointer, mode: CursorMotionMode): Boolean {
+        if (adopt?.invoke(saved) != true) return false
+        motion?.setMode(saved.design, mode)
+        dismiss()
+        return true
+    }
 }
 
 private fun acceptExpertDraft(
     draft: ExpertRasterDraft,
     images: LocalImages,
     controls: StillImageCursorControls?,
-    animate: Boolean,
+    motionMode: CursorMotionMode,
     edit: (PointerDesign) -> Unit,
     dismiss: () -> Unit,
     rememberPublication: ((ExpertEditorPublication) -> Unit)?
 ): Boolean = try {
     val design = draft.use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT)
-    design.imageId?.let { controls?.setSelected(it, animate) }
+    if (design.imageId != null) controls?.setMode(design, motionMode)
     edit(design)
     val recipe = draft.recipe
     if (recipe != null) {
@@ -167,28 +208,36 @@ private suspend fun generateExpertDraft(
 }
 
 @Composable
+private fun expertDialogInsets(): WindowInsets =
+    WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+
+@Composable
 private fun ExpertDesignerSheet(
     state: ExpertEditorState,
+    publication: ExpertDraftPublicationUi?,
     description: String,
     changeDescription: (String) -> Unit,
     switchToBasic: (() -> Unit)?,
-    toggleMotion: (Boolean) -> Unit,
+    changeMotion: (CursorMotionMode) -> Unit,
     generate: () -> Unit,
     use: (ExpertRasterDraft) -> Unit,
     dismiss: () -> Unit,
     setup: ExpertLabSetup?,
     accepted: Boolean,
-    vocabulary: @Composable () -> Unit
+    vocabulary: @Composable () -> Unit,
+    inspiration: ExpertInspiration
 ) {
     val interactive = LocalDesignerForeground.current && !state.generating
     BoxWithConstraints(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
-        contentAlignment = Alignment.TopCenter
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(expertDialogInsets())
+            .padding(12.dp),
+        contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.widthIn(
-                max = 640.dp
-            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)),
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                .height(maxHeight.coerceAtMost(720.dp))
+                .testTag("designer-expert-sheet"),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
@@ -209,10 +258,20 @@ private fun ExpertDesignerSheet(
                     )
                     vocabulary()
                     state.draft?.let { draft ->
-                        ExpertPreview(draft, state.animate, toggleMotion)
-                        ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
+                        ExpertPreview(draft, state.motionMode, changeMotion)
+                        ExpertCommunityReviewButton(
+                            draft,
+                            animated = false,
+                            dismiss = dismiss,
+                            publication = publication
+                        )
                     }
-                    DesignerSuggestions(description, changeDescription, enabled = interactive)
+                    ExpertInspirationSection(
+                        description,
+                        changeDescription,
+                        interactive,
+                        inspiration
+                    )
                     setup?.content?.invoke()
                     ExpertFailureText(state)
                 }
@@ -220,11 +279,27 @@ private fun ExpertDesignerSheet(
                     state,
                     interactive && accepted && description.isNotBlank() && setup?.ready != false,
                     generate,
-                    use
+                    use,
+                    canUse = publication?.let { !it.working || it.profile != null } ?: true
                 )
             }
         }
     }
+}
+
+@Composable
+private fun ExpertInspirationSection(
+    description: String,
+    changeDescription: (String) -> Unit,
+    interactive: Boolean,
+    inspiration: ExpertInspiration
+) {
+    DesignerSuggestionChips(
+        description,
+        changeDescription,
+        interactive,
+        inspiration.suggestions
+    )
 }
 
 @Composable
@@ -239,17 +314,23 @@ private fun ExpertFailureText(state: ExpertEditorState) {
 }
 
 @Composable
-private fun ExpertPreview(draft: ExpertRasterDraft, animate: Boolean, toggle: (Boolean) -> Unit) {
+private fun ExpertPreview(
+    draft: ExpertRasterDraft,
+    motionMode: CursorMotionMode,
+    changeMotion: (CursorMotionMode) -> Unit
+) {
     val bitmap = remember(draft) {
         val bytes = draft.previewBytes()
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
     if (bitmap != null) {
-        StillImageAnimation(
-            draft,
-            checked = animate,
-            onCheckedChange = toggle,
-            appliesToCursor = LocalStillImageCursorControls.current != null
+        StudioCursorMotionPreviews(
+            designKey = draft,
+            selected = motionMode,
+            onSelected = changeMotion,
+            appliesToCursor = LocalStillImageCursorControls.current != null,
+            hotspotX = CENTER_HOTSPOT,
+            hotspotY = CENTER_HOTSPOT
         ) { motion ->
             Image(
                 bitmap,
@@ -265,9 +346,10 @@ private fun ExpertFooter(
     state: ExpertEditorState,
     hasDescription: Boolean,
     generate: () -> Unit,
-    use: (ExpertRasterDraft) -> Unit
+    use: (ExpertRasterDraft) -> Unit,
+    canUse: Boolean
 ) {
-    val draft = state.draft
+    val draft = state.draft.takeIf { canUse }
     DesignerFooter(
         candidate = draft,
         canGenerate = hasDescription && !state.generating,

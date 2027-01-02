@@ -1,6 +1,7 @@
 """Bounded trusted catalog. No image payload is loaded, no list can leak held rows."""
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import timedelta
+from hashlib import sha256
 import json
 import re
 from secrets import token_bytes
@@ -8,7 +9,7 @@ from secrets import token_bytes
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from durable_publisher import CATEGORIES, active, date, stamp, utcnow, value
+from durable_publisher import CATEGORIES, DurableExpertPublisher, active, date, stamp, utcnow, value
 from expert_media_ingest import MIMES, Reject, require
 from firestore_server import STAMP, Timestamp
 
@@ -86,3 +87,68 @@ class PublicExpertCatalog:
             return {"items": items, "nextCursor": next_cursor}, []
 
         return self.db.transact(read, read_only=True)
+
+    def my_page(self, principal, *, limit, cursor=None):
+        """Read the durable publisher's fixed owner slots, not a guessed display-name feed."""
+        owner = DurableExpertPublisher.owner(principal)
+        require(type(limit) is int and 1 <= limit <= 10, "invalid owner limit")
+        scope = ["my-durable-publications", owner]
+        position = self.decode(cursor, scope) if cursor is not None else None
+
+        def read(tx):
+            require(self.db.native_writer_open(tx, owner), "Expert catalog unavailable")
+            marker = sha256(owner.encode("ascii")).hexdigest()
+            c, e, member, visibility = self.db.read(
+                tx, ("config", "community"), ("config", "expertMedia"), ("members", owner),
+                ("communityAccountVisibility", marker), require_complete=True)
+            config, expert = value(c), value(e)
+            pilots = expert.get("pilotUids", [])
+            require(config.get("enabled") is True and config.get("publicReadEnabled") is True
+                    and expert.get("enabled") is True and expert.get("publicReadEnabled") is True
+                    and type(pilots) is list and 1 <= len(pilots) <= 10 and owner in pilots
+                    and member is not None and active(member, self.clock()), "Expert catalog unavailable")
+            if visibility is not None and value(visibility).get("state") != "visible":
+                return {"items": [], "nextCursor": None}, []
+
+            # The only writer can create slots 1..10. Exact reads avoid broad admin
+            # queries and do not require a new production index or guest rule.
+            ids = [f"{owner}_{slot}" for slot in range(1, 11)]
+            rows = self.db.read(tx, *(("expertCatalog", ident) for ident in ids), require_complete=True)
+            parents = self.db.read(tx, *(("expertPublications", ident) for ident in ids), require_complete=True)
+            media = self.db.read(
+                tx, *(("expertPublications", ident, "media", "current") for ident in ids),
+                mask=["mime", "hotspotX", "hotspotY", "sha256", "schema", "validatedAt"], require_complete=True)
+            verified = []
+            for ident, row, parent, child in zip(ids, rows, parents, media):
+                item = _exact_owner_item(owner, ident, value(row), value(parent), value(child))
+                if item is not None:
+                    at = row.fields["createdAt"]
+                    if position is None or (date(at), ident) < (date(position[0]), position[1]):
+                        verified.append((at, ident, item))
+            verified.sort(key=lambda item: (date(item[0]), item[1]), reverse=True)
+            page = verified[:limit]
+            next_cursor = self.encode_cursor(page[-1][1], page[-1][0], scope) if len(verified) > limit else None
+            return {"items": [item for _, _, item in page], "nextCursor": next_cursor}, []
+
+        return self.db.transact(read, read_only=True)
+
+
+def _exact_owner_item(owner, ident, row, parent, media):
+    fields = PROJECTION - {"id", "mime"}
+    slot = ident.rsplit("_", 1)[-1]
+    stamp = row.get("createdAt")
+    pointer = parent.get("pointer")
+    if (not fields.issubset(parent) or row.get("ownerUid") != owner or parent["ownerUid"] != owner
+            or row.get("status") != "published" or parent["status"] != "published"
+            or parent.get("publicationVisibility", "visible") != "visible"
+            or parent["slot"] != slot or parent["hasImage"] is not False
+            or parent["category"] not in CATEGORIES or parent["category"] != row.get("category")
+            or media.get("mime") not in MIMES or media["mime"] != row.get("mime")
+            or type(stamp) is not Timestamp or parent.get("updatedAt") != stamp or media.get("validatedAt") != stamp
+            or media.get("schema") != 1 or type(media.get("sha256")) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", media["sha256"]) is None
+            or type(pointer) is not dict or pointer.get("x") != media.get("hotspotX")
+            or pointer.get("y") != media.get("hotspotY")
+            or parent["title"] != "Pointer " + slot or parent["description"] != ""):
+        return None
+    return {key: parent[key] for key in fields} | {"id": ident, "mime": media["mime"]}

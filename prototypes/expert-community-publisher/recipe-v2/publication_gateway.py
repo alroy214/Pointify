@@ -5,6 +5,7 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import re
+from unicodedata import category, normalize
 
 from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
@@ -343,7 +344,10 @@ def _attempt_expert_delivery(db, uid, job, dispatch):
         return
 
 
-def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery_delivery=False):
+def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery_delivery=False,
+             artwork_title=None):
+    if artwork_title is not None and (not creator_enrollment or not gallery_delivery):
+        raise Unavailable()
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -361,7 +365,8 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
         if state.get("status") == "published" and public:
             if not _owner_publication_visible(e, public, {owner}):
                 raise Conflict()
-            if not compare_digest(public.get("sha256", ""), reviewed):
+            if (not compare_digest(public.get("sha256", ""), reviewed)
+                    or (artwork_title is not None and public.get("publicArtworkTitle") != artwork_title)):
                 raise Conflict()
             return doc_id
         if state.get("status") != "ready" or not item or item.get("ownerUid") != uid or public:
@@ -390,9 +395,13 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
         creator_writes = []
         if creator_enrollment is True:
             from creator_portfolio_enrollment import capture_creator_enrollment
-            _, creator_writes = capture_creator_enrollment(
+            creator, creator_writes = capture_creator_enrollment(
                 db.client, txn, uid=uid, verified_publication_origin=item.get("createdAt"),
             )
+        if creator_enrollment is True:
+            reply.update(publicCreatorHandle=creator.public_name, publicCreditGeneration=creator.generation)
+        if artwork_title is not None:
+            reply["publicArtworkTitle"] = artwork_title
         writes = [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
             write(paths[4], reply, True),
@@ -536,6 +545,35 @@ def _guest(db, identifier):
     return _read_snapshot(db, inspect)
 
 
+def _eligible_profile_avatar(db, txn, uid, publication_id, reviewed_digest):
+    """Validate a trusted profile UID's exact selected Expert PNG in the caller's transaction.
+
+    The future selection writer must derive uid from verified authentication.
+    The future public reader must use its authoritative profile owner, never an
+    owner hint supplied by a viewer. This helper neither grants nor persists opt-in.
+    """
+    if (txn is None or type(uid) is not str or UID.fullmatch(uid) is None
+            or type(publication_id) is not str or re.fullmatch(ID, publication_id) is None
+            or type(reviewed_digest) is not str or re.fullmatch(ID, reviewed_digest) is None):
+        raise Unavailable()
+    owner = sha256(uid.encode()).hexdigest()
+    try:
+        c, e, public = _read(
+            db, ("config/community", "config/expertRecipeQueue", f"expertV2PublicMedia/{publication_id}"),
+            txn, native_writer_uid=uid,
+        )
+    except Denied:
+        raise Unavailable() from None
+    _policy(c, e, public=True)
+    if not public or _owner_key(public) != owner or public.get("mime") != "image/png":
+        raise Unavailable()
+    if not _guest_visible(e, public, _marker_visible(db, [owner], txn)):
+        raise Unavailable()
+    if not compare_digest(_public_image_metadata(public)["sha256"], reviewed_digest):
+        raise Unavailable()
+    return _wire_image(public, binary=True)
+
+
 def _feed(db):
     def inspect(txn):
         c, e, index = _read(db, ("config/community", "config/expertRecipeQueue",
@@ -574,9 +612,17 @@ def _principal(env, verify):
     return uid
 
 
+def _public_artwork_title(value):
+    if type(value) is not str or not 1 <= len(value) <= 60 or value != value.strip():
+        raise ValueError()
+    if normalize("NFC", value) != value or any(category(char).startswith("C") for char in value):
+        raise ValueError()
+    return value
+
+
 def _confirmation(env):
     length = int(env.get("CONTENT_LENGTH", "0"))
-    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= length <= 192:
+    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= length <= 512:
         raise ValueError()
     def unique(pairs):
         data = dict(pairs)
@@ -584,18 +630,64 @@ def _confirmation(env):
             raise ValueError()
         return data
     data = json.loads(env["wsgi.input"].read(length), object_pairs_hook=unique)
-    if (type(data) is not dict or data.keys() != {"confirmed", "reviewedSha256"}
+    old = {"confirmed", "reviewedSha256"}
+    if (type(data) is not dict or set(data) not in (old, old | {"publicArtworkTitle"})
             or data["confirmed"] is not True or type(data["reviewedSha256"]) is not str
             or re.fullmatch(ID, data["reviewedSha256"]) is None):
         raise ValueError()
-    return data["reviewedSha256"]
+    title = _public_artwork_title(data["publicArtworkTitle"]) if "publicArtworkTitle" in data else None
+    return data["reviewedSha256"], title
+
+
+def _owner_catalog_request(env):
+    if env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING"):
+        raise ValueError()
+    length = int(env.get("CONTENT_LENGTH", "0"))
+    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= length <= 128:
+        raise ValueError()
+
+    def unique(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError()
+        return data
+
+    raw = env["wsgi.input"].read(length)
+    if len(raw) != length:
+        raise ValueError()
+    data = json.loads(raw, object_pairs_hook=unique)
+    if (type(data) is not dict or not set(data) <= {"limit", "cursor", "includeCredit"}
+            or type(data.get("includeCredit", False)) is not bool):
+        raise ValueError()
+    return {"limit": data.get("limit", 10), "after": data.get("cursor"),
+            "include_credit": data.get("includeCredit", False)}
+
+
+def _avatar_request(env):
+    if env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING"):
+        raise ValueError()
+    length = int(env.get("CONTENT_LENGTH", "0"))
+    if env.get("CONTENT_TYPE") != "application/json" or not 1 <= length <= 256:
+        raise ValueError()
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError()
+        return result
+    raw = env["wsgi.input"].read(length)
+    if len(raw) != length:
+        raise ValueError()
+    return json.loads(raw, object_pairs_hook=unique)
 
 
 def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, creator_enrollment=False,
-                          post_commit_dispatch=None):
+                          post_commit_dispatch=None, post_commit_image_projection=None, owner_recipe_catalog=False,
+                          profile_avatar=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     if post_commit_dispatch is not None and not callable(post_commit_dispatch):
         raise ValueError("Expert wake sender unavailable")
+    if post_commit_image_projection is not None and not callable(post_commit_image_projection):
+        raise ValueError("Expert image projection unavailable")
     gallery_delivery = post_commit_dispatch is not None
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -608,6 +700,27 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 mime, body = _guest(db, guest[1])
             elif path == BASE + "catalog" and method == "GET":
                 body = json.dumps(_feed(db)).encode()
+            elif profile_avatar is True and path == BASE + "profile-avatar" and method == "POST":
+                from public_profile_avatar import select_avatar
+                actor = _principal(env, verify_firebase)
+                body = json.dumps(select_avatar(db, actor, _avatar_request(env))).encode()
+            elif (profile_avatar is True and method == "GET"
+                  and (durable := re.fullmatch(BASE + r"profile-avatar/durable/(10|[1-9])/review", path))):
+                from public_profile_avatar import review_durable_avatar
+                if (env.get("CONTENT_LENGTH") not in (None, "", "0")
+                        or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
+                    raise ValueError()
+                mime, body = review_durable_avatar(db, _principal(env, verify_firebase), durable[1])
+            elif profile_avatar is True and path.startswith(BASE + "profile-avatar/") and method == "GET":
+                from public_profile_avatar import public_avatar
+                if (env.get("CONTENT_LENGTH") not in (None, "", "0")
+                        or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
+                    raise ValueError()
+                mime, body = public_avatar(db, path[len(BASE + "profile-avatar/"):])
+            elif owner_recipe_catalog is True and path == BASE + "my-catalog" and method == "POST":
+                from owner_recipe_catalog import page_owned_recipe_publications
+                actor = _principal(env, verify_firebase)
+                body = json.dumps(page_owned_recipe_publications(db, actor, **_owner_catalog_request(env))).encode()
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
@@ -631,8 +744,13 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                     _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
-                    ident = _publish(db, actor, owner[1], _confirmation(env), clock,
-                                     creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery)
+                    reviewed, artwork_title = _confirmation(env)
+                    ident = _publish(db, actor, owner[1], reviewed, clock,
+                                     creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery,
+                                     artwork_title=artwork_title)
+                    # Reconcile only after this verified owner/digest transaction; replay is idempotent.
+                    if post_commit_image_projection is not None:
+                        post_commit_image_projection(ident, reviewed)
                     _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "published", "id": ident}
                 else:

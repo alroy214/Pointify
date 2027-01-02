@@ -11,12 +11,18 @@ PROJECT = "pointify-community-preview"
 ISSUER = "https://securetoken.google.com/" + PROJECT
 API_PREFIX = "/api/expert"
 BASE = "/v2/community/expert/"
-MAX_CONFIRM = 192
+MAX_CONFIRM = 512
+MAX_REGULAR_FINALIZE = 192
 MAX_REPLY = 360_000
 ROUTES = (
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/(?:dispatch|dispatch-exact-v1)")),
     ("generation", "POST", re.compile(r"account/generation")),
+    ("regular-replacement", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:replacement-status|replace)")),
     ("regular-finalize", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)")),
+    ("owner-catalog", "POST", re.compile(r"my-catalog")),
+    ("avatar-select", "POST", re.compile(r"profile-avatar")),
+    ("avatar-review", "GET", re.compile(r"profile-avatar/durable/(?:10|[1-9])/review")),
+    ("avatar-read", "GET", re.compile(r"profile-avatar/[a-z]+_[a-z]+_[0-9]{4}")),
     ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
     ("withdraw", "POST", re.compile(r"jobs/[0-9a-f]{64}/withdraw")),
     ("visibility", "POST", re.compile(r"jobs/[0-9a-f]{64}/(?:hide|republish)")),
@@ -89,10 +95,13 @@ def request_shape(path, method, lengths, types, *, transfer=False, encoding=Fals
         return kind, 405, 0
     if transfer or encoding:
         return kind, 400, 0
-    if kind not in ("confirm", "regular-finalize"):
+    if kind not in ("confirm", "regular-finalize", "regular-replacement", "owner-catalog", "avatar-select"):
         return kind, 0 if lengths in ([], ["0"]) else 400, 0
-    if (len(lengths) != 1 or re.fullmatch(r"[0-9]{1,3}", lengths[0]) is None
-            or not 1 <= int(lengths[0]) <= MAX_CONFIRM or types != ["application/json"]):
+    limit = {"confirm": MAX_CONFIRM, "regular-finalize": MAX_REGULAR_FINALIZE,
+             "regular-replacement": 1024, "owner-catalog": 128, "avatar-select": 256}[kind]
+    pattern = r"[0-9]{1,4}" if kind == "regular-replacement" else r"[0-9]{1,3}"
+    if (len(lengths) != 1 or re.fullmatch(pattern, lengths[0]) is None
+            or not 1 <= int(lengths[0]) <= limit or types != ["application/json"]):
         return kind, 400, 0
     return kind, 0, int(lengths[0])
 
@@ -117,6 +126,19 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
         publication_options["post_commit_dispatch"] = expert_gallery_event_sender
     if creator_enrollment is True:
         publication_options["creator_enrollment"] = True
+    image_projection = os.getenv("POINTIFY_PREVIEW_EXPERT_IMAGE_PAGES", "")
+    if (role == "backup" and enabled() and image_projection in ("review", "apply")
+            and expert_gallery_event_sender is not None and creator_enrollment is True):
+        from firebase_expert_image_pages import add_verified_expert_png
+        publication_options["post_commit_image_projection"] = lambda identity, reviewed: add_verified_expert_png(
+            db.client, identity, reviewed, apply=image_projection == "apply",
+        )
+    if (role == "backup" and enabled()
+            and os.getenv("POINTIFY_PREVIEW_NATIVE_OWNER_EXPERT_CATALOG") == "1"):
+        publication_options["owner_recipe_catalog"] = True
+    if (role == "backup" and enabled()
+            and os.getenv("POINTIFY_PREVIEW_EXPERT_AVATAR") == "1"):
+        publication_options["profile_avatar"] = True
     publication = make_publication_wsgi(db, project_token, **publication_options)
     generation = None
     if (role == "backup" and enabled()
@@ -139,6 +161,8 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
                 from regular_gallery_dispatch import make_regular_gallery_dispatch
                 regular_dispatch = make_regular_gallery_dispatch(regular_gallery_credential)
             regular_options = {"post_commit_dispatch": regular_dispatch}
+            if os.getenv("POINTIFY_PREVIEW_REGULAR_REPLACEMENT") == "1" and regular_dispatch is not None:
+                regular_options["replacement_enabled"] = True
             if creator_enrollment is True:
                 regular_options["creator_enrollment"] = True
             regular = make_regular_wsgi(Firestore(PROJECT, oauth_token=oauth_token), preview_claims,
@@ -164,7 +188,7 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
                 start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
                 return [b""]
             return generation(env, start)
-        if re.fullmatch(BASE + r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)", env.get("PATH_INFO", "")):
+        if re.fullmatch(BASE + r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile|replacement-status|replace)", env.get("PATH_INFO", "")):
             if regular is None:
                 start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
                 return [b""]

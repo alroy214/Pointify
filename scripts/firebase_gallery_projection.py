@@ -5,6 +5,7 @@ two source catalogs. This module performs no I/O and never enables publication.
 """
 from hashlib import sha256
 import re
+from unicodedata import category, normalize
 from firebase_gallery_catalog import ID, TIME, Unavailable, timestamp
 
 VECTOR_ID = re.compile(r"[A-Za-z0-9_-]{1,128}_(?:10|[1-9])")
@@ -48,6 +49,40 @@ def plan(vector, expert, *, cutoff, vector_complete, expert_complete):
     return {"schema": 1, "ids": [row[2] for row in window]}, {
         row[2]: row[3] for row in window
     }, {row[2]: row[4] for row in window}
+
+
+def _existing_expert_credit(db, tx, opaque_id, binding):
+    """Exact positive proof only, never a search, title migration, or ownership inference."""
+    asset_path = ("communityGalleryExpertAssets", opaque_id)
+    binding_path = ("communityGalleryExpertAssetBindings", opaque_id)
+    source_path = ("expertV2PublicMedia", binding["sourceId"])
+    asset, asset_binding, canonical = db.read(tx, asset_path, binding_path, source_path, require_complete=True)
+    if asset is None or asset_binding is None or canonical is None:
+        return None
+    a, b, s = asset.fields, asset_binding.fields, canonical.fields
+    title, creator, generation = (s.get("publicArtworkTitle"), s.get("publicCreatorHandle"),
+                                  s.get("publicCreditGeneration"))
+    if (type(title) is not str or not 1 <= len(title) <= 60 or title != title.strip()
+            or normalize("NFC", title) != title or any(category(ch).startswith("C") for ch in title)
+            or type(creator) is not str or re.fullmatch(r"@[a-z]{3,12}_[a-z]{3,12}_[0-9]{4}", creator) is None
+            or type(generation) is not int or generation <= 0 or b.get("generation") != generation):
+        return None
+    digest = s.get("sha256")
+    stamp = s.get("publishedAt")
+    if (a.get("schema") != 1 or b.get("schema") != 1 or b.get("guestAssetReadEnabled") is not True
+            or b.get("sourceId") != binding["sourceId"] or a.get("publicationId") != binding["sourceId"]
+            or b.get("ownerUid") != binding["ownerUid"] or s.get("publishedAt") != b.get("publishedAt")
+            or getattr(stamp, "value", None) != binding["publishedAt"]
+            or s.get("ownerKey") != sha256(binding["ownerUid"].encode("ascii")).hexdigest()
+            or s.get("status") != "published" or s.get("publicationVisibility", "visible") != "visible"
+            or a.get("mime") != "image/png" or s.get("mime") != "image/png"
+            or type(digest) is not str or ID.fullmatch(digest) is None or a.get("sha256") != digest
+            or type(a.get("payload")) is not bytes or not 8 <= len(a["payload"]) <= 262_144
+            or a["payload"] != s.get("payload") or sha256(a["payload"]).hexdigest() != digest
+            or any(a.get(field) != s.get(field) for field in ("hotspotX", "hotspotY"))):
+        return None
+    return {"schema": 1, "publicationId": binding["sourceId"], "sha256": digest,
+            "title": title, "creator": creator}
 
 
 def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, include_stage=False):
@@ -94,7 +129,14 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, 
                 summary["latest"] = latest
                 summary["packagedCount"] = len(latest)
             return summary, []
-        writes = []
+        credits = {
+            ident: _existing_expert_credit(db, tx, ident, private[ident])
+            for ident in manifest["ids"] if private[ident]["kind"] == "expert"
+        }
+        writes = [
+            db.write(("communityGalleryExpertCredits", ident), credit)
+            for ident, credit in credits.items() if credit is not None
+        ]
         # Fixed collections only. Write the generation atomically with the index.
         for ident in manifest["ids"]:
             public_fields = dict(metadata[ident])

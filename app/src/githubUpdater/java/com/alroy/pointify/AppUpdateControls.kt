@@ -1,18 +1,18 @@
 package com.alroy.pointify
 
 import android.content.Context
-import android.text.BidiFormatter
-import android.text.TextDirectionHeuristics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.notifications.BackgroundWorkKind
@@ -34,10 +35,10 @@ import kotlinx.coroutines.launch
 import org.json.JSONException
 
 @Composable
-internal fun AppUpdateControls() {
+internal fun AppUpdateControls(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     if (!AppUpdates.enabled(context)) return
-    Panel(stringResource(R.string.updates_title)) {
+    Panel(stringResource(R.string.updates_title), modifier = modifier) {
         UpdateScreen()
     }
 }
@@ -63,6 +64,13 @@ private class UpdateScreenState(context: Context) {
         }
         if (UpdateNotificationPolicy.shouldClear(previous, saved)) UpdateNotification.clear(context)
         AppUpdateSchedule.refresh(context, saved)
+    }
+
+    fun observeSnapshot(): () -> Unit = store.observeSnapshot({ settings }) { result ->
+        if (snapshot != result) {
+            snapshot = result
+            if (status != CheckStatus.CHECKING) status = CheckStatus.IDLE
+        }
     }
 
     fun stopLegacyAutomaticChecks(context: Context) {
@@ -111,6 +119,10 @@ private fun UpdateScreen() {
     val validUrl = if (custom) CustomUpdateSource.validate(input) else null
     val dirty = custom && validUrl != state.settings.customSource
     val checking = state.status == CheckStatus.CHECKING && !dirty
+    DisposableEffect(state) {
+        val stop = state.observeSnapshot()
+        onDispose(stop)
+    }
     LaunchedEffect(state) { state.stopLegacyAutomaticChecks(context) }
     LaunchedEffect(state.settings.sourceRevision) {
         if (canUpdate) safely { AppUpdateDownload(context.applicationContext).discardStale() }
@@ -128,6 +140,7 @@ private fun UpdateScreen() {
             onValueChange = { input = it },
             label = { Text(stringResource(R.string.updates_custom_url)) },
             singleLine = true,
+            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
             isError = input.isNotBlank() && validUrl == null,
             modifier = Modifier.fillMaxWidth().testTag("update-source-url")
         )
@@ -144,6 +157,7 @@ private fun UpdateScreen() {
     ) {
         Text(stringResource(if (checking) R.string.updates_checking else R.string.updates_check))
     }
+    ForegroundUpdateSwitch()
     if (!dirty) {
         UpdateSummary(state, installed, canUpdate)
     }
@@ -151,9 +165,25 @@ private fun UpdateScreen() {
 }
 
 @Composable
+private fun ForegroundUpdateSwitch() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(ForegroundUpdateChecks.enabled(context)) }
+    val change: (Boolean) -> Unit = { next ->
+        ForegroundUpdateChecks.setEnabled(context, next)
+        enabled = next
+    }
+    ToggleRow(
+        title = stringResource(R.string.updates_automatic),
+        subtitle = null,
+        checked = enabled,
+        modifier = Modifier.testTag("update-auto-check"),
+        onChange = change
+    )
+}
+
+@Composable
 private fun InstalledVersionHeading(installed: String, installedChannel: Int) {
-    val version = BidiFormatter.getInstance(LocalLayoutDirection.current == LayoutDirection.Rtl)
-        .unicodeWrap(installed, TextDirectionHeuristics.LTR)
+    val version = isolatedUpdateVersion(installed, LocalLayoutDirection.current)
     Text(
         stringResource(
             R.string.updates_installed_version_channel,
@@ -237,8 +267,9 @@ private fun ReleaseSummary(
         comparison == 0 -> R.string.updates_latest_with_version
         else -> R.string.updates_installed_newer_with_version
     }
+    val version = isolatedUpdateVersion(latest.displayVersion, LocalLayoutDirection.current)
     Text(
-        stringResource(result, latest.displayVersion),
+        stringResource(result, version),
         style = MaterialTheme.typography.bodySmall
     )
     if (canUpdate && comparison != null && comparison > 0) {
@@ -248,3 +279,7 @@ private fun ReleaseSummary(
         )
     }
 }
+
+/** Keep version punctuation together without changing the source or installed version name. */
+internal fun isolatedUpdateVersion(version: String, direction: LayoutDirection): String =
+    if (direction == LayoutDirection.Rtl) "\u2066$version\u2069" else version

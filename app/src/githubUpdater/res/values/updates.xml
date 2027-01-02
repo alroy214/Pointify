@@ -13,6 +13,7 @@
     <string name="updates_no_main_preview">No test update is available yet.</string>
     <string name="updates_browser_failed">No browser is available to open the release.</string>
     <string name="updates_title">App updates</string>
+    <string name="updates_system_channel">System updates</string>
     <string name="updates_settings_hint">What’s new and when to check for updates</string>
     <string name="updates_back">Back to settings</string>
     <string name="updates_channel">Update type</string>
@@ -29,7 +30,7 @@
     <string name="updates_notify">Notify me when an update is available</string>
     <string name="updates_notify_hint">One notification per new release and channel.</string>
     <string name="updates_schedule_failed">Could not schedule automatic checks. Change the setting to retry.</string>
-    <string name="updates_notification_message">Open Pointify and go to Settings to review the update.</string>
+    <string name="updates_notification_message">Tap to open the updater.</string>
     <string name="updates_history">Release history</string>
     <string name="updates_rate_limited">Can’t check for updates right now. Try again later.</string>
     <string name="updates_last_check">Last successful check: %1$s</string>

@@ -12,7 +12,9 @@ internal const val COMMUNITY_TABLET_ENABLED = false
 internal fun CommunityTabletPage(
     onExit: () -> Unit,
     publication: SavedPointer?,
-    onPublicationHandled: () -> Unit
+    onPublicationHandled: () -> Unit,
+    openMyShapes: Boolean,
+    onMyShapesHandled: () -> Unit
 ) = Unit
 
 internal val communityPublishShortcutAvailable: Boolean
@@ -34,6 +36,11 @@ internal fun CommunityStudioScope(
 internal fun PreviewCloudBackup(content: @Composable () -> Unit) = content()
 
 @Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun StudioBackgroundCommunityContent(visible: Boolean, content: @Composable () -> Unit) =
+    content()
+
+@Composable
 internal fun studioCommunityAccountAvailable(): Boolean = COMMUNITY_TABLET_ENABLED
 
 @Composable
@@ -44,12 +51,17 @@ internal fun StudioCommunityAccountAvatar() = Unit
 internal fun StudioCommunityAccountPage(
     close: () -> Unit,
     openSettings: () -> Unit,
-    accountBackup: @Composable () -> Unit
+    accountBackup: @Composable () -> Unit,
+    openMyShapes: () -> Unit
 ) = Unit
 
 @Composable
 @Suppress("UNUSED_PARAMETER")
-internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () -> Unit) = Unit
+internal fun StudioCommunityHomeProfile(
+    nearProfile: Boolean,
+    openAccount: () -> Unit,
+    openMyShapes: () -> Unit
+) = Unit
 
 @Composable
 internal fun studioCommunityAccountNeedsSignIn(): Boolean = COMMUNITY_TABLET_ENABLED

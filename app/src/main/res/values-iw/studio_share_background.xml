@@ -1,10 +1,23 @@
 <resources>
-    <string name="library_community_share_failed">הפרסום לא הצליח</string>
+    <string name="library_community_share_failed">ההעלאה נכשלה. נסה שוב.</string>
     <string name="library_community_share_verify">הפרסום לא אומת. בדוק בעיצובים שלי לפני ניסיון נוסף.</string>
-    <string name="library_community_share_retry">נסה לפרסם שוב</string>
+    <string name="library_community_share_retry">נסה שוב</string>
     <string name="studio_community_status">מצב קהילה</string>
-    <string name="studio_community_checking">בודק</string>
+    <string name="studio_community_checking">בבדיקת מצב</string>
     <string name="studio_community_not_published">לא פורסם</string>
-    <string name="studio_community_status_unavailable">לא הצלחנו לבדוק. לחץ כדי לנסות שוב.</string>
+    <string name="studio_community_status_unavailable">בדיקת המצב נכשלה. נסה שוב.</string>
     <string name="studio_share_local_error">לא הצלחנו לשמור את העיצוב. הוא לא פורסם.</string>
+    <string name="studio_community_published_local_edits">פורסם · השינויים רק במכשיר הזה</string>
+    <string name="studio_community_hidden_local_edits">מוסתר · השינויים רק במכשיר הזה</string>
+    <string name="studio_community_update_action">עדכן סמן בקהילה</string>
+    <string name="studio_community_update_pending">עודכן · הגלריה עדיין בסנכרון</string>
+    <string name="studio_community_update_conflict">הסמן הציבורי השתנה. בדוק שוב.</string>
+    <string name="studio_community_check_status">רענן מצב</string>
+    <string name="studio_community_not_on_server">לא פורסם</string>
+    <string name="studio_community_on_server">כן בשרת</string>
+    <string name="studio_community_status_checking">בבדיקת מצב</string>
+    <string name="studio_community_status_uploading">מעלה סמן לקהילה...</string>
+    <string name="studio_community_publish_action">פרסם סמן</string>
+    <string name="studio_community_hide_action">הסתר סמן</string>
+    <string name="studio_community_restore_action">פרסם מחדש</string>
 </resources>

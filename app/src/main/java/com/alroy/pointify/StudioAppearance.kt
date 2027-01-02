@@ -354,11 +354,8 @@ internal fun AppearanceControls(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         AppearanceCustomColors(appearance, wallpaperActive, ::updateColors)
     }
-    AppearanceLayoutPanel(appearance, ::update)
     var confirmAppearanceReset by remember { mutableStateOf(false) }
-    TextButton(onClick = { confirmAppearanceReset = true }) {
-        Text(stringResource(R.string.ui_reset_app_appearance))
-    }
+    AppearanceLayoutPanel(appearance, ::update) { confirmAppearanceReset = true }
     if (confirmAppearanceReset) {
         ConfirmDefaultsDialog(stringResource(R.string.ui_app_appearance), {
             confirmAppearanceReset =
@@ -424,21 +421,24 @@ private fun AppearanceCustomColors(
     }
 }
 
+private val resetLayoutAppearance: (Appearance) -> Appearance = {
+    it.copy(
+        uiScale = 1f,
+        textScale = 1f,
+        roundedPanels = true,
+        compact = false,
+        bottomNavigation = false
+    )
+}
+
 @Composable
 private fun AppearanceLayoutPanel(
     appearance: Appearance,
-    update: ((Appearance) -> Appearance) -> Unit
+    update: ((Appearance) -> Appearance) -> Unit,
+    onResetAppearance: () -> Unit
 ) {
     Panel(stringResource(R.string.ui_app_interface_layout), reset = {
-        update {
-            it.copy(
-                uiScale = 1f,
-                textScale = 1f,
-                roundedPanels = true,
-                compact = false,
-                bottomNavigation = false
-            )
-        }
+        update(resetLayoutAppearance)
     }) {
         Text(
             stringResource(R.string.ui_changes_pointify_only_not_the_mouse_pointer),
@@ -480,6 +480,12 @@ private fun AppearanceLayoutPanel(
             appearance.bottomNavigation
         ) { value ->
             update { it.copy(bottomNavigation = value) }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(onClick = onResetAppearance) {
+                Text(stringResource(R.string.ui_reset_app_appearance))
+            }
         }
     }
 }

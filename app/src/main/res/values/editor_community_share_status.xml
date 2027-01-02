@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="editor_community_status_unknown">Publication status not verified</string>
-    <string name="editor_community_raster_unavailable">Only original vector designs or a supported Expert result can be shared here.</string>
-    <string name="editor_community_original_required">Start an original design to share it with Community.</string>
+    <string name="editor_community_status_unknown">Status unknown</string>
+    <string name="editor_community_raster_unavailable">This image-based cursor cannot be shared.</string>
+    <string name="editor_community_original_required">This cursor must be recreated in Studio to share with the community.</string>
     <string name="editor_community_account_unavailable">Community sharing is unavailable. Check your Community account and connection.</string>
+    <string name="editor_community_hide_confirm_title">Hide this cursor from Community?</string>
+    <string name="editor_community_cancel_upload_title">Cancel the upload?</string>
 </resources>

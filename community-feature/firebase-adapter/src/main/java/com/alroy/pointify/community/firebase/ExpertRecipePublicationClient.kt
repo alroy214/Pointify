@@ -42,13 +42,16 @@ internal suspend fun refreshPinnedExpertReceipt(
     return read().also { require(it.id == pinnedId) }
 }
 
+enum class RegularReplacementResponse { Updated, GalleryPending, Conflict, Retry, Unavailable }
+
 @ConsistentCopyVisibility
 data class ExpertGuestRecipe internal constructor(
     val id: String,
     val mime: String,
     val digest: String,
     val hotspotX: Double,
-    val hotspotY: Double
+    val hotspotY: Double,
+    val publicTitle: String? = null,
 )
 
 class ExpertRecipeReview internal constructor(
@@ -64,6 +67,11 @@ class ExpertRecipeReview internal constructor(
 }
 
 /** A trusted Preview origin, never a link or a user setting. */
+internal fun exactRegularRecoveryBody(slot: Int, incarnation: String): JSONObject {
+    require(slot in 1..10 && incarnation.matches(Regex("[1-9][0-9]{0,10}:(0|[1-9][0-9]{0,8})")))
+    return JSONObject().put("incarnation", incarnation).put("deliveryReceipt", 1)
+}
+
 class ExpertRecipePublicationClient(
     origin: URI,
     private val session: suspend () -> Pair<String, String>
@@ -211,52 +219,80 @@ class ExpertRecipePublicationClient(
         return ExpertRecipeReview(job, owner, mime, digest, x, y, bytes)
     }
 
-    suspend fun confirm(item: ExpertRecipeReview): String {
+    suspend fun confirm(item: ExpertRecipeReview, publicArtworkTitle: String? = null): String {
         require(item.mime == "image/png")
+        val body = JSONObject().put("confirmed", true).put("reviewedSha256", item.digest)
+        if (publicArtworkTitle != null) body.put("publicArtworkTitle", publicArtworkTitle)
         val (owner, data) = authenticated(
             "jobs/${receipt(item.jobId)}/publish",
-            JSONObject().put("confirmed", true).put("reviewedSha256", item.digest),
+            body,
             ownerRequired = item.owner
         )
         require(owner == item.owner && data.getString("status") == "published")
         return receipt(data.getString("id"))
     }
 
-    suspend fun recent(): List<ExpertGuestRecipe> {
-        val rows = JSONObject(
-            read("catalog", null, null, "application/json").decodeToString()
-        ).getJSONArray("items")
-        require(rows.length() <= 20)
-        return List(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            require(
-                row.keys().asSequence().toSet() ==
-                    setOf("id", "mime", "sha256", "hotspotX", "hotspotY")
-            )
-            val mime = row.getString("mime")
-            require(mime in setOf("image/png", "image/gif"))
-            val x = row.getDouble("hotspotX")
-            val y = row.getDouble("hotspotY")
-            require(x >= 0 && x < 1 && y >= 0 && y < 1)
-            ExpertGuestRecipe(
-                receipt(row.getString("id")),
-                mime,
-                receipt(row.getString("sha256")),
-                x,
-                y
-            )
-        }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
+    suspend fun recent(): List<ExpertGuestRecipe> =
+        decodeExpertRecipeRows(JSONObject(read("catalog", null, null, "application/json").decodeToString()), 20)
+
+    /** Explicit Preview owner read only. No UID or publication command is sent. */
+    internal suspend fun myCatalog(owner: String, cursor: String?, includeCredit: Boolean = false): OwnerRecipeCatalogPage {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        val body = JSONObject().put("limit", OWNER_RECIPE_PAGE_SIZE).apply {
+            cursor?.let { put("cursor", receipt(it)) }
+            if (includeCredit) put("includeCredit", true)
+        }
+        val (_, response) = authenticated("my-catalog", body, ownerRequired = owner)
+        return decodeOwnerRecipeCatalogPage(response, cursor)
+    }
+
+    internal suspend fun publicAvatar(handle: String): ByteArray {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        require(com.alroy.pointify.community.validHandle(handle))
+        return read("profile-avatar/$handle", null, null, "image/png")
+    }
+
+    internal suspend fun reviewDurableAvatar(owner: String, slot: String): ByteArray {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        require(slot.matches(Regex("10|[1-9]")))
+        val (uid, token) = session()
+        require(uid == owner)
+        return read("profile-avatar/durable/$slot/review", token, null, "image/png").also {
+            require(session().first == owner)
+        }
+    }
+
+    internal suspend fun selectPublicAvatar(
+        owner: String,
+        review: com.alroy.pointify.community.PublicExpertAvatarReview?,
+    ) {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        val body = JSONObject().put("confirmed", true)
+            .put("source", review?.source ?: JSONObject.NULL)
+            .put("locator", review?.locator ?: JSONObject.NULL)
+            .put("sha256", review?.image?.digest ?: JSONObject.NULL)
+        val (_, response) = authenticated("profile-avatar", body, ownerRequired = owner)
+        require(response.keys().asSequence().toSet() == setOf("selected"))
+        require(response.get("selected") == (review != null))
     }
 
     fun publicMediaLink(record: ExpertGuestRecipe): String =
         base.resolve("/api/expert/v2/public/${receipt(record.id)}").toString()
 
-    suspend fun guest(record: ExpertGuestRecipe): ByteArray {
-        require(record.mime in setOf("image/png", "image/gif"))
-        return read("public/${receipt(record.id)}", null, null, record.mime).also {
-            require(it.isNotEmpty() && hash(it) == record.digest)
+    suspend fun guest(record: ExpertGuestRecipe): ByteArray =
+        guestCatalogMedia(record.id, record.mime, record.digest)
+
+    internal suspend fun guestCatalogMedia(id: String, mime: String, digest: String): ByteArray {
+        require(mime in setOf("image/png", "image/gif"))
+        val expected = receipt(digest)
+        return read("public/${receipt(id)}", null, null, mime).also {
+            require(it.isNotEmpty() && hash(it) == expected)
         }
     }
+
+    /** Read-only media lookup for a public ID taken from an authenticated receipt. */
+    suspend fun publishedPng(id: String): ByteArray =
+        read("public/${receipt(id)}", null, null, "image/png")
 
     /** Fresh exact public proof for an already-owned, locally reviewed PNG receipt. */
     suspend fun verifyPublishedPng(id: String, digest: String): Boolean {
@@ -287,6 +323,28 @@ class ExpertRecipePublicationClient(
         "ready"
     )
 
+    internal suspend fun finalizeRegularReceipt(ownerRequired: String, slot: Int, nonce: String): Boolean {
+        val publication = CommittedRegularPublication(slot, nonce)
+        val (owner, token) = session()
+        require(owner == ownerRequired && token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val response = exchange(
+            publication.finalizationPath(), token, publication.finalizationBody().put("deliveryReceipt", 1),
+            "application/json", regularMutation = true,
+        )
+        require(session().first == owner)
+        return response.code == 200 && regularFinalizeWakeAccepted(JSONObject(response.bytes.decodeToString()))
+    }
+
+    /** Only the exact already-published owner incarnation; no candidate nonce or new write. */
+    internal suspend fun recoverRegularReceipt(ownerRequired: String, slot: Int, incarnation: String): Boolean {
+        val body = exactRegularRecoveryBody(slot, incarnation)
+        val (owner, token) = session()
+        require(owner == ownerRequired && token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val response = exchange("regular/slots/$slot/finalize", token, body, "application/json", regularMutation = true)
+        require(session().first == owner)
+        return response.code == 200 && regularFinalizeWakeAccepted(JSONObject(response.bytes.decodeToString()))
+    }
+
     internal suspend fun reconcileRegularVisibility(
         visibility: CommittedRegularVisibility,
         ownerRequired: String
@@ -296,6 +354,53 @@ class ExpertRecipePublicationClient(
         ownerRequired,
         "reconciled"
     )
+
+    suspend fun regularReplacementRevision(slot: Int, incarnation: String, owner: String): String? {
+        val (code, data) = replacementExchange(
+            "regular/slots/$slot/replacement-status", JSONObject().put("incarnation", incarnation), owner
+        )
+        if (code != 200) return null
+        require(data.keys().asSequence().toSet() == setOf("status", "revision") && data.get("status") == "updatable")
+        return (data.get("revision") as String).also { java.time.Instant.parse(it) }
+    }
+
+    suspend fun replaceRegularPointer(
+        slot: Int,
+        incarnation: String,
+        revision: String,
+        requestId: String,
+        pointer: com.alroy.pointify.community.CommunityPointer,
+        owner: String,
+    ): RegularReplacementResponse {
+        val vector = JSONObject()
+            .put("shape", pointer.shape).put("fill", pointer.fill).put("outline", pointer.outline)
+            .put("size", pointer.size).put("stroke", pointer.stroke).put("opacity", pointer.opacity)
+            .put("x", pointer.x).put("y", pointer.y)
+        val body = JSONObject().put("incarnation", incarnation).put("expectedRevision", revision)
+            .put("requestId", receipt(requestId)).put("pointer", vector)
+        val (code, data) = replacementExchange("regular/slots/$slot/replace", body, owner)
+        return when {
+            code == 200 && data.length() == 1 && data.opt("status") == "unchanged" ->
+                RegularReplacementResponse.Updated
+            code == 200 && data.length() == 2 && data.opt("status") == "updated" &&
+                data.opt("delivery") == "accepted" -> RegularReplacementResponse.Updated
+            code == 200 && data.length() == 2 && data.opt("status") == "updated" &&
+                data.opt("delivery") == "pending" -> RegularReplacementResponse.GalleryPending
+            code == 409 && data.length() == 1 && data.opt("status") == "revision_conflict" ->
+                RegularReplacementResponse.Conflict
+            code == 503 && data.length() == 1 && data.opt("status") == "retry_same_request" ->
+                RegularReplacementResponse.Retry
+            else -> RegularReplacementResponse.Unavailable
+        }
+    }
+
+    private suspend fun replacementExchange(path: String, body: JSONObject, expectedOwner: String): Pair<Int, JSONObject> {
+        val (owner, token) = session()
+        require(owner == expectedOwner && token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val reply = exchange(path, token, body, "application/json", regularMutation = true)
+        require(session().first == expectedOwner)
+        return reply.code to JSONObject(reply.bytes.decodeToString())
+    }
 
     private suspend fun submitRegularMutation(
         path: String,
@@ -344,7 +449,7 @@ class ExpertRecipePublicationClient(
         require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
         if (regularMutation) {
             require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
-            check(path.matches(Regex("regular/slots/(10|[1-9])/(finalize|reconcile)")))
+            check(path.matches(Regex("regular/slots/(10|[1-9])/(finalize|reconcile|replacement-status|replace)")))
             check(token != null && body != null && !emptyPost)
         }
         val conn = base.resolve(
@@ -411,4 +516,43 @@ class ExpertRecipePublicationClient(
     private fun receipt(value: String): String = value.also { require(expertReceipt.matches(it)) }
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 255) }
+}
+
+internal const val OWNER_RECIPE_PAGE_SIZE = 10
+
+internal data class OwnerRecipeCatalogPage(val items: List<ExpertGuestRecipe>, val next: String?)
+
+internal fun decodeOwnerRecipeCatalogPage(data: JSONObject, previous: String?): OwnerRecipeCatalogPage {
+    require(data.keys().asSequence().toSet() == setOf("items", "nextCursor"))
+    val next = if (data.isNull("nextCursor")) null else
+        (data.get("nextCursor") as? String)?.also { require(expertReceipt.matches(it)) }
+            ?: error("Malformed Expert owner cursor")
+    require(next == null || previous == null || next > previous)
+    return OwnerRecipeCatalogPage(decodeExpertRecipeRows(data, OWNER_RECIPE_PAGE_SIZE), next)
+}
+
+private fun decodeExpertRecipeRows(data: JSONObject, limit: Int): List<ExpertGuestRecipe> {
+    val rows = data.getJSONArray("items")
+    require(rows.length() <= limit)
+    return List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        val keys = setOf("id", "mime", "sha256", "hotspotX", "hotspotY")
+        val actual = row.keys().asSequence().toSet()
+        require(actual == keys || actual == keys + "publicArtworkTitle")
+        val title = if ("publicArtworkTitle" in actual) (row.get("publicArtworkTitle") as? String).also {
+            require(it != null && it.isNotBlank() && it.codePointCount(0, it.length) in 1..60 &&
+                it == it.trim() && it.none { char -> char.isISOControl() ||
+                    Character.getType(char) == Character.FORMAT.toInt() })
+        } else null
+        val mime = row.get("mime")
+        require(mime == "image/png" || mime == "image/gif")
+        val x = (row.get("hotspotX") as Number).toDouble()
+        val y = (row.get("hotspotY") as Number).toDouble()
+        require(x >= 0 && x < 1 && y >= 0 && y < 1)
+        val id = row.get("id")
+        val digest = row.get("sha256")
+        require(id is String && expertReceipt.matches(id))
+        require(digest is String && expertReceipt.matches(digest))
+        ExpertGuestRecipe(id, mime as String, digest, x, y, title)
+    }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
 }

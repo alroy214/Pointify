@@ -1,10 +1,6 @@
 package com.alroy.pointify
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,12 +10,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.PublicationStatus
+import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.core.SavedPointer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +29,8 @@ internal fun rememberExactExpertStudioReceipt(
     val owner = state.owner
     val uid = owner?.expertSubmissionOwner()
     if (profile.design.imageId == null || owner == null || uid == null) return false
-    val valid by key(owner, uid, profile) {
+    val phase = state.studioShares.phase(uid, profile)
+    val valid by key(owner, uid, profile, phase) {
         produceState(false) {
             value = try {
                 val revision = expertLocalRevision(state, profile)
@@ -59,18 +54,23 @@ internal fun StudioCommunityStatus(
     hasExpertReceipt: Boolean
 ) {
     val uid = state.owner?.expertSubmissionOwner() ?: return
-    if (!canRequestStudioStatus(state, profile, hasExpertReceipt)) return
-    StudioCommunityStatusControl(state, profile, uid)
+    val pending = rememberPendingStudioCancellation(state, profile)
+    val review = LocalEditorCommunityIconContext.current.reviewExpert
+    val hasExpertAction = hasExpertReceipt || pending || review != null
+    if (!canRequestStudioStatus(state, profile, hasExpertAction, uid)) return
+    key(state.owner, uid, profile) { StudioCommunityStatusControl(state, profile, uid) }
 }
 
 private fun canRequestStudioStatus(
     state: NativeHostState,
     profile: SavedPointer,
-    hasExpertReceipt: Boolean
+    hasExpertReceipt: Boolean,
+    uid: String
 ): Boolean {
-    val direct = state.firestoreExpertVisibilityEnabled
-    val established = state.recipePublicationOrigin != null
-    return profile.canPublishFromStudio || (hasExpertReceipt && (direct || established))
+    val expertAvailable = state.firestoreExpertVisibilityEnabled ||
+        state.recipePublicationOrigin != null
+    val alreadyStarted = state.studioShares.phase(uid, profile) != null
+    return profile.canPublishFromStudio || (expertAvailable && (hasExpertReceipt || alreadyStarted))
 }
 
 @Composable
@@ -90,93 +90,173 @@ private fun StudioCommunityStatusControl(
     }
     var unavailable by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
     val active = state.studioShares.phase(uid, profile)
-    val label = when {
-        checking -> R.string.studio_community_checking
-        active == StudioSharePhase.Publishing -> R.string.library_community_publishing
-        checked != null -> checked?.label ?: R.string.studio_community_status
-        else -> R.string.studio_community_status
+    val community = LocalEditorCommunityIconContext.current
+    val shared = community.exactAction
+    val label = if (active != StudioSharePhase.Publishing && shared != null) {
+        shared.label
+    } else {
+        studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
     }
-    val issue = statusIssue(state.localShareSaveFailed, unavailable, active)
-    Column {
-        TextButton(
-            enabled = !checking,
-            modifier = Modifier.testTag("studio-community-status"),
-            onClick = {
-                checking = true
-                checked = null
-                unavailable = false
-                scope.launch {
-                    try {
-                        checked = readStudioStatus(context, state, uid, profile)
-                            ?: StudioStatusCheck(R.string.studio_community_not_verified)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        checked = null
-                        unavailable = true
-                    } finally {
-                        checking = false
-                    }
+    val readStatus: () -> Unit = {
+        if (!checking) {
+            checking = true
+            checked = null
+            unavailable = false
+            scope.launch {
+                try {
+                    checked = readStudioStatus(context, state, uid, profile)
+                        ?: StudioStatusCheck(R.string.studio_community_not_verified)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    unavailable = true
+                } finally {
+                    checking = false
                 }
             }
-        ) { Text(stringResource(label)) }
-        StudioExpertVisibilityButton(state, checked?.expert) { changed ->
-            checked = changed?.let { StudioStatusCheck(it.label, it) }
-            unavailable = false
         }
-        issue?.let { Text(stringResource(it), style = MaterialTheme.typography.labelSmall) }
+    }
+    val reviewed = checked?.expert
+    if (active == StudioSharePhase.Publishing) {
+        val cancel = activeShareCancellation(state, owner, uid, profile)
+        CommunityPublicationIcon(label, R.string.ui_cancel, cancel)
+    } else if (shared == null && !checking && reviewed != null) {
+        key(state.owner, reviewed.uid, reviewed.profile) {
+            ExpertEditAction(state, reviewed, label) { changed ->
+                checked = changed?.let { StudioStatusCheck(it.label, it) }
+                unavailable = changed == null
+            }
+        }
+    } else {
+        EditorCommunityStatusAction(label, community, readStatus)
+    }
+}
+
+private fun studioStatusLabel(
+    phase: StudioSharePhase?,
+    checking: Boolean,
+    unavailable: Boolean,
+    checkedLabel: Int?,
+    fallback: Int?
+): Int = when {
+    phase == StudioSharePhase.Publishing -> phase.label
+    checking -> R.string.studio_community_checking
+    unavailable -> R.string.studio_community_status_unavailable
+    else -> checkedLabel ?: phase?.label ?: fallback ?: R.string.studio_community_status
+}
+
+private fun activeShareCancellation(
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession?,
+    uid: String,
+    profile: SavedPointer
+): (() -> Unit)? {
+    val cancel = state.studioShares.cancelBeforeWrite(uid, profile) ?: return null
+    return { if (state.owner === owner && owner?.ownsExpertSlot(uid) == true) cancel() }
+}
+
+@Composable
+internal fun EditorCommunityStatusAction(
+    label: Int,
+    community: EditorCommunityIconContext,
+    readStatus: () -> Unit
+) {
+    val publish = community.publish.takeIf { label == R.string.studio_community_not_on_server }
+    val explicit = community.exactAction?.takeIf {
+        it.label == label && it.actionLabel != null && it.action != null
+    }
+    val review = community.reviewExpert.takeIf { label == R.string.studio_community_status }
+    when {
+        publish != null -> CommunityPublicationIcon(
+            label,
+            R.string.studio_community_publish_action,
+            publish
+        )
+        explicit?.actionLabel == R.string.studio_community_check_status -> CommunityPublicationIcon(
+            label,
+            R.string.studio_community_check_status,
+            explicit.action
+        )
+        explicit != null -> ConfirmedCommunityActionIcon(
+            label,
+            requireNotNull(explicit.actionLabel),
+            explicit.action,
+            explicit.secondaryActionLabel,
+            explicit.secondaryAction
+        )
+        review != null -> CommunityPublicationIcon(
+            label,
+            R.string.library_community_publish,
+            review
+        )
+        else -> CommunityPublicationIcon(label, readStatus)
     }
 }
 
 private data class StudioStatusCheck(val label: Int, val expert: ExpertStudioVisibility? = null)
 
 @Composable
-private fun StudioExpertVisibilityButton(
-    state: NativeHostState,
-    reviewed: ExpertStudioVisibility?,
-    onChange: (ExpertStudioVisibility?) -> Unit
-) {
-    if (reviewed != null) {
-        key(state.owner, reviewed.uid, reviewed.profile) {
-            ExpertEditAction(state, reviewed, onChange)
-        }
-    }
-}
-
-@Composable
 private fun ExpertEditAction(
     state: NativeHostState,
     reviewed: ExpertStudioVisibility,
+    label: Int,
     onChange: (ExpertStudioVisibility?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(reviewed) { mutableStateOf(false) }
     val actionLabel = if (reviewed.hidden) {
-        R.string.expert_individual_republish
+        R.string.studio_community_restore_action
     } else {
-        R.string.expert_individual_hide
+        R.string.studio_community_hide_action
     }
-    TextButton(
-        enabled = !busy,
-        modifier = Modifier.testTag("studio-expert-visibility"),
-        onClick = {
-            if (!busy) {
-                busy = true
-                scope.launch {
-                    try {
-                        onChange(updateExpertStudioVisibility(context, state, reviewed))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        onChange(null)
-                    } finally {
-                        busy = false
-                    }
+    val update: () -> Unit = {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                try {
+                    onChange(updateExpertStudioVisibility(context, state, reviewed))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    onChange(null)
+                } finally {
+                    busy = false
                 }
             }
         }
-    ) { Text(stringResource(actionLabel)) }
+    }
+    ConfirmedCommunityActionIcon(label, actionLabel, update.takeUnless { busy })
+}
+
+@Composable
+internal fun ConfirmedCommunityActionIcon(
+    label: Int,
+    actionLabel: Int,
+    action: (() -> Unit)?,
+    secondaryLabel: Int? = null,
+    secondaryAction: (() -> Unit)? = null
+) {
+    var confirm by remember(label, actionLabel, secondaryLabel) { mutableStateOf<Int?>(null) }
+    CommunityPublicationIcon(
+        label,
+        actionLabel,
+        action?.let { { confirm = actionLabel } },
+        secondaryLabel,
+        secondaryAction?.let { { confirm = secondaryLabel } }
+    )
+    val selectedLabel = confirm
+    val selected = if (selectedLabel == actionLabel) action else secondaryAction
+    if (selectedLabel != null && selected != null) {
+        CommunityEditorConfirmDialog(
+            selectedLabel,
+            onDismiss = { confirm = null },
+            onConfirm = {
+                confirm = null
+                selected()
+            }
+        )
+    }
 }
 
 private suspend fun readStudioStatus(
@@ -189,14 +269,11 @@ private suspend fun readStudioStatus(
         readLinks(context, uid, listOf(profile), state.bridge)[profile.id]
     }
     return if (link != null) {
+        finishPersistedRegularCancellation(context, state, uid, profile, link)
         readLinkedStudioStatus(state, uid, profile, link)?.let { StudioStatusCheck(it) }
     } else if (profile.canPublishFromStudio) {
-        val reviewed = state.bridge.reviewStudioVector(profile) ?: return null
-        if (reviewed.id.isEmpty()) {
-            null
-        } else {
-            StudioStatusCheck(R.string.studio_community_not_published)
-        }
+        // A missing local link is not an authoritative absence from the server.
+        null
     } else {
         readExpertStudioUsingGate(
             enabled = state.firestoreExpertVisibilityEnabled,
@@ -219,24 +296,16 @@ private suspend fun readLinkedStudioStatus(
     link: LocalPublicationLink
 ): Int? {
     val owner = state.owner
-    val row = state.controllers?.ownPublications?.readForLocalLink(link.id)
-    val validOwner = state.owner === owner && owner?.ownsExpertSlot(uid) == true
-    if (row == null || !validOwner) return null
-    return when (link.statusOf(row, state.bridge.reviewStudioVector(profile)?.id.orEmpty())) {
-        PublicationStatus.DRAFT -> R.string.studio_community_not_published
-        PublicationStatus.PUBLISHED -> R.string.library_community_published
-        PublicationStatus.HIDDEN -> R.string.library_community_hidden
-        null -> null
+    val publications = state.controllers?.ownPublications ?: return null
+    val row = publications.readForLocalLink(link.id)
+    return when {
+        state.owner !== owner || owner?.ownsExpertSlot(uid) != true -> null
+        row == null -> R.string.studio_community_not_on_server
+        else -> when (link.statusOf(row, state.bridge.reviewStudioVector(profile)?.id.orEmpty())) {
+            PublicationStatus.DRAFT -> R.string.studio_community_on_server
+            PublicationStatus.PUBLISHED -> R.string.library_community_published
+            PublicationStatus.HIDDEN -> R.string.library_community_hidden
+            null -> null
+        }
     }
-}
-
-private fun statusIssue(
-    localFailure: Boolean,
-    unavailable: Boolean,
-    active: StudioSharePhase?
-): Int? = when {
-    localFailure -> R.string.studio_share_local_error
-    active == StudioSharePhase.Retry || active == StudioSharePhase.Verify -> active?.label
-    unavailable -> R.string.studio_community_status_unavailable
-    else -> null
 }

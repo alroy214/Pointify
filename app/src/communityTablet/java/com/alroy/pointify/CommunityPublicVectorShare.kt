@@ -71,7 +71,12 @@ internal fun publicVectorShareProfile(
 }
 
 @Composable
-internal fun CommunityShareButton(id: String, enabled: Boolean, share: suspend () -> Unit) {
+internal fun CommunityShareButton(
+    id: String,
+    enabled: Boolean,
+    tag: String = "community-card-share-$id",
+    share: suspend () -> Unit
+) {
     var pending by remember(id) { mutableStateOf(false) }
     var failed by remember(id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -97,7 +102,7 @@ internal fun CommunityShareButton(id: String, enabled: Boolean, share: suspend (
             },
             enabled = !pending && enabled,
             contentPadding = PaddingValues(horizontal = 2.dp),
-            modifier = Modifier.testTag("community-card-share-$id").semantics {
+            modifier = Modifier.testTag(tag).semantics {
                 contentDescription =
                     label
             }

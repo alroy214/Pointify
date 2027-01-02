@@ -2,10 +2,12 @@ package com.alroy.pointify.core
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,7 +27,52 @@ class StudioBackupFilesTest {
         val snapshot = sample()
         val decoded = StudioBackupFiles.read(ByteArrayInputStream(encoded(snapshot)))
         assertEquals(snapshot, decoded.metadata)
+        assertEquals(StudioBackups.LEGACY_VERSION, decoded.metadata.version)
+        assertNull(decoded.metadata.saved.single().design.expertRecipe)
         assertArrayEquals(imageBytes, decoded.images.getValue(sourceImage))
+    }
+
+    @Test
+    fun originalExpertRecipeSurvivesArchiveAndRestoredImageRemapping() = runBlocking {
+        val hash = MessageDigest.getInstance("SHA-256").digest(imageBytes)
+            .joinToString("") { "%02x".format(it) }
+        val recipe = RetainedExpertRecipe(sourceImage, hash, 42L, listOf(3L) + List(11) { 0L })
+        val expert = profile.copy(design = profile.design.copy(expertRecipe = recipe))
+        val snapshot = StudioBackups.capture(StudioState(saved = listOf(expert)))
+        val legacyV2 = snapshot.copy(version = StudioBackups.RECIPE_VERSION)
+        val migrated = StudioBackupFiles.read(ByteArrayInputStream(encoded(legacyV2)))
+        assertEquals(recipe, migrated.metadata.saved.single().design.expertRecipe)
+        val restored = StudioBackupFiles.read(ByteArrayInputStream(encoded(snapshot)))
+        assertEquals(StudioBackups.VERSION, restored.metadata.version)
+        assertEquals(recipe, restored.metadata.saved.single().design.expertRecipe)
+        var state = StudioState()
+        restoreStudioBackup(
+            restored,
+            restoreAppearance = false,
+            stageImage = { secondImage },
+            discardImage = { error("Successful restore keeps staged image") },
+            rebindRecipe = { record, _, id ->
+                record.copy(imageId = id, rasterSha256 = "b".repeat(64))
+            },
+            commit = { state = it(state) }
+        )
+        val rebound = recipe.copy(imageId = secondImage, rasterSha256 = "b".repeat(64))
+        assertEquals(rebound, state.saved.single().design.expertRecipe)
+        assertEquals(recipe.rasterSha256, rebound.originalRasterSha256)
+        assertEquals(expert.id, state.saved.single().id)
+    }
+
+    @Test
+    fun mismatchedRasterCannotBeExportedAsAnExpertRecipe() {
+        val recipe = RetainedExpertRecipe(
+            sourceImage,
+            "a".repeat(64),
+            42L,
+            listOf(3L) + List(11) { 0L }
+        )
+        val expert = profile.copy(design = profile.design.copy(expertRecipe = recipe))
+        val snapshot = StudioBackups.capture(StudioState(saved = listOf(expert)))
+        assertThrows(IllegalArgumentException::class.java) { encoded(snapshot) }
     }
 
     @Test

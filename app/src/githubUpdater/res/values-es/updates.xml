@@ -13,6 +13,7 @@
     <string name="updates_no_main_preview">Aún no hay una actualización para la versión de prueba.</string>
     <string name="updates_browser_failed">No hay un navegador disponible para abrir la versión.</string>
     <string name="updates_title">Actualizaciones de la app</string>
+    <string name="updates_system_channel">Actualizaciones del sistema</string>
     <string name="updates_settings_hint">Novedades y cuándo buscar actualizaciones</string>
     <string name="updates_back">Volver a Ajustes</string>
     <string name="updates_channel">Tipo de actualización</string>
@@ -29,7 +30,7 @@
     <string name="updates_notify">Avisarme cuando haya una actualización</string>
     <string name="updates_notify_hint">Una notificación por cada versión nueva y canal.</string>
     <string name="updates_schedule_failed">No se pudieron programar las comprobaciones automáticas. Cambia el ajuste para reintentarlo.</string>
-    <string name="updates_notification_message">Abre Pointify y ve a Ajustes para revisar la actualización.</string>
+    <string name="updates_notification_message">Toca para abrir el actualizador.</string>
     <string name="updates_history">Historial de versiones</string>
     <string name="updates_rate_limited">Ahora no se puede buscar actualizaciones. Inténtalo más tarde.</string>
     <string name="updates_last_check">Última comprobación correcta: %1$s</string>

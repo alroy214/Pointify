@@ -2,4 +2,8 @@
     <string name="community_own_detail_not_published">Sin publicar</string>
     <string name="community_own_detail_publishing">Publicando…</string>
     <string name="community_own_detail_publish">Publicar en la comunidad</string>
+    <string name="community_retry_gallery_sync">Reintentar sincronización</string>
+    <string name="community_gallery_wake_accepted">Solicitud de sincronización recibida</string>
+    <string name="community_gallery_wake_pending">Sincronización pendiente</string>
+    <string name="community_gallery_wake_unknown">No se pudo confirmar la sincronización</string>
 </resources>

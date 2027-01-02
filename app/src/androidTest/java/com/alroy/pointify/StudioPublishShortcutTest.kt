@@ -168,6 +168,13 @@ class StudioPublishShortcutTest {
                     R.string.editor_community_imported_unavailable,
                     communityShareBlocker(false, false, true, false, reloaded.source(copied))
                 )
+                assertEquals(
+                    R.string.editor_community_raster_unavailable,
+                    communityShareBlocker(false, false, true, false, reloaded.source(unclassified))
+                )
+                assertNull(
+                    communityShareBlocker(true, false, true, false, reloaded.source(generated))
+                )
             }
         } finally {
             listOf(generated, copied, unclassified).forEach(images::remove)

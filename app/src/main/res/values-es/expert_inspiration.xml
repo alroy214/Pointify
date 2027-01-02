@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="expert_inspiration_labels">
+        <item>Fuego rojo</item>
+        <item>Hielo azul</item>
+        <item>Hoja verde</item>
+        <item>Estrella blanca</item>
+        <item>Gato negro</item>
+        <item>Flor rosa</item>
+    </string-array>
+    <string-array name="regular_inspiration_labels">
+        <item>Flecha roja</item>
+        <item>Rombo azul</item>
+        <item>Anillo verde</item>
+        <item>Cruz blanca</item>
+        <item>Triángulo morado</item>
+        <item>Punto rojo</item>
+    </string-array>
+</resources>

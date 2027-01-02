@@ -1,5 +1,7 @@
 package com.alroy.pointify.community.firebase
 
+import com.alroy.pointify.community.CatalogCollection
+import com.alroy.pointify.community.CatalogQuery
 import com.alroy.pointify.community.CommunityExpertMedia
 import java.io.ByteArrayOutputStream
 import java.net.URI
@@ -101,6 +103,21 @@ internal class CanonicalExpertPublication(
         require(authenticatedSession().first == uid)
         require(response.keys().asSequence().toSet() == setOf("designId"))
         return response.getString("designId").also { require(it == review.designId) }
+    }
+
+    suspend fun myCatalog(owner: String, cursor: String?): ExpertPublicCatalogPage {
+        val (uid, token) = authenticatedSession()
+        require(uid == owner)
+        val query = CatalogQuery(
+            collection = CatalogCollection.EXPERT,
+            creatorId = owner,
+        )
+        val request = JSONObject().put("limit", 5).apply {
+            cursor?.let { put("cursor", it) }
+        }
+        val response = post("my-catalog", token, request)
+        require(authenticatedSession().first == uid)
+        return HttpsExpertPublicCatalogSource.parsePage(response, query, cursor)
     }
 
     private suspend fun post(operation: String, token: String, request: JSONObject): JSONObject =

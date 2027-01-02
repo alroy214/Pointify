@@ -39,4 +39,19 @@ class RegularFirstPublicationWritesTest {
     fun arbitraryDocumentPathIsNotAValidOperationId() {
         regularFirstPublicationWrites("synthetic_1", "invalid/path", Any())
     }
+    @Test
+    fun onlyCurrentUnpublishedRegularSlotCanCreateReceipt() {
+        fun eligible(id: String = "owner_1", owner: String = "owner", slot: String = "1",
+                     status: String = "draft", image: Boolean = false, previous: Boolean = false) =
+            isFirstRegularPublicationDraft(id, "owner", owner, slot, 1L, image, status, previous)
+        assertTrue(eligible())
+        assertTrue(!eligible(owner = "another"))
+        assertTrue(!eligible(id = "owner_2"))
+        assertTrue(!eligible(id = "owner_01", slot = "01"))
+        assertTrue(!eligible(id = "owner_11", slot = "11"))
+        assertTrue(!eligible(status = "published"))
+        assertTrue(!eligible(status = "hidden"))
+        assertTrue(!eligible(previous = true))
+        assertTrue(!eligible(image = true))
+    }
 }

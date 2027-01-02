@@ -104,8 +104,10 @@ def _records(rows, paths):
     return records
 
 
-def provision(db, uid, created):
+def provision(db, uid, created, *, apply=True):
     """Create one immutable generation only while same-UID cleanup is absent."""
+    if type(apply) is not bool:
+        raise EnrollmentUnavailable
     if type(uid) is not str or _UID.fullmatch(uid) is None or type(created) is not int or created <= 0:
         raise EnrollmentUnavailable
     key = sha256(("pointify-preview-erasure:" + uid).encode()).hexdigest()
@@ -129,12 +131,15 @@ def provision(db, uid, created):
         if current is not None:
             if current.get("createdAtMs") != field:
                 raise EnrollmentUnavailable
-            return  # Existing authoritative generation is never rewritten.
+            return "already-present"  # Existing generation is never rewritten.
+        if not apply:
+            return "missing"
         db.request("commit", {"transaction": txn, "writes": [{
             "update": {"name": generation, "fields": {"createdAtMs": field}},
             "currentDocument": {"exists": False},
         }]})
         committed = True
+        return "created"
     finally:
         if not committed:
             try:

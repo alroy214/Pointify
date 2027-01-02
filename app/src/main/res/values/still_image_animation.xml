@@ -5,4 +5,8 @@
     <string name="active_pointer_animation_notification">Mouse pointer animation</string>
     <string name="still_image_animate_system_hint">Moves the system pointer when you apply the design.</string>
     <string name="still_image_animate_preview_hint">Motion preview only</string>
+    <string name="cursor_motion_slider_off">Off</string>
+    <string name="cursor_motion_slider_while_moving">Animated while moving</string>
+    <string name="cursor_motion_slider_always">Always animated</string>
+    <string name="cursor_motion_control_title">Animation</string>
 </resources>

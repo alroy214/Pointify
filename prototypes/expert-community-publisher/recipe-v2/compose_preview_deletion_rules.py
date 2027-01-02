@@ -17,6 +17,7 @@ FRAGMENTS = (
     "firebase-spark-legacy-expert-observer.rules.inc",
     "firebase-spark-auth-attempt.rules.inc",
     "firebase-spark-runtime-inventory.rules.inc",
+    "firebase-spark-expert-avatar-erasure.rules.inc",
 )
 
 

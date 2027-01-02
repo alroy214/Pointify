@@ -1,0 +1,48 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Isolated debug emulator only. Not production policy, never deploy.
+    function fixtureOwner() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email == 'visibility-owner@pointify-demo.invalid';
+    }
+    function exactOwner(id, row) {
+      return fixtureOwner() && id == request.auth.uid + '_1'
+        && row.ownerUid == request.auth.uid && row.slot == '1';
+    }
+    function regular(row) {
+      return row.version == 1 && row.hasImage == false;
+    }
+    function fixtureHide(before, after) {
+      let proof = after.ownerManualHide;
+      return before.status == 'published' && !('ownerManualHide' in before)
+        && after.status == 'hidden' && proof.keys().hasOnly(['prior','generationMs','incarnation','hiddenAt'])
+        && proof.prior == 'published' && proof.generationMs == null
+        && proof.incarnation == before.createdAt && proof.hiddenAt == request.time;
+    }
+    function fixtureRestore(before, after) {
+      let proof = before.ownerManualHide;
+      return before.status == 'hidden' && !('ownerManualHide' in after)
+        && after.status == 'published' && proof.prior == 'published' && proof.generationMs == null
+        && proof.incarnation == before.createdAt && proof.hiddenAt == before.updatedAt;
+    }
+    match /designs/{id} {
+      allow get: if exactOwner(id, resource.data)
+        || (regular(resource.data) && resource.data.status == 'published');
+      // Repository's bounded owner equality query on this synthetic project.
+      allow list: if fixtureOwner() && resource.data.ownerUid == request.auth.uid
+        && request.query.limit <= 10;
+      // Only the one in-memory test source, created by the verified synthetic owner.
+      allow create: if exactOwner(id, request.resource.data) && regular(request.resource.data)
+        && request.resource.data.status == 'published'
+        && request.resource.data.keys().hasOnly(['ownerUid','slot','version','hasImage','status',
+          'pointer','createdAt','updatedAt','publishedAt'])
+        && request.resource.data.createdAt == request.resource.data.updatedAt
+        && request.resource.data.createdAt == request.resource.data.publishedAt;
+      allow update: if exactOwner(id, resource.data) && regular(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','ownerManualHide'])
+        && request.resource.data.updatedAt == request.time
+        && (fixtureHide(resource.data, request.resource.data) || fixtureRestore(resource.data, request.resource.data));
+    }
+  }
+}

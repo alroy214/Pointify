@@ -12,6 +12,18 @@ internal object UpdateNotificationPolicy {
             isNewerRelease(installed, it, installedOfficialPreviewCode)
     }
 
+    // Foreground checks do not opt into the legacy periodic job or notification permission.
+    fun foregroundRelease(
+        requested: UpdatePreferences,
+        current: UpdatePreferences,
+        installed: StableReleaseVersion?,
+        latest: AppRelease?,
+        installedOfficialPreviewCode: Long? = null
+    ): AppRelease? = latest?.takeIf {
+        current.isCurrentSource(requested) &&
+            isNewerRelease(installed, it, installedOfficialPreviewCode)
+    }
+
     private fun isNewerRelease(
         installed: StableReleaseVersion?,
         latest: AppRelease,

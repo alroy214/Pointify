@@ -8,6 +8,7 @@ import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.tasks.await
@@ -54,6 +55,12 @@ class FirebasePreviewBackup internal constructor(
             null
         }
     }
+
+    /** Service status only: no message, document path, identity or data is returned. */
+    fun statusCode(error: Exception): String? = generateSequence<Throwable>(error) { it.cause }
+        .take(MAX_STATUS_CAUSE_DEPTH)
+        .filterIsInstance<FirebaseFirestoreException>()
+        .firstOrNull()?.code?.name
 
     private fun uid(identity: VerifiedCommunityBackupIdentity): String {
         check(isCurrent(identity)) { "Account changed" }
@@ -191,6 +198,8 @@ internal enum class FirebaseBackupLeaf(val path: String, val schema: Long) {
     Current("current", 1L),
     Named("named", 2L)
 }
+
+private const val MAX_STATUS_CAUSE_DEPTH = 8
 
 const val MAX_CLOUD_BACKUP_BYTES = 768 * 1024
 

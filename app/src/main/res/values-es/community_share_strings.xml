@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="editor_share_to_community">Compartir en la comunidad</string>
-    <string name="community_share_publishing">Publicando en la comunidad…</string>
+    <string name="editor_share_to_community">Publicar cursor</string>
+    <string name="community_share_publishing">Subiendo cursor a la comunidad...</string>
     <string name="community_retry_action">Reintentar</string>
-    <string name="community_share_needs_verified_account">Inicia sesión con una cuenta verificada para compartir en la comunidad.</string>
+    <string name="community_share_needs_verified_account">Inicia sesión para compartir en la comunidad</string>
 </resources>

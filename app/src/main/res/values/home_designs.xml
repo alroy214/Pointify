@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_home_designs_show_all">Show all designs (%1$d)</string>
+    <string name="ui_home_designs_show_less">Show less</string>
+    <string name="ui_home_designs_newest_first">Newest first ↓</string>
+    <string name="ui_home_designs_oldest_first">Oldest first ↑</string>
+</resources>

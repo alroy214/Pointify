@@ -6,12 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -21,10 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -40,26 +37,55 @@ internal fun CommunityCreatorCreations(
     state: CommunityModerationUi,
     controller: CommunityModerationController,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
+    detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     val author = requireNotNull(state.creator)
-    var selection by rememberSaveable(author.id) { mutableStateOf<String?>(null) }
-    val item = state.creations.firstOrNull { it.id == selection }
-    val back: () -> Unit = { if (selection != null) selection = null else controller.dismiss() }
-    CommunityCreatorProfilePage(back = back) {
+    val list = rememberLazyListState()
+    val item = state.creations.singleOrNull { it.id == state.selectedCreationId && it.creatorId == author.id }
+    val back: () -> Unit = { if (state.selectedCreationId != null) controller.closeCreation() else controller.dismiss() }
+    CommunityCreatorProfilePage(back = back, showTitle = item == null) {
         if (item != null) {
-            Text(communityDesignTitle(item), style = MaterialTheme.typography.headlineSmall)
-            preview?.invoke(item, Modifier.fillMaxWidth().height(240.dp))
+            val social = state.creationSocial?.takeIf { it.designId == item.id }
+            CommunityDesignDetails(
+                GalleryState(designs = listOf(item), selectedDesignId = item.id),
+                onBack = controller::closeCreation,
+                onReport = { controller.chooseReport(ReportTarget(it)) },
+                preview = { design, modifier -> preview?.invoke(design, modifier) },
+                onViewCreator = { controller.closeCreation() },
+                creator = author,
+                allowReport = state.canIgnore,
+                hasRatingAction = social != null,
+                showInlineBack = false,
+                socialContent = { design ->
+                    if (state.creationActionFailed) TextButton(onClick = controller::retryCreationSocial) {
+                        Text(stringResource(R.string.community_retry))
+                    }
+                    val favorite = detailFavorite?.let { action -> @Composable { action(design) } }
+                    val share = detailShare?.let { action -> @Composable { action(design) } }
+                    if (social != null) {
+                        CommunityStarPanel(social, controller::starCreation, controller::reactCreation,
+                            favorite = favorite, share = share)
+                    } else {
+                        CommunityCursorActions(favorite, share) {}
+                    }
+                },
+            )
         } else {
             CommunityCreatorProfile(author, state.ignored, state.canIgnore,
                 controller::setIgnored, preview = preview)
-            CreatorDesignList(state, preview, { selection = it }, controller::loadCreations)
+            CreatorDesignList(state, preview, controller::selectCreation, controller::loadCreations, list)
         }
     }
 }
 
 /** One profile surface for creator entry points; callers supply only verified public sections. */
 @Composable
-internal fun CommunityCreatorProfilePage(back: () -> Unit, content: @Composable () -> Unit) {
+internal fun CommunityCreatorProfilePage(
+    back: () -> Unit,
+    showTitle: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     Dialog(
         onDismissRequest = back,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -74,7 +100,7 @@ internal fun CommunityCreatorProfilePage(back: () -> Unit, content: @Composable 
                                 contentDescription = stringResource(R.string.community_creator_back)
                             )
                         }
-                        Text(
+                        if (showTitle) Text(
                             stringResource(R.string.community_creator_public_designs),
                             style = MaterialTheme.typography.titleLarge,
                         )
@@ -92,8 +118,9 @@ private fun CreatorDesignList(
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
     onSelect: (String) -> Unit,
     onLoadMore: () -> Unit,
+    list: LazyListState,
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(state.creations, key = { it.id }) { design ->
             Card(onClick = { onSelect(design.id) }, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,

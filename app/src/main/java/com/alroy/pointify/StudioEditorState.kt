@@ -6,6 +6,8 @@ import com.alroy.pointify.core.DEFAULT_MICRO_POINTER_SIZE
 import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
+import com.alroy.pointify.core.RETAINED_EXPERT_TOKEN_COUNT
+import com.alroy.pointify.core.RetainedExpertRecipe
 import com.alroy.pointify.core.Shape
 import com.alroy.pointify.core.StudioState
 
@@ -97,12 +99,16 @@ internal class StudioEditorState(initial: StudioState) {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 5
+        private const val SCHEMA_VERSION = 6
+        private const val RECIPE_FREE_SCHEMA_VERSION = 5
         private const val AXIS_SCHEMA_VERSION = 4
         private const val LEGACY_SCHEMA_VERSION = 3
         private const val LEGACY_DESIGN_FIELDS = 9
+        private const val IMAGE_ID_FIELD = LEGACY_DESIGN_FIELDS - 1
         private const val AXIS_DESIGN_FIELDS = LEGACY_DESIGN_FIELDS + 5
-        private const val DESIGN_FIELDS = AXIS_DESIGN_FIELDS + 3
+        private const val RECIPE_FREE_DESIGN_FIELDS = AXIS_DESIGN_FIELDS + 3
+        private const val RECIPE_FIELDS = 4 + RETAINED_EXPERT_TOKEN_COUNT
+        private const val DESIGN_FIELDS = RECIPE_FREE_DESIGN_FIELDS + RECIPE_FIELDS
         private const val UNSET_OPTIONAL_VALUE = -1f
         private const val PROFILE_FIELDS = 1 + 3 * DESIGN_FIELDS
         private const val BASE_FIELDS = PROFILE_FIELDS + 4
@@ -118,7 +124,34 @@ internal class StudioEditorState(initial: StudioState) {
             design.defaultScale, design.externalScaleOverride ?: UNSET_OPTIONAL_VALUE,
             design.microPointerStyle.name, design.microPointerSavedShape?.name.orEmpty(),
             design.microPointerSize
-        )
+        ) + encodeRecipe(design.expertRecipe)
+
+        private fun encodeRecipe(recipe: RetainedExpertRecipe?): List<Any> = if (recipe == null) {
+            listOf("", "", "", -1L) + List(RETAINED_EXPERT_TOKEN_COUNT) { 0L }
+        } else {
+            listOf(recipe.imageId, recipe.rasterSha256, recipe.originalRasterSha256, recipe.seed) +
+                recipe.tokens
+        }
+
+        private fun decodeRecipe(
+            values: List<Any>,
+            offset: Int,
+            imageId: String?
+        ): RetainedExpertRecipe? {
+            val recipeImage = values[offset] as String
+            val digest = values[offset + 1] as String
+            val original = values[offset + 2] as String
+            val seed = values[offset + 3] as Long
+            val tokens = List(RETAINED_EXPERT_TOKEN_COUNT) { values[offset + 4 + it] as Long }
+            if (recipeImage.isEmpty()) {
+                require(
+                    digest.isEmpty() && original.isEmpty() && seed == -1L && tokens.all { it == 0L }
+                )
+                return null
+            }
+            require(recipeImage == imageId)
+            return RetainedExpertRecipe(recipeImage, digest, seed, tokens, original)
+        }
 
         private fun decode(values: List<Any>, offset: Int): PointerDesign = PointerDesign(
             shape = Shape.valueOf(values[offset] as String),
@@ -129,7 +162,7 @@ internal class StudioEditorState(initial: StudioState) {
             opacity = values[offset + 5] as Float,
             hotspotX = values[offset + 6] as Float,
             hotspotY = values[offset + 7] as Float,
-            imageId = (values[offset + 8] as String).ifEmpty { null },
+            imageId = (values[offset + IMAGE_ID_FIELD] as String).ifEmpty { null },
             microPointer = values[offset + LEGACY_DESIGN_FIELDS] as Boolean,
             microPointerX = decodeMiniAxis(values[offset + LEGACY_DESIGN_FIELDS + 1]),
             microPointerY = decodeMiniAxis(values[offset + LEGACY_DESIGN_FIELDS + 2]),
@@ -142,7 +175,12 @@ internal class StudioEditorState(initial: StudioState) {
             microPointerSavedShape = Shape.entries.firstOrNull {
                 it.name == values[offset + AXIS_DESIGN_FIELDS + 1]
             },
-            microPointerSize = values[offset + AXIS_DESIGN_FIELDS + 2] as Float
+            microPointerSize = values[offset + AXIS_DESIGN_FIELDS + 2] as Float,
+            expertRecipe = decodeRecipe(
+                values,
+                offset + RECIPE_FREE_DESIGN_FIELDS,
+                (values[offset + IMAGE_ID_FIELD] as String).ifEmpty { null }
+            )
         ).validated()
 
         private fun decodeMiniAxis(value: Any): Float? {
@@ -170,18 +208,22 @@ internal class StudioEditorState(initial: StudioState) {
             } else {
                 emptyList()
             }
-            val defaultRenderingFields =
+            val defaultRenderingFields = if (fields < RECIPE_FREE_DESIGN_FIELDS) {
                 axisDefaults + listOf(MicroPointerStyle.Arrow.name, "", DEFAULT_MICRO_POINTER_SIZE)
+            } else {
+                emptyList()
+            }
+            val newFields = defaultRenderingFields + encodeRecipe(null)
             return buildList {
                 add(SCHEMA_VERSION)
                 values.subList(1, oldProfiles).chunked(fields).forEach { designFields ->
                     addAll(designFields)
-                    addAll(defaultRenderingFields)
+                    addAll(newFields)
                 }
                 addAll(values.subList(oldProfiles, oldBase))
                 if (values.size > oldBase) {
                     addAll(values.subList(oldBase, values.size))
-                    addAll(defaultRenderingFields)
+                    addAll(newFields)
                 }
             }
         }
@@ -211,10 +253,27 @@ internal class StudioEditorState(initial: StudioState) {
         private fun normalizeSnapshot(snapshot: List<Any>): List<Any>? =
             when (snapshot.firstOrNull()) {
                 SCHEMA_VERSION -> snapshot
+                RECIPE_FREE_SCHEMA_VERSION -> upgradeLegacySnapshot(
+                    snapshot,
+                    RECIPE_FREE_DESIGN_FIELDS
+                )
                 AXIS_SCHEMA_VERSION -> upgradeLegacySnapshot(snapshot, AXIS_DESIGN_FIELDS)
                 LEGACY_SCHEMA_VERSION -> upgradeLegacySnapshot(snapshot, LEGACY_DESIGN_FIELDS)
                 else -> null
             }
+
+        private fun requireImagesExist(
+            designs: List<PointerDesign>,
+            imageExists: (String) -> Boolean
+        ) {
+            require(
+                designs.all { design ->
+                    design.imageId?.let {
+                        it.length <= MAX_ID_LENGTH && imageExists(it)
+                    } != false
+                }
+            )
+        }
 
         private fun restoreSnapshot(
             snapshot: List<Any>,
@@ -227,16 +286,24 @@ internal class StudioEditorState(initial: StudioState) {
                 null
             } else {
                 runCatching {
-                    val home = decode(values, 1)
-                    val candidate = decode(values, 1 + DESIGN_FIELDS)
-                    val saved = decode(values, 1 + 2 * DESIGN_FIELDS)
+                    val legacy = snapshot.firstOrNull() != SCHEMA_VERSION
+                    val decodedHome = decode(values, 1)
+                    val decodedCandidate = decode(values, 1 + DESIGN_FIELDS)
+                    val decodedSaved = decode(values, 1 + 2 * DESIGN_FIELDS)
                     val homeId = (values[1 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
                     val activeId = (values[2 + 3 * DESIGN_FIELDS] as String).ifEmpty {
                         null
                     }
                     // Persisted data wins if a save, apply or reset completed
                     // after the saved-state snapshot. Never resurrect deleted images.
-                    require(home == persisted.draft && homeId == persisted.activeProfileId)
+                    require(homeId == persisted.activeProfileId)
+                    val persistedHome = if (legacy) {
+                        persisted.draft.copy(expertRecipe = null)
+                    } else {
+                        persisted.draft
+                    }
+                    require(decodedHome == persistedHome)
+                    val home = if (legacy) persisted.draft else decodedHome
                     require(
                         listOfNotNull(homeId, activeId).all {
                             it.length <= MAX_ID_LENGTH
@@ -250,17 +317,17 @@ internal class StudioEditorState(initial: StudioState) {
                             currentProfile != null &&
                                 values.size == BASE_FIELDS + DESIGN_FIELDS
                         )
-                        require(currentProfile.design == decode(values, BASE_FIELDS))
-                    }
-                    require(
-                        listOf(home, candidate, saved).all { design ->
-                            design.imageId?.let {
-                                it.length <= MAX_ID_LENGTH &&
-                                    imageExists(it)
-                            } !=
-                                false
+                        val profileDesign = if (legacy) {
+                            currentProfile.design.copy(expertRecipe = null)
+                        } else {
+                            currentProfile.design
                         }
-                    )
+                        require(profileDesign == decode(values, BASE_FIELDS))
+                    }
+                    val canonical = listOfNotNull(home, currentProfile?.design)
+                    val candidate = restoreRecipe(decodedCandidate, canonical, legacy)
+                    val saved = restoreRecipe(decodedSaved, canonical, legacy)
+                    requireImagesExist(listOf(home, candidate, saved), imageExists)
                     StudioEditorState(
                         StudioState(draft = home, activeProfileId = homeId)
                     ).apply {
@@ -274,4 +341,18 @@ internal class StudioEditorState(initial: StudioState) {
             }
         }
     }
+}
+
+// Older snapshots omitted recipe provenance. Recover only an exact canonical local
+// design match, never infer provenance from an image ID or a title.
+private fun restoreRecipe(
+    design: PointerDesign,
+    canonical: List<PointerDesign>,
+    legacy: Boolean
+): PointerDesign {
+    if (!legacy) return design
+    val matches = canonical.filter {
+        it.copy(expertRecipe = null) == design
+    }.distinct()
+    return matches.singleOrNull() ?: design
 }

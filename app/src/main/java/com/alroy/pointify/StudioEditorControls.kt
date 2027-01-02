@@ -40,6 +40,8 @@ import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.Shape as PointerShape
 import com.alroy.pointify.core.StudioState
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val HOTSPOT_MARKER = Color(0xffd23b57)
@@ -88,7 +90,8 @@ internal fun EditorControls(
                     stringResource(R.string.ui_outline_width),
                     d.strokeDp,
                     PointerLimits.STROKE,
-                    SliderValueFormat.OutlineDp
+                    SliderValueFormat.OutlineDp,
+                    snapToDisplay = true
                 ) {
                     onEdit(d.copy(strokeDp = it))
                 }
@@ -112,7 +115,8 @@ private fun EditorSizeVisibility(d: PointerDesign, onEdit: (PointerDesign) -> Un
             stringResource(R.string.ui_size),
             d.baseSizeDp,
             d.baseSizeRange,
-            SliderValueFormat.SizeDp
+            SliderValueFormat.SizeDp,
+            snapToDisplay = true
         ) {
             onEdit(d.withBaseSizeDp(it))
         }
@@ -120,7 +124,8 @@ private fun EditorSizeVisibility(d: PointerDesign, onEdit: (PointerDesign) -> Un
             stringResource(R.string.ui_transparency),
             (1f - d.opacity) * PointerLimits.PERCENT,
             PointerLimits.TRANSPARENCY_PERCENT,
-            SliderValueFormat.Percent
+            SliderValueFormat.Percent,
+            snapToDisplay = true
         ) {
             onEdit(
                 d.copy(
@@ -134,6 +139,23 @@ private fun EditorSizeVisibility(d: PointerDesign, onEdit: (PointerDesign) -> Un
 
 internal enum class SliderValueFormat { SizeDp, OutlineDp, Percent }
 
+/** Quantize only explicit edits, without changing existing or imported recipes. */
+internal fun editorSliderSelection(
+    raw: Float,
+    range: ClosedFloatingPointRange<Float>,
+    format: SliderValueFormat
+): Float {
+    val precision = if (format == SliderValueFormat.OutlineDp) 10f else 1f
+    val first = ceil(range.start * precision).toInt()
+    val last = floor(range.endInclusive * precision).toInt()
+    val bounded = if (raw.isFinite()) raw.coerceIn(range) else range.start
+    return if (first <= last) {
+        (bounded * precision).roundToInt().coerceIn(first, last) / precision
+    } else {
+        bounded
+    }
+}
+
 @Composable
 internal fun ValueSlider(
     label: String,
@@ -141,6 +163,7 @@ internal fun ValueSlider(
     range: ClosedFloatingPointRange<Float>,
     format: SliderValueFormat,
     physicalCoordinates: Boolean = false,
+    snapToDisplay: Boolean = false,
     change: (Float) -> Unit
 ) {
     val display = when (format) {
@@ -167,7 +190,9 @@ internal fun ValueSlider(
     ) {
         Slider(
             value = value,
-            onValueChange = change,
+            onValueChange = { raw ->
+                change(if (snapToDisplay) editorSliderSelection(raw, range, format) else raw)
+            },
             valueRange = range,
             modifier = Modifier.semantics { contentDescription = label }
         )
@@ -236,7 +261,8 @@ internal fun ValueSlider(
             d.clickX * PointerLimits.PERCENT,
             PointerLimits.HOTSPOT_PERCENT,
             SliderValueFormat.Percent,
-            physicalCoordinates = true
+            physicalCoordinates = true,
+            snapToDisplay = true
         ) {
             onEdit(
                 d.withClickX(it / PointerLimits.PERCENT)
@@ -247,7 +273,8 @@ internal fun ValueSlider(
             d.clickY * PointerLimits.PERCENT,
             PointerLimits.HOTSPOT_PERCENT,
             SliderValueFormat.Percent,
-            physicalCoordinates = d.microPointer
+            physicalCoordinates = d.microPointer,
+            snapToDisplay = true
         ) {
             onEdit(
                 d.withClickY(it / PointerLimits.PERCENT)

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -51,62 +50,93 @@ fun CommunityDesignDetails(
     showInlineBack: Boolean = true
 ) {
     val design = selectedDesign(state)
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (showInlineBack) {
-            TextButton(onClick = onBack) {
-                Text(stringResource(R.string.community_back))
-            }
+    val back = onBack.takeIf { showInlineBack }
+    if (design == null || state.loadState != GalleryLoadState.Ready) {
+        CommunityDetailPage(null, back, artwork = {}, modifier = modifier)
+        return
+    }
+    val trial = LocalCommunityCursorTrial.current?.invoke(design)
+    val motion = LocalCommunityMotionPreview.current
+    val renderPreview: @Composable (Modifier) -> Unit = { previewModifier ->
+        CommunityPreviewFrame(trial?.hoverModifier ?: Modifier) {
+            preview(design, previewModifier)
         }
-        if (design == null || state.loadState != GalleryLoadState.Ready) {
-            Text(stringResource(R.string.community_design_unavailable))
+    }
+    CommunityDetailPage(
+        title = communityDesignTitle(design),
+        onBack = back,
+        artwork = {
+            if (motion == null) renderPreview(Modifier.fillMaxSize()) else motion(design, renderPreview)
+        },
+        modifier = modifier,
+        creator = { DesignCreatorRow(design, creator, onViewCreator, preview) },
+        options = if (allowReport) {
+            { DesignOptions(design.id, onReport) }
         } else {
-            val trial = LocalCommunityCursorTrial.current?.invoke(design)
-            val motion = LocalCommunityMotionPreview.current
-            val previewFrame = if (motion ==
-                null
-            ) {
-                Modifier.height(200.dp)
-            } else {
-                Modifier.heightIn(min = 200.dp)
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth().then(previewFrame),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Box(
-                    Modifier.fillMaxSize().then(trial?.hoverModifier ?: Modifier),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (motion == null) {
-                        preview(design, Modifier.fillMaxSize())
-                    } else {
-                        motion(design) { modifier -> preview(design, modifier) }
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    communityDesignTitle(design),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                if (allowReport) DesignOptions(design.id, onReport)
-            }
-            DesignCreatorRow(design, creator, onViewCreator, preview)
+            null
+        },
+        metadata = {
             Text(stringResource(design.category.labelResource()))
             if (!hasRatingAction) {
                 Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
             }
             if (design.description.isNotBlank()) Text(design.description)
             trial?.controls?.invoke()
-            socialContent(design)
+        },
+        actions = { socialContent(design) },
+    )
+}
+
+/** Layout shared by independently verified Regular and Expert media adapters. */
+@Composable
+fun CommunityDetailPage(
+    title: String?,
+    onBack: (() -> Unit)?,
+    artwork: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    creator: (@Composable () -> Unit)? = null,
+    options: (@Composable () -> Unit)? = null,
+    metadata: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit = {},
+) {
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+            .testTag("community-detail-page"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (onBack != null) {
+            TextButton(onClick = onBack) {
+                Text(stringResource(R.string.community_back))
+            }
         }
+        if (title == null) {
+            Text(stringResource(R.string.community_design_unavailable))
+        } else {
+            artwork()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                options?.invoke()
+            }
+            creator?.invoke()
+            metadata()
+            actions()
+        }
+    }
+}
+
+@Composable
+fun CommunityPreviewFrame(hoverModifier: Modifier, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().height(200.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        )
+    ) {
+        Box(
+            Modifier.fillMaxSize().then(hoverModifier),
+            contentAlignment = Alignment.Center
+        ) { content() }
     }
 }
 
@@ -120,24 +150,36 @@ private fun DesignCreatorRow(
     val matching = profile?.takeIf { it.id == design.creatorId }
     val name = publicCreatorDescription(matching?.displayName)
         .ifBlank { communityCreatorDescription(design) }
-    val openLabel = stringResource(R.string.community_creator_open_creations)
     val openCreator = onViewCreator?.takeIf { design.creatorId.isNotBlank() }
-    val action = if (openCreator == null) {
+    CommunityDetailCreatorLine(
+        name = name,
+        onOpen = openCreator?.let { open -> { open(design.creatorId) } },
+        avatar = { CommunityAvatarIcon(matching?.avatar ?: CommunityAvatar(), preview, Modifier.size(40.dp)) },
+    )
+}
+
+/** A creator label only becomes a link when the adapter supplies a verified internal route. */
+@Composable
+fun CommunityDetailCreatorLine(
+    name: String,
+    onOpen: (() -> Unit)? = null,
+    avatar: (@Composable () -> Unit)? = null,
+) {
+    val openLabel = stringResource(R.string.community_creator_open_creations)
+    val action = if (onOpen == null) {
         Modifier
     } else {
-        Modifier.clickable(onClickLabel = openLabel) { openCreator(design.creatorId) }
+        Modifier.clickable(onClickLabel = openLabel, onClick = onOpen)
     }
     Row(
-        Modifier.fillMaxWidth().testTag(
-            "community-detail-creator"
-        ).then(action).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().testTag("community-detail-creator").then(action).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CommunityAvatarIcon(matching?.avatar ?: CommunityAvatar(), preview, Modifier.size(40.dp))
+        avatar?.invoke()
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
-            if (openCreator != null) Text(openLabel, style = MaterialTheme.typography.bodySmall)
+            if (onOpen != null) Text(openLabel, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

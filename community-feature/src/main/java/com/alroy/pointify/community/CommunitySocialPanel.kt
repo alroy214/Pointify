@@ -123,16 +123,18 @@ internal fun CommunityStarPanel(
 fun CommunityCursorActions(
     favorite: (@Composable () -> Unit)?,
     share: (@Composable () -> Unit)?,
-    star: @Composable () -> Unit,
+    star: (@Composable () -> Unit)?,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         if (favorite != null) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { favorite() }
         }
-        if (favorite != null || share != null) {
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { star() }
-        } else {
-            star()
+        if (star != null) {
+            if (favorite != null || share != null) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { star() }
+            } else {
+                star()
+            }
         }
         if (share != null) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { share() }

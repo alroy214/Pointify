@@ -7,12 +7,12 @@ import android.net.NetworkCapabilities
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.OwnPublication
 import com.alroy.pointify.community.OwnPublicationsController
@@ -25,6 +25,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 private const val LINK_PREFS = "owned_publication_links"
+private val publicationPendingLock = Any()
 private fun linkKey(uid: String, localId: String) = "$uid:$localId"
 
 internal fun savePublishedLibraryLink(
@@ -49,7 +50,7 @@ internal fun linkedLibraryLabels(
     profiles: List<SavedPointer>
 ): Map<String, Int> {
     val owner = state.owner
-    val account = owner?.account?.state?.collectAsState()?.value
+    val account = owner?.account?.state?.collectAsStateWithLifecycle()?.value
     val uid = if (account != null && !account.busy) owner?.expertSubmissionOwner() else null
     val controller = state.controllers?.ownPublications
     val labels = if (uid != null && controller != null) {
@@ -74,24 +75,39 @@ private fun LinkedLibraryLabelsForOwner(
     reachable: Boolean
 ): Map<String, Int> {
     val context = LocalContext.current
-    var links by remember(context, uid, profiles) {
-        mutableStateOf<Map<String, LocalPublicationLink>>(emptyMap())
+    var verified by remember(context, uid) {
+        mutableStateOf(emptyMap<String, SavedPointer>() to emptyMap<String, LocalPublicationLink>())
     }
     val linkRevision = state.libraryLinkRevision
     LaunchedEffect(context, uid, profiles, linkRevision) {
-        links = withContext(Dispatchers.IO) { readLinks(context, uid, profiles, state.bridge) }
-    }
-    val snapshot by controller.state.collectAsState()
-    var refreshed by remember(uid, controller, reachable, links) { mutableStateOf(false) }
-    LaunchedEffect(uid, controller, reachable, links) {
-        if (reachable && links.isNotEmpty()) {
-            controller.publicationsChanged()
-            refreshed = true
+        verified = withContext(Dispatchers.IO) {
+            profiles.associateBy { it.id } to readLinks(context, uid, profiles, state.bridge)
         }
     }
-    val confirmed = refreshed && reachable && snapshot.loaded
-    val ready = confirmed && !snapshot.busy && snapshot.failure == null
-    return if (ready) publicationLabels(links, snapshot.items) else emptyMap()
+    val snapshot by controller.state.collectAsStateWithLifecycle()
+    val links = verified.second
+    var hasConnected by remember(uid, controller) { mutableStateOf(false) }
+    var wasReachable by remember(uid, controller) { mutableStateOf(false) }
+    LaunchedEffect(uid, controller, reachable, links.isNotEmpty(), state.librarySurfaceVisible) {
+        if (!reachable) wasReachable = false
+        if (state.librarySurfaceVisible && reachable && links.isNotEmpty()) {
+            if (hasConnected && !wasReachable) {
+                controller.publicationsChanged()
+            } else {
+                controller.ensureLoaded()
+            }
+            hasConnected = true
+            wasReachable = true
+        }
+    }
+    // The existing exact publication callbacks reconcile the controller after a mutation.
+    // Keep unchanged local labels while that read is pending; never show another owner or old revision.
+    val currentProfiles = profiles.associateBy { it.id }
+    val matching = links.filterKeys { localId ->
+        currentProfiles[localId]?.let { it == verified.first[localId] } == true
+    }
+    val ready = reachable && snapshot.loaded && snapshot.failure == null
+    return if (ready) publicationLabels(matching, snapshot.items) else emptyMap()
 }
 
 private fun publicationLabels(
@@ -124,15 +140,33 @@ internal fun readLinks(
     }.toMap()
 }
 
-internal fun hasKnownPublishedLink(
+internal fun readStoredPublicationLink(
     context: Context,
     uid: String,
-    localId: String,
-    revision: String
-): Boolean {
-    val prefs = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)
-    return prefs.getString(linkKey(uid, localId), null)?.let(::decodeLink)?.revision == revision
+    localId: String
+): StoredPublicationLink {
+    val raw = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)
+        .getString(linkKey(uid, localId), null)
+    return when {
+        raw == null -> StoredPublicationLink.Missing
+        raw == "pending" -> StoredPublicationLink.Pending
+        else -> decodeLink(raw)?.let { StoredPublicationLink.Known(it) }
+            ?: StoredPublicationLink.Unverifiable
+    }
 }
+
+internal fun markStudioPublicationPending(context: Context, uid: String, localId: String) {
+    // Check and reserve atomically by stable saved ID before any possible network mutation.
+    synchronized(publicationPendingLock) {
+        val prefs = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)
+        val key = linkKey(uid, localId)
+        check(!prefs.contains(key)) { "Verify the existing publication first" }
+        check(prefs.edit().putString(key, "pending").commit())
+    }
+}
+
+internal fun hasStoredPublicationLink(context: Context, uid: String, localId: String): Boolean =
+    readStoredPublicationLink(context, uid, localId) != StoredPublicationLink.Missing
 
 private fun decodeLink(raw: String): LocalPublicationLink? = try {
     val json = JSONObject(raw)

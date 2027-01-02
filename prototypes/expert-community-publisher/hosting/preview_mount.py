@@ -16,6 +16,7 @@ MAX_REPLY = 360_000
 ROUTES = (
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/(?:dispatch|dispatch-exact-v1)")),
     ("generation", "POST", re.compile(r"account/generation")),
+    ("gallery-erasure", "POST", re.compile(r"account/erasure/gallery-retirement")),
     ("regular-replacement", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:replacement-status|replace)")),
     ("regular-finalize", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)")),
     ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
@@ -106,15 +107,34 @@ def trusted_worker_bearer(raw):
 
 
 def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credential=None,
-                     regular_gallery_event_sender=None, expert_gallery_event_sender=None):
+                     regular_gallery_event_sender=None, expert_gallery_event_sender=None, firebase_direct=False):
     from pointify_recipe_worker import PreviewFirestore, create_wsgi
     from protected_primary import preview_primary_bridge
     from publication_gateway import make_publication_wsgi
     from trusted_dispatch import DISPATCH, make_dispatch_wsgi
 
+    if type(firebase_direct) is not bool:
+        raise ValueError("invalid direct Regular flag")
+    if firebase_direct and (role != "backup" or not enabled()
+            or expert_gallery_event_sender is not None
+            or regular_gallery_event_sender is not None
+            or regular_gallery_credential is not None
+            or os.getenv("POINTIFY_RENDER_DIRECT_REGULAR_GALLERY") != "1"
+            or os.getenv("RENDER") != "true"
+            or os.getenv("RENDER_SERVICE_ID") != "srv-dcdmtdnlot8c73926ue0"
+            or os.getenv("RENDER_EXTERNAL_URL") != "https://pointify-expert-preview-backup.onrender.com"
+            or os.getenv("POINTIFY_REGULAR_FINALIZE_ENABLED") != "1"):
+        raise ValueError("direct Regular gate not reviewed")
     db = PreviewFirestore(oauth_token)
-    publication = (make_publication_wsgi(db, project_token, post_commit_dispatch=expert_gallery_event_sender)
-                   if expert_gallery_event_sender is not None else make_publication_wsgi(db, project_token))
+    if firebase_direct:
+        publication = make_publication_wsgi(
+            db, project_token, creator_enrollment=True, direct_credit_projection=True,
+            direct_expert_image_projection=True,
+        )
+    elif expert_gallery_event_sender is not None:
+        publication = make_publication_wsgi(db, project_token, post_commit_dispatch=expert_gallery_event_sender)
+    else:
+        publication = make_publication_wsgi(db, project_token)
     generation = None
     if (role == "backup" and enabled()
             and os.getenv("POINTIFY_PREVIEW_GENERATION_ENROLLMENT") == "1"):
@@ -125,19 +145,41 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
             pass  # Misconfiguration leaves only this route off.
         else:
             generation = make_enrollment(db, preview_claims, lookup)
+    gallery_erasure = None
+    if firebase_direct and os.getenv("POINTIFY_RENDER_GALLERY_ERASURE_RETIREMENT_V1") == "1":
+        from time import monotonic
+        from firestore_server import Firestore
+        from generation_enrollment import EnrollmentUnavailable, account_lookup
+        from native_gallery_erasure import make_native_gallery_erasure_wsgi
+        try:
+            lookup = account_lookup(os.getenv("POINTIFY_PREVIEW_AUTH_LOOKUP_KEY"))
+        except EnrollmentUnavailable:
+            pass
+        else:
+            def erasure_db(uid):
+                return Firestore(PROJECT, oauth_token=oauth_token, gallery_erasure_uid=uid,
+                                 gallery_erasure_deadline=monotonic()+40)
+            gallery_erasure = make_native_gallery_erasure_wsgi(erasure_db, preview_claims, lookup, enabled=True)
     regular = None
     if role == "backup" and enabled() and os.getenv("POINTIFY_REGULAR_FINALIZE_ENABLED") == "1":
         from firestore_server import Firestore
         from regular_publication_mount import make_regular_wsgi, staged_renderer
         renderer = staged_renderer(os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"))
         if renderer is not None:
-            regular_dispatch = regular_gallery_event_sender
-            if regular_dispatch is None and regular_gallery_credential is not None:
-                from regular_gallery_dispatch import make_regular_gallery_dispatch
-                regular_dispatch = make_regular_gallery_dispatch(regular_gallery_credential)
-            regular_options = {"post_commit_dispatch": regular_dispatch}
-            if os.getenv("POINTIFY_PREVIEW_REGULAR_REPLACEMENT") == "1" and regular_dispatch is not None:
-                regular_options["replacement_enabled"] = True
+            if firebase_direct:
+                # The native Regular finalize/reconcile lane now admits exactly
+                # verified public content directly, never dispatches a GitHub event.
+                regular_options = {"firebase_direct": True, "creator_enrollment": True}
+                if os.getenv("POINTIFY_PREVIEW_REGULAR_REPLACEMENT") == "1":
+                    regular_options["replacement_enabled"] = True
+            else:
+                regular_dispatch = regular_gallery_event_sender
+                if regular_dispatch is None and regular_gallery_credential is not None:
+                    from regular_gallery_dispatch import make_regular_gallery_dispatch
+                    regular_dispatch = make_regular_gallery_dispatch(regular_gallery_credential)
+                regular_options = {"post_commit_dispatch": regular_dispatch}
+                if os.getenv("POINTIFY_PREVIEW_REGULAR_REPLACEMENT") == "1" and regular_dispatch is not None:
+                    regular_options["replacement_enabled"] = True
             regular = make_regular_wsgi(Firestore(PROJECT, oauth_token=oauth_token), preview_claims,
                                         renderer, **regular_options)
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
@@ -156,6 +198,11 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
                                   primary_bridge=preview_primary_bridge() if role == "backup" else None)
 
     def app(env, start):
+        if env.get("PATH_INFO") == BASE + "account/erasure/gallery-retirement":
+            if gallery_erasure is None:
+                start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
+                return [b""]
+            return gallery_erasure(env,start)
         if env.get("PATH_INFO") == BASE + "account/generation":
             if generation is None:
                 start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])

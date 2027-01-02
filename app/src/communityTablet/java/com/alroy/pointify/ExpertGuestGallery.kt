@@ -88,12 +88,18 @@ internal interface ExpertGuestSource {
         creator: ExpertSourceCreator,
         refresh: Boolean
     ): CanonicalExpertShareProof? = null
+    fun websiteShareWitness(record: ExpertGuestRecipe): WebsiteExpertShareWitness? = null
+    suspend fun websiteShareLink(
+        record: ExpertGuestRecipe,
+        witness: WebsiteExpertShareWitness
+    ): String? = null
+
     fun publicMediaLink(record: ExpertGuestRecipe): String
 }
 
 private class HostedExpertGuestSource(private val client: ExpertRecipePublicationClient) :
     ExpertGuestSource {
-    override val canShare = true
+    override val canShare = false
     override suspend fun recent() = client.recent()
     override suspend fun guest(record: ExpertGuestRecipe) = client.guest(record)
     override fun publicMediaLink(record: ExpertGuestRecipe) = client.publicMediaLink(record)
@@ -104,6 +110,40 @@ internal abstract class FirestoreExpertCreatorSource : ExpertGuestSource {
     protected abstract val active: Map<ExpertGuestRecipe, String>
     protected abstract val creatorMemo: ExpertCreatorProofMemo?
     private val shareReader by lazy { CanonicalExpertShareReader() }
+
+    protected open fun websiteShareCandidateCurrent(
+        record: ExpertGuestRecipe,
+        revision: Long
+    ): Boolean = creatorProofCurrent(record, revision)
+
+    override fun websiteShareWitness(record: ExpertGuestRecipe): WebsiteExpertShareWitness? {
+        val revision = creatorProofRevision
+        if (!websiteShareCandidateCurrent(record, revision)) return null
+        val opaque = active[record] ?: return null
+        return WebsiteExpertShareWitness(
+            opaque,
+            revision,
+            record.id,
+            record.mime,
+            record.digest,
+            record.hotspotX,
+            record.hotspotY,
+            record.publicTitle
+        ).takeIf { it.valid() }
+    }
+
+    override suspend fun websiteShareLink(
+        record: ExpertGuestRecipe,
+        witness: WebsiteExpertShareWitness
+    ): String? = exactWebsiteExpertShare(
+        witness,
+        { websiteShareWitness(record) },
+        { readExpertGuestPng(witness.opaqueId, record) },
+        { bytes ->
+            withContext(Dispatchers.Default) { decodeGuestThumbnail(bytes).recycle() }
+            true
+        }
+    )
 
     override suspend fun creatorProof(record: ExpertGuestRecipe): ExpertCreatorReceipt? {
         val expected = creatorProofRevision
@@ -243,6 +283,13 @@ internal class FirestoreExpertGuestSource(
     override fun creatorProofCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
         creatorForegroundActive && creatorSnapshotValid && creatorProofRevision == revision &&
             record in active
+
+    // Only for explicit website share: keep the exact previously verified opaque mapping
+    // available during a failed/in-flight catalog reconciliation. This is NOT proof that
+    // it is still public: websiteShareLink re-reads that exact Firestore document and full
+    // recipe before any URL is sent. No fallback to a title, digest or catalog refresh.
+    override fun websiteShareCandidateCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
+        creatorForegroundActive && creatorProofRevision == revision && record in active
 
     override suspend fun recent(): List<ExpertGuestRecipe> = recentIf(accept = { true })
 
@@ -686,10 +733,9 @@ private fun GuestPngCard(
         creatorAvailability = creator.availability,
         thumbnail = thumbnail,
         open = open,
-        share = share ?: rememberCanonicalExpertShare(
+        share = share ?: rememberWebsiteExpertShare(
             thumbnails,
             item,
-            creator.proof,
             visible && thumbnail?.isSuccess == true
         ),
         favorite = favorites.action(item, thumbnails),

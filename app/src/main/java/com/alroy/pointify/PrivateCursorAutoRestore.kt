@@ -171,7 +171,9 @@ internal class AccountCopyActions(
     val changed: Set<String> = emptySet(),
     val missing: Set<String> = emptySet(),
     val canRemoveDevice: Boolean = false,
-    val canRemoveAccount: Boolean = false
+    val canRemoveAccount: Boolean = false,
+    val checking: Boolean = false,
+    val recheck: () -> Unit = {}
 ) {
     fun canRemove(row: AccountCopyRow): Boolean =
         canRemoveAccount || (canRemoveDevice && row.key in local)
@@ -196,7 +198,11 @@ private fun AccountCopyChooser(
     }
     var selected by remember(restored) { mutableStateOf(emptySet<String>()) }
     var removal by remember(restored) { mutableStateOf<List<AccountCopyRow>>(emptyList()) }
-    val presence = rememberAccountCopyPresence(restored, archive, rows, state, operations)
+    var checkRequest by remember(restored) { mutableStateOf(0) }
+    val observation = rememberAccountCopyPresence(
+        restored, archive, rows, state, operations, checkRequest
+    )
+    val presence = observation.presence
     val work = AccountCopyWork(restored, operations, executor, feedback)
     val actions = AccountCopyActions(
         selected,
@@ -217,7 +223,9 @@ private fun AccountCopyChooser(
         changed = presence.changed,
         missing = presence.missing,
         canRemoveDevice = restored.canRemoveDevice,
-        canRemoveAccount = restored.canRemoveAccount
+        canRemoveAccount = restored.canRemoveAccount,
+        checking = observation.checking,
+        recheck = { checkRequest++ }
     )
     AccountDesignList(archive, rows, actions, dismiss, feedback.message)
     if (removal.isNotEmpty()) {
@@ -240,31 +248,40 @@ private fun AccountCopyChooser(
     }
 }
 
+private data class AccountPresenceObservation(
+    val presence: AccountDesignPresence,
+    val checking: Boolean
+)
+
 @Composable
 private fun rememberAccountCopyPresence(
     restored: PrivateCursorAutoRestore,
     archive: StudioBackupArchive,
     rows: List<AccountCopyRow>,
     state: StudioState?,
-    operations: StudioBackupOperations
-): AccountDesignPresence {
-    // Clear stale display proof immediately on archive/device state change.
-    // Compare only the already authorized in-memory archive, off the UI thread.
-    var presence by remember(restored, archive, rows, state) {
-        mutableStateOf(accountCopyPresence(rows, null))
+    operations: StudioBackupOperations,
+    checkRequest: Int
+): AccountPresenceObservation {
+    // A real snapshot change or explicit recheck starts a fresh read of local image proof.
+    // Never poll, fetch the account again, or retain stale presence while checking.
+    var observation by remember(restored, archive, rows, state, checkRequest) {
+        mutableStateOf(AccountPresenceObservation(accountCopyPresence(rows, null), true))
     }
-    LaunchedEffect(restored, archive, rows, state) {
+    LaunchedEffect(restored, archive, rows, state, checkRequest) {
         val observed = state ?: return@LaunchedEffect
-        presence = withContext(Dispatchers.IO) {
-            if (!restored.authorized()) {
-                accountCopyPresence(rows, null)
-            } else {
-                accountCopyPresence(rows, observed, operations.accountContentComparator(archive))
-                    .takeIf { restored.authorized() } ?: accountCopyPresence(rows, null)
+        val presence = withContext(Dispatchers.IO) {
+            recoverOperation(onFailure = { accountCopyPresence(rows, null) }) {
+                if (!restored.authorized()) {
+                    accountCopyPresence(rows, null)
+                } else {
+                    accountCopyPresence(rows, observed, operations.accountContentComparator(archive))
+                        .takeIf { restored.authorized() } ?: accountCopyPresence(rows, null)
+                }
             }
         }
+        observation = AccountPresenceObservation(presence, false)
     }
-    return presence
+    return observation
 }
 
 private class AccountCopyWork(

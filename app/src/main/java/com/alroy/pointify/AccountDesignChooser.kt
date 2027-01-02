@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -63,26 +65,33 @@ internal fun AccountDesignList(
                 ) {
                     items(rows, key = { it.key }) { AccountDesignRow(archive, it, actions) }
                 }
-                if (selected.isNotEmpty()) AccountBulkActions(selected, actions)
                 feedback?.let { BackupResultStatus(it) }
                 if (actions.enabled && !actions.canRemoveAccount && !actions.canRemoveDevice) {
                     Text(stringResource(R.string.account_design_remove_unavailable))
                 }
             }
         },
-        confirmButton = {
+        // Keep selected actions outside the scrollable list so the next action is visible.
+        dismissButton = {
             TextButton(onClick = dismiss) { Text(stringResource(R.string.account_design_close)) }
-        }
+        },
+        confirmButton = { AccountBulkActions(selected, actions) }
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountBulkActions(selected: List<AccountCopyRow>, actions: AccountCopyActions) {
     val downloads = selected.filter { it.key in actions.missing }
-    Row {
+    FlowRow(horizontalArrangement = Arrangement.End) {
         if (downloads.isNotEmpty()) {
             TextButton(enabled = actions.enabled, onClick = { actions.download(downloads) }) {
                 Text(stringResource(R.string.account_design_download_selected))
+            }
+        }
+        if (selected.any { it.key in actions.unresolved }) {
+            TextButton(enabled = actions.enabled && !actions.checking, onClick = actions.recheck) {
+                Text(stringResource(R.string.account_design_recheck))
             }
         }
         if (selected.any(actions::canRemove)) {
@@ -146,6 +155,13 @@ private fun AccountDownloadOrStatus(row: AccountCopyRow, actions: AccountCopyAct
             Modifier.size(48.dp).semantics { contentDescription = label },
             contentAlignment = Alignment.Center
         ) { Text("✓", color = MaterialTheme.colorScheme.primary) }
+    } else if (row.key in actions.unresolved && !actions.checking) {
+        val label = stringResource(R.string.account_design_recheck_row, row.pointer.name)
+        IconButton(
+            onClick = actions.recheck,
+            enabled = actions.enabled,
+            modifier = Modifier.semantics { contentDescription = label }
+        ) { ActionGlyph(StudioGlyph.Reset) }
     } else if (row.key !in actions.missing) {
         val label = if (row.key in actions.changed) {
             stringResource(
@@ -156,7 +172,10 @@ private fun AccountDownloadOrStatus(row: AccountCopyRow, actions: AccountCopyAct
                 }
             )
         } else {
-            stringResource(R.string.account_design_device_unknown)
+            stringResource(
+                if (actions.checking) R.string.account_design_checking
+                else R.string.account_design_device_unknown
+            )
         }
         Box(
             Modifier.size(48.dp).semantics { contentDescription = label },
@@ -181,6 +200,7 @@ private fun accountPresenceLabel(row: AccountCopyRow, actions: AccountCopyAction
             R.string.account_design_device_changed
         row.key in actions.changed -> R.string.account_design_similar_changed
         row.key in actions.missing -> R.string.account_design_not_on_device
+        actions.checking -> R.string.account_design_checking
         else -> R.string.account_design_device_unknown
     }
     return stringResource(R.string.account_design_presence, stringResource(device))

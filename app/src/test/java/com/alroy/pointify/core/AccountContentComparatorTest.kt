@@ -47,9 +47,17 @@ class AccountContentComparatorTest {
         )
         assertEquals(AccountContentPresence.Unknown, status(StudioState(), archive = emptyMap()))
         assertEquals(
-            AccountContentPresence.Unknown,
+            AccountContentPresence.Identical,
             status(StudioState(saved = listOf(local, local.copy(id = "duplicate"))))
         )
+        // One actual exact match proves presence even if another plausible image is unreadable.
+        val unreadable = local.copy(id = "unreadable", design = local.design.copy(imageId = id))
+        assertEquals(
+            AccountContentPresence.Identical,
+            status(StudioState(saved = listOf(local, unreadable)))
+        )
+        // But no account provenance is inferred from those matches.
+        assertEquals(null, StudioState(saved = listOf(local, unreadable)).linkedAccountCopy("key"))
         assertEquals(
             AccountContentPresence.Unknown,
             status(StudioState(accountDesignCopies = mapOf("key" to "gone|")))

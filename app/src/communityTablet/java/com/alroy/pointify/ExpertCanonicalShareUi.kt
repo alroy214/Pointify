@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -12,7 +13,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -155,4 +159,60 @@ private fun rememberCanonicalShareProof(
         }
     }
     return proof
+}
+
+private fun showWebsiteShareUnavailable(context: Context) {
+    Toast.makeText(context, R.string.community_share_current_failed, Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+internal fun rememberWebsiteExpertShare(
+    thumbnails: ExpertGuestThumbnails,
+    record: ExpertGuestRecipe,
+    visible: Boolean,
+    dispatch: (Context, String) -> Unit = ::launchCanonicalExpertShare,
+    unavailable: (Context) -> Unit = ::showWebsiteShareUnavailable
+): (() -> Unit)? {
+    if (record.mime != "image/png") return null
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val latestVisible by rememberUpdatedState(visible)
+    val latestSource by rememberUpdatedState(thumbnails)
+    val alive = remember(thumbnails, record) { AtomicBoolean(false) }
+    DisposableEffect(alive) {
+        alive.set(true)
+        onDispose { alive.set(false) }
+    }
+    var busy by remember(thumbnails, record) { mutableStateOf(false) }
+
+    fun currentUi(): Boolean =
+        alive.get() && latestVisible && latestSource === thumbnails &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    // The button is always present for PNG cards. Acquire an exact candidate on tap,
+    // not during layout or creator lookup. Only the subsequent Firestore read proves it.
+    return share@{
+        if (busy || !currentUi()) return@share
+        val expected = thumbnails.websiteShareWitness(record) ?: run {
+            unavailable(context)
+            return@share
+        }
+        busy = true
+        scope.launch {
+            try {
+                val link = guestRead { thumbnails.websiteShareLink(record, expected) }.getOrNull()
+                currentCoroutineContext().ensureActive()
+                if (!currentUi()) return@launch
+                val same = thumbnails.websiteShareWitness(record) == expected
+                if (same && link != null && link == websiteExpertShareUrl(expected)) {
+                    dispatch(context, link)
+                } else {
+                    unavailable(context)
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
 }

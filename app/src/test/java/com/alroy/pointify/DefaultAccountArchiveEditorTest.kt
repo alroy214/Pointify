@@ -126,8 +126,10 @@ class DefaultAccountArchiveEditorTest {
             AccountContentComparator(fixture.archive.images, { fixture.imageBytes }, { it })
         val presence = accountCopyPresence(rows, state, comparator)
         assertEquals(setOf(first.key), presence.local)
-        assertEquals(setOf(first.key), presence.exact)
-        assertEquals(setOf(second.key), presence.unresolved)
+        assertEquals(setOf(first.key, second.key), presence.exact)
+        assertTrue(presence.unresolved.isEmpty())
+        // Multiple byte-proven equivalent local designs still give no removal provenance.
+        assertEquals(setOf(first.key), presence.local)
         assertEquals(
             setOf(first.key, second.key),
             accountCopyPresence(rows, StudioState(), comparator).missing

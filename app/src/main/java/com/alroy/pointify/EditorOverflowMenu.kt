@@ -153,11 +153,7 @@ internal fun EditorShareMenu(
             DropdownMenuItem(
                 text = {
                     Column {
-                        val hint = when (val status = communityStatus ?: communityBlocker) {
-                            R.string.library_community_share_verify ->
-                                R.string.editor_community_hint_unknown
-                            else -> status
-                        }
+                        val hint = communityStatus ?: communityBlocker
                         val showStatus = shareToCommunity == null && communityStatus != null
                         val title = communityActionLabel ?: if (showStatus) {
                             hint ?: R.string.editor_share_to_community

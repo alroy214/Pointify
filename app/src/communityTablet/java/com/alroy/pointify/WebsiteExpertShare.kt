@@ -80,10 +80,8 @@ internal class WebsiteExpertShareAccess(
     fun witness(record: ExpertGuestRecipe): WebsiteExpertShareWitness? =
         source.websiteShareWitness(record)
 
-    suspend fun link(
-        record: ExpertGuestRecipe,
-        witness: WebsiteExpertShareWitness
-    ): String? = checks.withPermit { source.websiteShareLink(record, witness) }
+    suspend fun link(record: ExpertGuestRecipe, witness: WebsiteExpertShareWitness): String? =
+        checks.withPermit { source.websiteShareLink(record, witness) }
 }
 
 internal fun ExpertGuestThumbnails.websiteShareWitness(

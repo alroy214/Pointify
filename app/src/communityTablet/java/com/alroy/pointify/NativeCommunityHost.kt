@@ -106,7 +106,10 @@ private fun ProvideCommunityStudioLocals(
         LocalStudioCommunityStatus provides
             { profile, expert -> StudioCommunityStatus(state, profile, expert) },
         LocalStudioEditorCommunityState provides { profile, exact ->
-            editorVectorCommunityState(state, profile, exact)
+            val uid = state.owner?.expertSubmissionOwner()
+            // Root upload progress wins over a screen-local status lookup on every entry.
+            activeStudioUploadState(state.studioShares.phase(uid, profile), uid)
+                ?: editorVectorCommunityState(state, profile, exact)
                 ?: editorExpertCommunityState(state, profile, exact)
         },
         LocalPublishedLibraryResolver provides { profiles ->

@@ -112,11 +112,11 @@ private fun startVectorShare(
             state.requireShareOwner(owner, uid)
         }
         state.requireShareOwner(owner, uid)
-        if (published.incarnation != null) {
-            confirmed = published
-            savePublishedLibraryLink(context, uid, request.profile.id, source.id, published)
-            state.libraryLinkRevision += 1
-        }
+        check(owner.shareOwnerGeneration(uid) == generation)
+        checkNotNull(published.incarnation) { "Verify the exact publication receipt" }
+        confirmed = published
+        savePublishedLibraryLink(context, uid, request.profile.id, source.id, published)
+        state.libraryLinkRevision += 1
     }
 }
 

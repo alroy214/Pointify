@@ -17,6 +17,13 @@ internal enum class StudioSharePhase(val label: Int) {
     Hidden(R.string.library_community_hidden)
 }
 
+internal fun activeStudioUploadState(
+    phase: StudioSharePhase?,
+    owner: String?
+): StudioEditorCommunityState? = StudioEditorCommunityState(
+    R.string.library_community_publishing
+).takeIf { owner != null && phase == StudioSharePhase.Publishing }
+
 internal class StudioBackgroundShares {
     private data class Key(val uid: String?, val profile: SavedPointer)
     private val phases = mutableStateMapOf<Key, StudioSharePhase>()
@@ -52,8 +59,12 @@ internal class StudioBackgroundShares {
     }
 
     fun cancel() {
+        val cancelled = jobs.values.toList()
         attempts.clear()
-        jobs.values.toList().forEach { it.cancel() }
+        jobs.clear()
+        phases.clear()
+        retries.clear()
+        cancelled.forEach { it.cancel() }
     }
 
     fun start(
@@ -75,6 +86,7 @@ internal class StudioBackgroundShares {
             try {
                 send(attempt::beforeWrite)
                 when {
+                    attempts[key] !== attempt -> Unit
                     attempt.userCancelled -> phases.remove(key)
                     attempt.remoteCancelled -> finishCancel(key, attempt)
                     else -> phases[key] = StudioSharePhase.Published
@@ -89,11 +101,12 @@ internal class StudioBackgroundShares {
                     start(scope, uid, profile, onRemoteCancel, finishRemoteCancel, send)
                 }
             } finally {
-                jobs.remove(key)
-                // A processing pop-up may have captured Cancel before the late ACK.
-                // Retain only this exact latest receipt; no fresh published Cancel is offered.
-                if (phases[key] != StudioSharePhase.Published || !attempt.canCancel) {
-                    attempts.remove(key)
+                if (attempts[key] === attempt) {
+                    jobs.remove(key)
+                    // A captured Cancel may settle only this exact latest receipt.
+                    if (phases[key] != StudioSharePhase.Published || !attempt.canCancel) {
+                        attempts.remove(key)
+                    }
                 }
             }
         }
@@ -106,23 +119,24 @@ internal class StudioBackgroundShares {
             try {
                 finishCancel(key, attempt)
             } catch (e: CancellationException) {
-                phases[key] = StudioSharePhase.Verify
+                if (attempts[key] === attempt) phases[key] = StudioSharePhase.Verify
                 throw e
             } catch (_: Exception) {
-                phases[key] = StudioSharePhase.Verify
+                if (attempts[key] === attempt) phases[key] = StudioSharePhase.Verify
             } finally {
-                jobs.remove(key)
-                attempts.remove(key)
+                if (attempts[key] === attempt) {
+                    jobs.remove(key)
+                    attempts.remove(key)
+                }
             }
         }
         if (job.isActive) jobs[key] = job
     }
 
     private suspend fun finishCancel(key: Key, attempt: StudioShareAttempt) {
-        phases[key] = if (attempt.finishRemote()) {
-            StudioSharePhase.Hidden
-        } else {
-            StudioSharePhase.Verify
+        val hidden = attempt.finishRemote()
+        if (attempts[key] === attempt) {
+            phases[key] = if (hidden) StudioSharePhase.Hidden else StudioSharePhase.Verify
         }
     }
 
@@ -130,6 +144,7 @@ internal class StudioBackgroundShares {
         Key(uid, if (profile.design.imageId == null) profile else profile.copy(name = ""))
 
     private fun failed(key: Key, attempt: StudioShareAttempt, retry: () -> Unit) {
+        if (attempts[key] !== attempt) return
         if (attempt.userCancelled) {
             phases.remove(key)
         } else {

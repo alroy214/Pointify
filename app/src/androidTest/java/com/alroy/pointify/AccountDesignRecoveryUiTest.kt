@@ -54,8 +54,16 @@ class AccountDesignRecoveryUiTest {
                             select = {},
                             download = { items -> requests.addAll(items.map { it.key }) },
                             remove = { error("No removal authority") },
-                            unresolved = if (verifiedMissing.value) emptySet() else setOf(selected.key),
-                            missing = if (verifiedMissing.value) setOf(selected.key) else emptySet(),
+                            unresolved = if (verifiedMissing.value) {
+                                emptySet()
+                            } else {
+                                setOf(selected.key)
+                            },
+                            missing = if (verifiedMissing.value) {
+                                setOf(selected.key)
+                            } else {
+                                emptySet()
+                            },
                             recheck = { verifiedMissing.value = true }
                         ),
                         dismiss = {}

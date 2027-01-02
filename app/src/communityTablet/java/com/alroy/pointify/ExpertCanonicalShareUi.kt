@@ -186,9 +186,8 @@ internal fun rememberWebsiteExpertShare(
     }
     var busy by remember(thumbnails, record) { mutableStateOf(false) }
 
-    fun currentUi(): Boolean =
-        alive.get() && latestVisible && latestSource === thumbnails &&
-            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    fun currentUi(): Boolean = alive.get() && latestVisible && latestSource === thumbnails &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     // The button is always present for PNG cards. Acquire an exact candidate on tap,
     // not during layout or creator lookup. Only the subsequent Firestore read proves it.

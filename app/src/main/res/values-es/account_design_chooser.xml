@@ -17,4 +17,7 @@
     <string name="account_design_remove_failed">La cuenta cambió o no se pudo verificar la eliminación. Actualiza e inténtalo de nuevo.</string>
     <string name="account_design_equivalent">Mismo diseño en el dispositivo</string>
     <string name="account_design_similar_changed">Diseño similar distinto; revisar en el dispositivo</string>
+    <string name="account_design_recheck">Comprobar dispositivo</string>
+    <string name="account_design_recheck_row">Comprobar %1$s en este dispositivo</string>
+    <string name="account_design_checking">Comprobando dispositivo…</string>
 </resources>

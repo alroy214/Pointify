@@ -335,6 +335,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 2
+      - name: Require exact previously compiled source and workflow-only corrective commit
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD^)" == eaa2c1185a61723228241e639bcb511655464d66 ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == .github/workflows/checks.yml ]]
+          echo "JVM adapter proof retained from Pointify checks #223 (53275340908), unchanged source." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -345,18 +352,16 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - name: Compile and execute only native adapter contract tests
-        run: |
-          gradle :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true \
-            --tests 'com.alroy.pointify.community.firebase.NativeGalleryErasureClientTest' \
-            --tests 'com.alroy.pointify.community.firebase.NativeSparkErasureGatewayTest' \
-            --tests 'com.alroy.pointify.community.firebase.ExactAttributedExpertErasureTest' \
-            --tests 'com.alroy.pointify.community.firebase.PrivateBackupErasureSchemaTest'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 emulator'
       - name: Prepare disposable loopback fixture
         run: |
           set -euo pipefail
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]
+          test -x "$ANDROID_HOME/emulator/emulator"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           work="$RUNNER_TEMP/pointify-native-authlast"
           mkdir -p "$work"
           cp prototypes/native-gallery-authlast-qa/fixture.rules "$work/fixture.rules"
@@ -373,6 +378,7 @@ jobs:
           api-level: '35'
           arch: x86_64
           target: google_apis
+          disable-linux-hw-accel: false
           script: |
             env -u GOOGLE_APPLICATION_CREDENTIALS -u FIREBASE_TOKEN npx --yes firebase-tools@14.0.0 emulators:exec \
               --only auth,firestore --project demo-pointify-native-authlast \

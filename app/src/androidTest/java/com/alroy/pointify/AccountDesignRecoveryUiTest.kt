@@ -111,4 +111,54 @@ class AccountDesignRecoveryUiTest {
         compose.onNodeWithText(context.getString(R.string.account_design_remove_selected))
             .assertDoesNotExist()
     }
+
+    @Test
+    fun equivalentNamedSelectionRequiresAccountConfirmationAndNeverOffersDeviceErase() {
+        val row = rows.first()
+        val removing = mutableStateOf<List<AccountCopyRow>>(emptyList())
+        val committed = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    AccountDesignList(
+                        archive,
+                        listOf(row),
+                        AccountCopyActions(
+                            selected = setOf(row.key),
+                            local = emptySet(),
+                            exact = setOf(row.key),
+                            enabled = true,
+                            select = {},
+                            download = { error("Equivalent must not duplicate") },
+                            remove = { removing.value = it },
+                            canRemoveDevice = true,
+                            canRemoveAccount = true
+                        ),
+                        dismiss = {}
+                    )
+                    if (removing.value.isNotEmpty()) {
+                        AccountRemovalDialog(
+                            selection = removing.value,
+                            local = emptySet(),
+                            enabled = true,
+                            canRemoveDevice = true,
+                            canRemoveAccount = true,
+                            dismiss = { removing.value = emptyList() },
+                            removeDevice = { error("Equivalent has no local linkage") },
+                            removeAccount = { committed.addAll(it.map(AccountCopyRow::key)) }
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription(context.getString(R.string.account_design_equivalent))
+            .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.account_design_download_selected)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.account_design_remove_selected)).performClick()
+        compose.onNodeWithText(context.getString(R.string.account_design_remove_account_confirm)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.account_design_remove_device)).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(emptyList<String>(), committed) }
+        compose.onNodeWithText(context.getString(R.string.account_design_remove_account)).performClick()
+        compose.runOnIdle { assertEquals(listOf(row.key), committed) }
+    }
 }

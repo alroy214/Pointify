@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from PIL import Image
 from firestore_claim import claim_render
-from firestore_server import Timestamp, native_erasure_operation_path, native_erasure_row_is_absent
+from firestore_server import Timestamp, native_erasure_operation_path, native_erasure_row_is_absent, native_erasure_writer_paths
 from pointify_recipe_worker import _finish
 from publication_gateway import Denied, _publish
 from test_expert_account_visibility import MemoryFirestore
@@ -20,9 +20,10 @@ NOW = datetime(2026, 12, 14, 16, 0, tzinfo=timezone.utc)
 
 
 class NativeWriterFenceTest(unittest.TestCase):
+    fence_index = 0
     def setUp(self):
         self.db = MemoryFirestore()
-        self.marker = "/".join(native_erasure_operation_path(UID))
+        self.marker = "/".join(native_erasure_writer_paths(UID)[self.fence_index])
         self.db.rows[self.marker] = dict(state="requested")
 
     def test_queued_and_claimed_quota_writes_stop_at_exact_owner(self):
@@ -73,3 +74,15 @@ class NativeWriterFenceTest(unittest.TestCase):
                           [{"missing":self.marker},{"found":{"name":self.marker}}]):
             self.assertFalse(native_erasure_row_is_absent(malformed, self.marker))
         self.assertTrue(native_erasure_row_is_absent([{"missing":self.marker}], self.marker))
+
+
+class UpperOperationFenceTest(NativeWriterFenceTest):
+    fence_index = 1
+
+
+class LowerOwnerFenceTest(NativeWriterFenceTest):
+    fence_index = 2
+
+
+class UpperOwnerFenceTest(NativeWriterFenceTest):
+    fence_index = 3

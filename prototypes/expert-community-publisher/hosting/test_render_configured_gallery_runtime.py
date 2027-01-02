@@ -256,3 +256,53 @@ class ConfiguredRenderGalleryTest(TestCase):
                 self.assertEqual(self.request(app, runtime.CREATOR_REGULAR_RECOVERY_ASSET), expected)
                 adc.assert_not_called()
                 firestore.assert_not_called()
+
+    def test_regular_creator_share_requires_its_own_exact_preview_gate(self):
+        def worker(_, start):
+            start("200 OK", [])
+            return [b"ok"]
+
+        alias, item, digest, date = "a"*32, "b"*32, "c"*64, "2026-12-20T00:00:01Z"
+        regular = f"/api/expert/v2/creator/{alias}/regular/share-v1/{item}/{digest}/{date}"
+        expert = f"/api/expert/v2/creator/source/expert/share-v1/{'d'*64}/{digest}"
+        existing = SERVICE | {runtime._CREATOR_GUEST_RUNTIME: "1", runtime._EXPERT_CREATOR_SOURCE_ALIAS: "1"}
+        flag = runtime._REGULAR_CREATOR_SHARE
+        optin = existing | {flag: "1"}
+        for env, allowed, existing_expert in (
+            (existing, False, True),
+            (existing | {flag: "true"}, False, True),
+            (existing | {flag: "0"}, False, True),
+            (optin, True, True),
+            (optin | {runtime._EXPERT_CREATOR_SOURCE_ALIAS: "0"}, False, False),
+            (optin | {runtime._CREATOR_GUEST_RUNTIME: "0"}, False, False),
+            (optin | {"RENDER_SERVICE_ID": "srv-other"}, False, False),
+            (optin | {"RENDER_EXTERNAL_URL": "https://other.invalid"}, False, False),
+            (optin | {"GOOGLE_CLOUD_PROJECT": "other"}, False, False),
+            (optin | {"FIRESTORE_EMULATOR_HOST": "localhost:8080"}, False, False),
+            (optin | {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099"}, False, False),
+            (optin | {"POINTIFY_V2_PUBLICATION_API": "0"}, False, False),
+            ({key: value for key, value in optin.items() if key != "RENDER"}, False, False),
+        ):
+            with (
+                self.subTest(allowed=allowed, existing_expert=existing_expert),
+                patch.dict(os.environ, env, clear=True),
+                patch("render_wsgi.staged_worker", return_value=worker),
+                patch("preview_mount.adc_supplier") as adc,
+                patch("firestore_server.Firestore") as db,
+                patch("creator_portfolio_guest.read_regular_creator_share", return_value=({"schema": 1}, [])) as read,
+                patch("creator_portfolio_guest.read_expert_creator_source_alias", return_value=({"schema": 1}, [])) as expert_read,
+            ):
+                app = runtime.create_app()
+                self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
+                self.assertEqual(self.request(app, regular, "GET"), "200 OK" if allowed else "404 Not Found")
+                self.assertEqual(db.call_count, int(allowed))
+                self.assertEqual(read.call_count, int(allowed))
+                if allowed:
+                    self.assertEqual(read.call_args.args, (db.return_value, alias, item, digest, date))
+                self.assertEqual(self.request(app, regular, "POST"), "404 Not Found")
+                self.assertEqual(db.call_count, int(allowed))
+                self.assertEqual(read.call_count, int(allowed))
+                self.assertEqual(self.request(app, expert, "GET"), "200 OK" if existing_expert else "404 Not Found")
+                self.assertEqual(expert_read.call_count, int(existing_expert))
+                self.assertEqual(db.call_count, int(allowed) + int(existing_expert))
+                adc.assert_not_called()

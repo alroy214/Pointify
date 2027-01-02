@@ -6,7 +6,7 @@ from hmac import compare_digest
 import json
 import re
 
-from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
+from firestore_server import Timestamp, decode_fields, fields, native_erasure_writer_paths, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
 
 ID = r"[0-9a-f]{64}"
@@ -32,18 +32,22 @@ class Conflict(Exception):
     pass
 
 
+class GalleryProjectionPending(Exception):
+    pass
+
+
 def _read(db, paths, transaction=None, *, mask=None, native_writer_uid=None):
     names = [db.path(path) for path in paths]
-    erasure = db.path("/".join(native_erasure_operation_path(native_writer_uid))) if native_writer_uid is not None else None
-    if erasure is not None and transaction is None:
+    erasures = [db.path("/".join(path)) for path in native_erasure_writer_paths(native_writer_uid)] if native_writer_uid is not None else []
+    if erasures and transaction is None:
         raise Denied()
-    body = {"documents": names + ([erasure] if erasure is not None else [])}
+    body = {"documents": names + erasures}
     if transaction is not None:
         body["transaction"] = transaction
     if mask is not None:
         body["mask"] = {"fieldPaths": mask}
     rows = db.request("batchGet", body)
-    if erasure is not None and not native_erasure_row_is_absent(rows, erasure):
+    if erasures and not all(native_erasure_row_is_absent(rows, name) for name in erasures):
         raise Denied()
     observed = {
         row["found"]["name"]: decode_fields(row["found"].get("fields", {}))
@@ -166,7 +170,7 @@ def _read_snapshot(db, inspect):
             pass
 
 
-def _slot_status(db, uid, slot, clock):
+def _slot_status(db, uid, slot, clock, *, direct_expert_image_projection=False):
     c, e = _read(db, ("config/community", "config/expertRecipeQueue"))
     _policy(c, e, uid)
     try:
@@ -174,13 +178,26 @@ def _slot_status(db, uid, slot, clock):
     except LookupError:
         raise Unavailable() from None
     try:
-        state = _status(db, uid, job, False, clock)
+        state = _status(db, uid, job, False, clock,
+                        direct_expert_image_projection=direct_expert_image_projection)
     except Unavailable:
         state = {"status": "submitted"}
     return {"jobId": job, **state}
 
 
-def _status(db, uid, job, review, clock):
+def _require_image_projection(db, uid, job, digest, *, verify_only):
+    # An unknown/failed projection must never produce a published result.
+    # Exact owner-confirmed POST may retry the same durable intent; GET is read-only.
+    from expert_image_postcommit import publish_verified_png
+    try:
+        if publish_verified_png(db.client, uid=uid, job=job, digest=digest,
+                                verify_only=verify_only) is not True:
+            raise GalleryProjectionPending()
+    except Exception:
+        raise GalleryProjectionPending() from None
+
+
+def _status(db, uid, job, review, clock, *, direct_expert_image_projection=False):
     owner, identifier = _owner_id(uid, job)
     c, e, trusted, item = _read(db, ("config/community", "config/expertRecipeQueue",
                                    f"expertV2TrustedJobs/{identifier}", f"expertV2PrivateReviews/{identifier}"))
@@ -196,6 +213,11 @@ def _status(db, uid, job, review, clock):
     if state == "published":
         if trusted.get("publicationWithdrawn") is True:
             return {"status": "withdrawn"}
+        if direct_expert_image_projection:
+            expected = sha256(identifier.encode()).hexdigest()
+            if trusted.get("publicationId") != expected:
+                raise GalleryProjectionPending()
+            _require_image_projection(db, uid, job, trusted.get("reviewSha256"), verify_only=True)
         return {"status": "published", "id": trusted["publicationId"]}
     if state == "claimed":
         lease = trusted.get("expiresAt")
@@ -313,7 +335,8 @@ def _attempt_expert_delivery(db, uid, job, dispatch):
         return
 
 
-def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery_delivery=False):
+def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery_delivery=False,
+             direct_credit_projection=False, direct_expert_image_projection=False):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -337,6 +360,13 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
         if state.get("status") != "ready" or not item or item.get("ownerUid") != uid or public:
             raise Conflict()
         _recent_review(item, clock())
+        if direct_expert_image_projection:
+            # Native website projection is PNG-only. Reject unsupported media
+            # before the native commit; never leave an unprojectable new job.
+            from firebase_expert_image_pages import PNG
+            if (item.get("mime") != "image/png" or type(item.get("payload")) is not bytes
+                    or not item["payload"].startswith(PNG)):
+                raise Conflict()
         if (not compare_digest(state.get("reviewSha256", ""), reviewed)
                 or not compare_digest(_wire_image(item)["sha256"], reviewed)):
             raise Conflict()
@@ -357,11 +387,19 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
             if create:
                 result["currentDocument"] = {"exists": False}
             return result
+        creator_scope = None
         creator_writes = []
         if creator_enrollment is True:
             from creator_portfolio_enrollment import capture_creator_enrollment
-            _, creator_writes = capture_creator_enrollment(
+            creator_scope, creator_writes = capture_creator_enrollment(
                 db.client, txn, uid=uid, verified_publication_origin=item.get("createdAt"),
+            )
+        credit_writes = []
+        if direct_credit_projection is True and not direct_expert_image_projection:
+            from expert_credit_projection import prepare_expert_credit_from_publish
+            credit_writes = prepare_expert_credit_from_publish(
+                db.client, txn, uid=uid, owner_key=owner, publication_id=doc_id, digest=reviewed,
+                creator_scope=creator_scope,
             )
         writes = [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
@@ -369,9 +407,15 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
             *creator_writes,
+            *credit_writes,
         ]
-        if gallery_delivery:
+        if direct_expert_image_projection:
+            from expert_image_postcommit import prepare_intent
+            writes.extend(prepare_intent(db.client, txn, uid=uid, job=job, digest=reviewed,
+                                         verified_creator_scope=creator_scope))
+        if gallery_delivery or direct_credit_projection is True or direct_expert_image_projection:
             writes[1]["updateTransforms"] = [{"fieldPath": "publishedAt", "setToServerValue": "REQUEST_TIME"}]
+        if gallery_delivery:
             writes.append(_prepare_expert_delivery(db, txn, doc_id, retired=False))
         db.request("commit", {"transaction": txn, "writes": writes})
         committed = True
@@ -384,7 +428,7 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
                 pass
 
 
-def _withdraw(db, uid, job, *, gallery_delivery=False):
+def _withdraw(db, uid, job, *, gallery_delivery=False, direct_credit_projection=False):
     """Remove one owned public item. Retain a private tombstone to make retries idempotent."""
     owner, identifier = _owner_id(uid, job)
     public_id = sha256(identifier.encode()).hexdigest()
@@ -423,6 +467,11 @@ def _withdraw(db, uid, job, *, gallery_delivery=False):
             writes.append(update(paths[5], feed | {"ids": [item for item in ids if item != public_id]}))
         if gallery_delivery:
             writes.append(_prepare_expert_delivery(db, txn, public_id, retired=True))
+        if direct_credit_projection is True:
+            from expert_credit_projection import prepare_expert_credit_retirement_for_publication
+            writes.extend(prepare_expert_credit_retirement_for_publication(
+                db.client, txn, owner_key=owner, publication_id=public_id, owner_uid=uid,
+            ))
         db.request("commit", {"transaction": txn, "writes": writes})
         committed = True
     finally:
@@ -502,10 +551,20 @@ def _confirmation(env):
 
 
 def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, creator_enrollment=False,
-                          post_commit_dispatch=None):
+                          post_commit_dispatch=None, direct_credit_projection=False,
+                          direct_expert_image_projection=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     if post_commit_dispatch is not None and not callable(post_commit_dispatch):
         raise ValueError("Expert wake sender unavailable")
+    if type(direct_credit_projection) is not bool:
+        raise ValueError("Invalid direct credit projection flag")
+    if direct_credit_projection is True and direct_expert_image_projection is not True:
+        raise ValueError("Unreviewed credit-only producer")
+    if (type(direct_expert_image_projection) is not bool
+            or (direct_expert_image_projection and (
+                creator_enrollment is not True or direct_credit_projection is not True
+                or post_commit_dispatch is not None))):
+        raise ValueError("Unreviewed Expert image producer")
     gallery_delivery = post_commit_dispatch is not None
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -520,7 +579,9 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 body = json.dumps(_feed(db)).encode()
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
-                body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
+                body = json.dumps(_slot_status(
+                    db, actor, int(slot[1]), clock,
+                    direct_expert_image_projection=direct_expert_image_projection)).encode()
             elif owner and method == ("POST" if owner[2] in ("publish", "withdraw") else "GET"):
                 actor = _principal(env, verify_firebase)
                 if owner[2] == "acceptance-receipt":
@@ -529,19 +590,29 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                     if (env.get("CONTENT_LENGTH") not in (None, "", "0")
                             or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
                         raise ValueError()
-                    _withdraw(db, actor, owner[1], gallery_delivery=gallery_delivery)
+                    _withdraw(db, actor, owner[1], gallery_delivery=gallery_delivery,
+                              direct_credit_projection=direct_credit_projection)
                     _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
-                    ident = _publish(db, actor, owner[1], _confirmation(env), clock,
-                                     creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery)
-                    _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
+                    reviewed = _confirmation(env)
+                    ident = _publish(db, actor, owner[1], reviewed, clock,
+                                     creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery,
+                                     direct_credit_projection=direct_credit_projection,
+                                     direct_expert_image_projection=direct_expert_image_projection)
+                    if direct_expert_image_projection:
+                        _require_image_projection(db, actor, owner[1], reviewed, verify_only=False)
+                    else:
+                        _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "published", "id": ident}
                 else:
-                    result = _status(db, actor, owner[1], owner[2] == "review", clock)
+                    result = _status(db, actor, owner[1], owner[2] == "review", clock,
+                                     direct_expert_image_projection=direct_expert_image_projection)
                 body = json.dumps(result).encode()
             else:
                 raise Unavailable()
+        except GalleryProjectionPending:
+            status, body = "503 Service Unavailable", b'{"status":"projection_pending"}'
         except Denied:
             status, body = "403 Forbidden", b'{"status":"forbidden"}'
         except Unavailable:

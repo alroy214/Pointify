@@ -155,7 +155,9 @@ _CATALOG_WAVE_ACTIVE = ContextVar("pointify_catalog_wave_active", default=False)
 
 
 def _catalog_wave_width(db):
-    return 2 if (type(db) is Firestore and db.catalog_snapshot is True
+    return 2 if (type(db) is Firestore and (db.catalog_snapshot is True
+                 or (db.creator_guest_alias is not None and db.creator_guest_owner is not None
+                     and db.catalog_read_time is True))
                  and type(gallery_read_deadline()) in (int, float)
                  and type(db.read_deadline) in (int, float) and db.prefix == PREFIX) else 1
 
@@ -173,7 +175,7 @@ def _catalog_read_wave(db, tx, check, jobs, *, on_failure=None):
     def guard():
         if catalog:
             if (gallery_read_deadline() != ambient or db.read_deadline != transport_deadline
-                    or db.catalog_snapshot is not True or db.prefix != PREFIX):
+                    or _catalog_wave_width(db) != 2 or db.prefix != PREFIX):
                 raise Unavailable()
             if monotonic() >= min(ambient, transport_deadline):
                 raise FirestoreError("DEADLINE_EXCEEDED", deadline_origin="local-budget")

@@ -36,6 +36,11 @@ def current_replacement(db, tx, stable, work, source_version, profile):
             or _canonical_instant(head.version) > _canonical_instant(source_version)
             or h != {"schema": 1, "stableId": stable, "operationId": nonce, "committedAt": when}):
         raise Unavailable()
+    if getattr(db, "creator_guest_dependencies", None) is not None:
+        from creator_guest_transport_scope import guest_dependencies
+        guest = guest_dependencies(db, tx)
+        specs = guest.claim_replacement(stable, work, nonce, head.version, when)
+        guest.confirm_replacement(stable, db.read_creator_guest_witnesses(tx, specs))
     row, = db.read(tx, (OPERATIONS, nonce), require_complete=True)
     if row is None or row.version != head.version:
         raise Unavailable()

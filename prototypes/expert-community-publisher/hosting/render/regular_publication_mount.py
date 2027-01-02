@@ -12,8 +12,12 @@ import time
 from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable, vector_profile
 from regular_content_replacement import ReplacementConflict, prepare_replacement_delivery, replace_regular_content
-from regular_firestore_contract import VerifiedRegularOwner, inspect_regular_finalize_receipt, _regular_owner_visibility
-from regular_firestore_contract import INCARNATION_HINT, _canonical_instant
+from regular_firestore_contract import (
+    VerifiedRegularOwner, inspect_regular_finalize_receipt, _regular_owner_visibility,
+    _regular_owner_retirement_or_visibility,
+)
+from regular_firestore_contract import INCARNATION_HINT, _canonical_instant, _regular_visibility_writes
+from regular_firebase_direct import publish_regular_direct
 from firestore_server import Timestamp
 from regular_firestore_contract import (
     CommittedRegularDispatch, attempt_regular_delivery, prepare_regular_first_writes, prepare_regular_reconcile,
@@ -117,7 +121,9 @@ def staged_renderer(native_pin):
 
 
 def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=None, creator_enrollment=False,
-                      replacement_enabled=False):
+                      replacement_enabled=False, firebase_direct=False):
+    if type(firebase_direct) is not bool or (firebase_direct and (post_commit_dispatch is not None or creator_enrollment is not True)):
+        raise ValueError("Direct publication must be exclusive and creator-enrolled")
     def reply(start, status, label, delivery=None, revision=None):
         payload = {"status": label}
         if revision is not None:
@@ -130,7 +136,7 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
         return [body]
 
     def replacement_request(env, start, actor, slot, action):
-        if replacement_enabled is not True or post_commit_dispatch is None:
+        if replacement_enabled is not True or (post_commit_dispatch is None and not firebase_direct):
             return reply(start, "404 Not Found", "not_supported")
         try:
             length = int(env.get("CONTENT_LENGTH", "0"))
@@ -165,6 +171,16 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
                 db, actor, slot=slot, incarnation_hint=hint, expected_revision=data["expectedRevision"],
                 request_id=data["requestId"], pointer=data["pointer"], render_png=render_png, apply=True,
             )
+            if firebase_direct:
+                # Same authorized canonical result; no new GH wake or render on a replay.
+                delivery = publish_regular_direct(db, result.stable_id, enabled=True, require_web_projection=True, expected_visibility="current",
+                    expected_source_version=data["expectedRevision"] if result.state=="unchanged" else None,
+                    expected_operation=None if result.state=="unchanged" else result.operation_id)
+                if delivery != "accepted":
+                    return reply(start, "503 Service Unavailable", "retry_same_request")
+                if result.state == "unchanged":
+                    return reply(start, "200 OK", "unchanged")
+                return reply(start, "200 OK", "updated", delivery=delivery)
             if result.state == "unchanged":
                 return reply(start, "200 OK", "unchanged")
             try:
@@ -229,6 +245,9 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
         if is_reconcile:
             try:
                 def reconcile(tx):
+                    if firebase_direct:
+                        sanitized, _, version = _regular_owner_retirement_or_visibility(db, tx, actor, slot=slot, incarnation_hint=value, enabled=True)
+                        return (sanitized["stableId"],sanitized["visibility"],version), _regular_visibility_writes(db, tx, sanitized)
                     if post_commit_dispatch is not None:
                         return prepare_regular_reconcile_delivery(
                             db, tx, actor, slot=slot, incarnation_hint=value, enabled=True,
@@ -242,6 +261,12 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
                 return reply(start, "409 Conflict", "not_ready")
             except Exception:
                 return reply(start, "503 Service Unavailable", "unavailable")
+            if firebase_direct:
+                stable,visibility,version=committed
+                delivery=publish_regular_direct(db,stable,enabled=True,require_web_projection=True,expected_visibility=visibility,expected_source_version=version)
+                if delivery != "accepted":
+                    return reply(start, "503 Service Unavailable", "retry_same_request" if want_delivery else "unavailable", delivery=delivery if want_delivery else None)
+                return reply(start, "200 OK", "reconciled", delivery=delivery if want_delivery else None)
             delivery = attempt_regular_delivery(db, committed, post_commit_dispatch) if committed else "pending"
             return reply(start, "200 OK", "reconciled", delivery if want_delivery else None)
         def inspect(tx):
@@ -280,7 +305,12 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
         except Exception:
             return reply(start, "503 Service Unavailable", "unavailable")
         delivery = "pending"
-        if post_commit_dispatch is not None:
+        if firebase_direct:
+            delivery = publish_regular_direct(db, committed, enabled=True,require_web_projection=True,expected_visibility="current",expected_source_version=first.evidence.source.version)
+            if delivery != "accepted":
+                return reply(start, "503 Service Unavailable", "retry_same_request" if want_delivery else "unavailable", delivery=delivery if want_delivery else None)
+            return reply(start, "200 OK", "ready", delivery=delivery if want_delivery else None)
+        elif post_commit_dispatch is not None:
             # Only explicit current-owner recovery can consume a downstream failed-prewrite claim.
             # Automatic nonce wakes, normal reconcile and first renders retain their old path.
             recovered = None

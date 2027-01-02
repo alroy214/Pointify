@@ -95,7 +95,14 @@ class WebsiteExpertShareActionTest {
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val record = syntheticWebsiteRecipe(digest)
         val witness = WebsiteExpertShareWitness(
-            "a".repeat(64), 1, record.id, record.mime, digest, 0.5, 0.5, null
+            "a".repeat(64),
+            1,
+            record.id,
+            record.mime,
+            digest,
+            0.5,
+            0.5,
+            null
         )
         var current: WebsiteExpertShareWitness? = null
         var readGate: CompletableDeferred<Unit>? = null

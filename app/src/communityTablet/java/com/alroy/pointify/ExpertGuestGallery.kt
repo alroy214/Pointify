@@ -111,15 +111,16 @@ internal abstract class FirestoreExpertCreatorSource : ExpertGuestSource {
     protected abstract val creatorMemo: ExpertCreatorProofMemo?
     private val shareReader by lazy { CanonicalExpertShareReader() }
 
-    protected open fun websiteShareCandidateCurrent(
-        record: ExpertGuestRecipe,
-        revision: Long
-    ): Boolean = creatorProofCurrent(record, revision)
+    protected abstract val websiteShareForegroundActive: Boolean
 
     override fun websiteShareWitness(record: ExpertGuestRecipe): WebsiteExpertShareWitness? {
         val revision = creatorProofRevision
-        if (!websiteShareCandidateCurrent(record, revision)) return null
-        val opaque = active[record] ?: return null
+        val opaque = if (websiteShareForegroundActive && creatorProofRevision == revision) {
+            active[record]
+        } else {
+            null
+        }
+        opaque ?: return null
         return WebsiteExpertShareWitness(
             opaque,
             revision,
@@ -288,8 +289,7 @@ internal class FirestoreExpertGuestSource(
     // available during a failed/in-flight catalog reconciliation. This is NOT proof that
     // it is still public: websiteShareLink re-reads that exact Firestore document and full
     // recipe before any URL is sent. No fallback to a title, digest or catalog refresh.
-    override fun websiteShareCandidateCurrent(record: ExpertGuestRecipe, revision: Long): Boolean =
-        creatorForegroundActive && creatorProofRevision == revision && record in active
+    override val websiteShareForegroundActive: Boolean get() = creatorForegroundActive
 
     override suspend fun recent(): List<ExpertGuestRecipe> = recentIf(accept = { true })
 

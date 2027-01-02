@@ -22,11 +22,15 @@ import com.alroy.pointify.core.saveProfile
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +42,108 @@ import org.junit.Test
 class StudioBackgroundShareTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun rootUploadProgressSurvivesEditorReentryAndDoesNotLeakAcrossSessions() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("upload-fixture", "Test design", PointerDesign())
+        val gate = CompletableDeferred<Unit>()
+        val owner = "fixture-owner"
+        var writes = 0
+        tasks.start(this, owner, profile) { beforeWrite ->
+            beforeWrite()
+            writes++
+            gate.await()
+        }
+        val first = activeStudioUploadState(tasks.phase(owner, profile), owner)
+        assertEquals(R.string.library_community_publishing, first?.label)
+        assertFalse(requireNotNull(first).allowNew)
+        // Both reads represent different editor entries observing the same root-owned attempt.
+        val reopened = activeStudioUploadState(tasks.phase(owner, profile), owner)
+        assertEquals(first.label, reopened?.label)
+        assertNull(activeStudioUploadState(tasks.phase("other", profile), "other"))
+        assertNull(activeStudioUploadState(tasks.phase(owner, profile), null))
+        assertEquals(1, writes)
+        tasks.cancel()
+        yield()
+        assertNull(tasks.phase(owner, profile))
+        assertEquals(1, writes)
+        assertNull(activeStudioUploadState(StudioSharePhase.Verify, owner))
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun cancelledSessionLateResponseCannotOverwriteNewSameKeyAttempt() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("late-fixture", "Test design", PointerDesign())
+        val owner = "fixture-owner"
+        val oldResponse = CompletableDeferred<Unit>()
+        val newResponse = CompletableDeferred<Unit>()
+        lateinit var oldJob: Job
+        lateinit var newJob: Job
+        var writes = 0
+        tasks.start(this, owner, profile) { beforeWrite ->
+            oldJob = checkNotNull(currentCoroutineContext()[Job])
+            beforeWrite()
+            writes++
+            withContext(NonCancellable) { oldResponse.await() }
+        }
+        tasks.cancel()
+        tasks.start(this, owner, profile) { beforeWrite ->
+            newJob = checkNotNull(currentCoroutineContext()[Job])
+            beforeWrite()
+            writes++
+            newResponse.await()
+        }
+        oldResponse.complete(Unit)
+        oldJob.join()
+        assertEquals(StudioSharePhase.Publishing, tasks.phase(owner, profile))
+        assertEquals(2, writes)
+        newResponse.complete(Unit)
+        newJob.join()
+        assertEquals(StudioSharePhase.Published, tasks.phase(owner, profile))
+    }
+
+    @Test
+    fun editorCompositionReentryObservesSameRootUploadWithoutSecondSend() {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("navigation-fixture", "Test design", PointerDesign())
+        val owner = "fixture-owner"
+        val response = CompletableDeferred<Unit>()
+        var visible by mutableStateOf(true)
+        var writes = 0
+        compose.setContent {
+            val rootScope = rememberCoroutineScope()
+            MaterialTheme {
+                Column {
+                    TextButton(onClick = {
+                        tasks.start(rootScope, owner, profile) { beforeWrite ->
+                            beforeWrite()
+                            writes++
+                            response.await()
+                        }
+                    }) { Text("Start fixture upload") }
+                    if (visible) {
+                        activeStudioUploadState(tasks.phase(owner, profile), owner)?.let { state ->
+                            CommunityPublicationIcon(state.label)
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Start fixture upload").performClick()
+        compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { visible = false }
+        compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { visible = true }
+        compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, writes)
+            response.complete(Unit)
+        }
+        compose.waitUntil(5_000) { tasks.phase(owner, profile) == StudioSharePhase.Published }
+        compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true).assertDoesNotExist()
+    }
 
     @Test
     fun publishedShareMenuAndStatusIconUseOneConfirmedAction() {

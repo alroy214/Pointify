@@ -17,4 +17,7 @@
     <string name="account_design_remove_failed">החשבון השתנה או שההסרה לא אומתה. יש לרענן ולנסות שוב.</string>
     <string name="account_design_equivalent">אותו עיצוב במכשיר</string>
     <string name="account_design_similar_changed">עיצוב דומה שונה; לבדוק במכשיר</string>
+    <string name="account_design_recheck">בדוק שוב</string>
+    <string name="account_design_recheck_row">בדוק את %1$s במכשיר</string>
+    <string name="account_design_checking">בודק במכשיר…</string>
 </resources>

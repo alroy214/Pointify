@@ -11,11 +11,22 @@ on:
         type: boolean
         required: false
         default: false
+      native_authlast_qa:
+        description: Run the isolated native Auth-last qualification only (no publishing)
+        type: boolean
+        required: false
+        default: false
+      native_authlast_expected_head:
+        description: Exact independently reviewed isolated QA head (required only for that mode)
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
 jobs:
   checks:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.native_authlast_qa == true) }}
     runs-on: ubuntu-latest
     outputs:
       shared_apk_artifact_id: ${{ steps.upload_shared_apks.outputs.artifact-id }}
@@ -239,7 +250,7 @@ jobs:
 
   preview-gallery:
     # The two gallery tests exist only in the enabled Preview source set.
-    if: github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
+    if: github.event_name == 'workflow_dispatch' && !inputs.native_authlast_qa && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -301,3 +312,90 @@ jobs:
           name: Pointify-preview-gallery-results-${{ github.run_attempt }}
           path: app/build/outputs/androidTest-results/connected
           if-no-files-found: ignore
+
+  focused-native-authlast:
+    if: github.event_name == 'workflow_dispatch' && inputs.native_authlast_qa == true
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Reject unapproved or repeated focused QA request
+        env:
+          REQUESTED_HEAD: ${{ inputs.native_authlast_expected_head }}
+          FULL_PREVIEW: ${{ inputs.full_preview }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_ACTOR" == alroy214 && "$TRIGGERING_ACTOR" == alroy214 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/pointify-native-gallery-authlast-qa-0102 && "$RUN_ATTEMPT" == 1 ]]
+          [[ "$FULL_PREVIEW" == false && "$REQUESTED_HEAD" =~ ^[a-f0-9]{40}$ && "$REQUESTED_HEAD" == "$GITHUB_SHA" ]]
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile and execute only native adapter contract tests
+        run: |
+          gradle :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true \
+            --tests 'com.alroy.pointify.community.firebase.NativeGalleryErasureClientTest' \
+            --tests 'com.alroy.pointify.community.firebase.NativeSparkErasureGatewayTest' \
+            --tests 'com.alroy.pointify.community.firebase.ExactAttributedExpertErasureTest' \
+            --tests 'com.alroy.pointify.community.firebase.PrivateBackupErasureSchemaTest'
+      - name: Prepare disposable loopback fixture
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          work="$RUNNER_TEMP/pointify-native-authlast"
+          mkdir -p "$work"
+          cp prototypes/native-gallery-authlast-qa/fixture.rules "$work/fixture.rules"
+          printf '%s\n' '{"firestore":{"rules":"fixture.rules"},"emulators":{"auth":{"host":"127.0.0.1","port":9099},"firestore":{"host":"127.0.0.1","port":8080},"ui":{"enabled":false},"singleProjectMode":true}}' > "$work/firebase.json"
+      - name: One actual Android SDK Auth-last run against loopback only
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099'
+          FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080'
+          GOOGLE_CLOUD_PROJECT: demo-pointify-native-authlast
+          GCLOUD_PROJECT: demo-pointify-native-authlast
+          FIREBASE_CLI_DISABLE_TELEMETRY: 'true'
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            env -u GOOGLE_APPLICATION_CREDENTIALS -u FIREBASE_TOKEN npx --yes firebase-tools@14.0.0 emulators:exec \
+              --only auth,firestore --project demo-pointify-native-authlast \
+              --config "$RUNNER_TEMP/pointify-native-authlast/firebase.json" \
+              'gradle :community-feature:firebase-adapter:connectedDebugAndroidTest -PpointifyPreview=true -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.community.firebase.NativeGalleryAuthLastEmulatorTest'
+      - name: Require exactly eight focused instrumentation cases
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          expected = {
+              "schema2DeletesAuthOnlyAfterFreshRetirementAndAbsence", "pendingNeverDeletesAuth",
+              "wrongReceiptNeverDeletesAuth", "unavailableNeverDeletesAuth", "changedContractNeverDeletesAuth",
+              "switchedAccountNeverDeletesEitherAuth", "cachedProofNeverDeletesAuth", "schema1DoesNotRequireRetirementEndpoint",
+          }
+          results = Counter()
+          for xml in Path("community-feature/firebase-adapter/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"):
+              for case in ET.parse(xml).iter("testcase"):
+                  if case.get("classname") != "com.alroy.pointify.community.firebase.NativeGalleryAuthLastEmulatorTest":
+                      continue
+                  assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), case.get("name")
+                  results[case.get("name")] += 1
+          assert results == Counter({key: 1 for key in expected}), results
+          print("All 8 focused native SDK Auth-last cases passed.")
+          PY

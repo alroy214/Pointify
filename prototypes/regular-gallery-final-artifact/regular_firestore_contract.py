@@ -522,6 +522,109 @@ def _regular_owner_visibility(db, txn, actor, *, slot, incarnation_hint, enabled
     )
 
 
+def _observe_regular_gate_retirement(
+    db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None,
+):
+    """Strict retirement-only observation when a revocation gate blocks _observe_regular_visibility.
+
+    NEVER returns 'current' or assets. Requires exact owner/slot/binding/reverse/generation
+    identity AND proof that at least one revocation gate (erasure op/fence, account visibility
+    hide, global config disable, or hidden/erased source) is actually tripped.
+    """
+    if (getattr(db, "prefix", None) != PREFIX or type(txn) is not str or not txn
+            or type(uid) is not str or not UID.fullmatch(uid)
+            or type(slot) is not int or not 1 <= slot <= 10):
+        raise Unavailable()
+    design = f"{uid}_{slot}"
+    parent, erase = native_erasure_operation_path(uid)
+    owner_key = sha256(uid.encode("ascii")).hexdigest()
+    binding_key = _opaque("pointify-regular-private-slot-v1", design)
+    binding_path = ("regularGalleryStableSlots", binding_key)
+    head, source, generation, config, binding, *gates = db.read(
+        txn, ("regularGalleryHeads", design), ("designs", design),
+        ("communityAccountErasureAccountGenerations", uid), ("config", "community"), binding_path,
+        (parent, erase), (parent, erase.upper()),
+        ("communityAccountErasureOwnerFences", erase), ("communityAccountErasureOwnerFences", erase.upper()),
+        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+        ("communityAccountVisibility", owner_key), require_complete=True,
+    )
+    if binding is None or generation is None or not _version(binding.version):
+        raise Unavailable()
+    if binding_version is not None and binding.version != binding_version:
+        raise Unavailable()
+    fields = binding.fields
+    stable = fields.get("stableId")
+    birth = generation.fields.get("createdAtMs")
+    if (not _hex(stable) or type(fields.get("schema")) is not int or fields.get("schema") != 1
+            or fields.get("designId") != design
+            or type(birth) is not int or not 0 < birth < 10**15
+            or (actor_auth_ms is not None and birth > actor_auth_ms)
+            or type(fields.get("authGeneration")) is not int or fields.get("authGeneration") != birth
+            or not _version(fields.get("sourceVersion"))):
+        raise Unavailable()
+    (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable), require_complete=True)
+    if (reverse is None or reverse.version != binding.version
+            or type(reverse.fields.get("schema")) is not int
+            or reverse.fields != {"schema": 1, "bindingKey": binding_key}):
+        raise Unavailable()
+    erasure_tripped = any(row is not None for row in gates[:4])
+    visibility_tripped = any(row is not None and row.fields.get("state") != "visible" for row in gates[4:])
+    config_tripped = (
+        config is None
+        or any(config.fields.get(k) is not True for k in ("enabled", "publicReadEnabled", "writesEnabled"))
+    )
+    if source is not None:
+        sdata = source.fields
+        if sdata.get("ownerUid") != uid or sdata.get("slot") != str(slot):
+            raise Unavailable()
+        created = sdata.get("createdAt")
+        if hint is not None:
+            if type(created) is not Timestamp or _canonical_instant(created.value) != hint:
+                raise Unavailable()
+        source_revoked = (
+            sdata.get("status") in ("hidden", "account_hidden")
+            or "ownerManualHide" in sdata
+            or "accountVisibilityHold" in sdata
+        )
+    else:
+        # Missing source doc is only an authorized retirement under active erasure.
+        if not erasure_tripped:
+            raise Unavailable()
+        source_revoked = True
+    if not (erasure_tripped or visibility_tripped or config_tripped or source_revoked):
+        raise Unavailable()
+    versions = [binding.fields["sourceVersion"], binding.version]
+    for doc in (source, config, head, *gates):
+        if doc is not None and _version(doc.version):
+            versions.append(doc.version)
+    effective_version = max(versions, key=_canonical_instant)
+    return {"stableId": stable, "visibility": "retired"}, {}, effective_version
+
+
+def _regular_owner_retirement_or_visibility(db, txn, actor, *, slot, incarnation_hint, enabled):
+    """Owner reconcile path: preserves exact _regular_owner_visibility, falling back strictly to
+    authorized retirement when an erasure/visibility/config revocation gate is active."""
+    try:
+        return _regular_owner_visibility(
+            db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
+        )
+    except Unavailable:
+        pass
+    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
+            or actor.email_verified is not True or type(actor.uid) is not str or not UID.fullmatch(actor.uid)
+            or type(actor.auth_time_seconds) is not int or not 0 < actor.auth_time_seconds <= int(time.time())
+            or type(slot) is not int or not 1 <= slot <= 10 or type(incarnation_hint) is not str):
+        raise Unavailable()
+    hint = INCARNATION_HINT.fullmatch(incarnation_hint)
+    if hint is None:
+        raise Unavailable()
+    return _observe_regular_gate_retirement(
+        db, txn, actor.uid, slot, hint=tuple(map(int, hint.groups())),
+        actor_auth_ms=actor.auth_time_seconds * 1000,
+    )
+
+
 def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
     sanitized, _, _ = _regular_owner_visibility(
         db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
@@ -678,6 +781,29 @@ def _observe_regular_stable(db, txn, stable_id, *, with_assets=False, with_descr
     if observed["stableId"] != stable_id:
         raise Unavailable()
     return observed, assets, source_version
+
+
+def _observe_regular_stable_retirement(db, txn, stable_id):
+    """Strict retirement-only observation by stable_id when a revocation gate blocks normal reads."""
+    (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
+    if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
+            or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
+            or not _hex(reverse.fields["bindingKey"])):
+        raise Unavailable()
+    binding_key = reverse.fields["bindingKey"]
+    (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
+    if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
+        raise Unavailable()
+    design = binding.fields.get("designId")
+    match = DESIGN.fullmatch(design) if type(design) is str else None
+    if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
+        raise Unavailable()
+    observed, assets, effective_version = _observe_regular_gate_retirement(
+        db, txn, match[1], int(match[2]), binding_version=binding.version,
+    )
+    if observed["stableId"] != stable_id or observed["visibility"] != "retired":
+        raise Unavailable()
+    return observed, assets, effective_version
 
 
 def _delivery_path(stable):
